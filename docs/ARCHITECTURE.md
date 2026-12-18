@@ -46,6 +46,7 @@ core/src/
 │   ├── subspace.ts        SubspaceResidualChannel (causal window-subspace residual)
 │   ├── knn.ts             MultiScaleKnnChannel (causal multi-scale subsequence kNN)
 │   ├── poly.ts            PolynomialResidualChannel (causal local polynomial residual)
+│   ├── regime.ts          AnchoredRegimeChannel (frozen warmup window-mean anchor)
 │   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
 │   ├── trcf-detector.ts   RRCF + robust fusion + attribution + drift wiring
@@ -141,14 +142,34 @@ core/src/
      clipped log polynomial residual only when it clears a relative margin:
      `polySignal = min(log1p(polyZ), clip)`,
      `gatedTotal = max(knnTotal, (1 - margin) * knnTotal + scale * polySignal)`,
-     `score = ramp * gatedTotal`, defaults `poly={windowLength:64, degree:2,
-     scaleWindow:512, minHistory:32}` and `polyView={scale:0.5, margin:0.5,
-     clip:4}`; `polyView.scale=0` disables the view completely;
+     defaults `poly={windowLength:64, degree:2, scaleWindow:512, minHistory:32}`
+     and `polyView={scale:0.5, margin:0.5, clip:4}`; `polyView.scale=0`
+     disables the view completely;
+   - **anchored regime-shift channel** (`AnchoredRegimeChannel`): freezes a
+     baseline anchor `center = median(mu_warmup)` and
+     `scale = 1.4826 * MAD(mu_warmup)` (fallbacks: IQR/1.349, population
+     standard deviation, 1.0) from the trailing `windowLength=64` means over
+     the first `warmupSize=1024` samples, then emits
+     `min(|mu_t - center| / scale, 1e6)` for every subsequent trailing window
+     mean (zero before the anchor freezes, or when fewer than 8 warmup means
+     exist; non-finite inputs hold `lastZ`). Normalising by the warmup
+     window-mean dispersion instead of the point MAD keeps periodic baselines
+     quiet while preserving sustained level shifts that adaptive rolling
+     baselines absorb;
+   - **gated regime-shift view** (`regimeView` config): promotes the clipped
+     log anchored z only when it clears a relative margin:
+     `regimeSignal = min(log1p(regimeZ), clip)`,
+     `regimeTotal = max(gatedTotal, (1 - margin) * gatedTotal + scale *
+     regimeSignal)`, `score = ramp * regimeTotal`, defaults
+     `regime={warmupSize:1024, windowLength:64}` and
+     `regimeView={scale:0.6, margin:0.35, clip:5}`; `regimeView.scale=0`
+     disables the view completely;
    - warmup ramp `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`;
    - `linearTotal = sum(w_i * log1p(z_i)) + sum(w_c * c)` with no hard cap
      (`novelty` is bounded in `[0, 1]`, `neighbor` is a non-negative
      distance passed through `log1p`), gated with the capped view, the kNN
-     novelty view and the polynomial residual view above;
+     novelty view, the polynomial residual view and the anchored regime-shift
+     view above;
    - `grade = 1 - exp(-score)`;
    - `percentile` = causal average percentile rank over the last
      `calibrationWindow` (default 8192) raw scores, tie-broken with `grade`
@@ -159,9 +180,10 @@ core/src/
 State (`TrcfDetector.getState()` / `Engine.getState()`) serializes all
 detector windows (including calibration history, context channels,
 subsequence-neighbour prototypes, causal subspace channel, multi-scale kNN
-libraries, polynomial residual channel and prototype-novelty ensemble memory,
-plus the capped-view, kNN-view and polynomial-view configs) and calibration parameters with schema version checks and
-backward-compatible fallbacks.
+libraries, polynomial residual channel, anchored regime-shift anchor and
+prototype-novelty ensemble memory, plus the capped-view, kNN-view,
+polynomial-view and regime-view configs) and calibration parameters with
+schema version checks and backward-compatible fallbacks.
 
 ## Forecasting and fallback
 
@@ -193,15 +215,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 419 tests across 3 packages (core 386, node 18, web 15),
+- **Unit**: 441 tests across 3 packages (core 408, node 18, web 15),
   no module mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.54% stmts / 98.33% branch / 100% funcs / 99.74% lines; node 97.58 / 96.19 / 100 / 100; web
+- **Coverage**: core 99.57% stmts / 98.43% branch / 100% funcs / 99.75% lines; node 97.58 / 96.19 / 100 / 100; web
   99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (68.16 / 62.09 / 72.38) and
-  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.3919, VUS-ROC
-  0.8449, rank 3/33)
+- **Benchmark**: NAB harness in `benchmarks/nab/` (68.28 / 62.26 / 72.47) and
+  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4308, VUS-ROC
+  0.8575, rank 1/33)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

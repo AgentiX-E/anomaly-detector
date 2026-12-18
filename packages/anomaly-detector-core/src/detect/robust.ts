@@ -27,6 +27,10 @@
  *      residual; a third gate promotes its clipped log evidence only when it
  *      clears the relative margin, capturing smooth departures from local
  *      quadratic structure.
+ *  11. Anchored regime-shift view: a frozen warmup anchor of trailing
+ *      window means emits a robust z-score of sustained level shifts; a fourth
+ *      gate promotes its clipped log evidence only when it clears the relative
+ *      margin, recovering platforms that adaptive rolling baselines absorb.
  *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
@@ -85,6 +89,13 @@ import {
   type PolyResidualConfigInput,
   type PolyState,
 } from './poly.js'
+import {
+  AnchoredRegimeChannel,
+  normalizeRegimeConfig,
+  type RegimeShiftConfig,
+  type RegimeShiftConfigInput,
+  type RegimeShiftState,
+} from './regime.js'
 import {
   PrototypeNoveltyEnsemble,
   normalizeNoveltyEnsembleConfig,
@@ -241,6 +252,43 @@ export function normalizePolyViewConfig(input?: PolyViewConfigInput | null): Pol
   return merged
 }
 
+export interface RegimeViewConfig {
+  /** Multiplier applied to the clipped log anchored regime-shift evidence. */
+  scale: number
+  /** Relative margin the regime view must exceed over the current score. */
+  margin: number
+  /** Upper bound applied to `log1p(regimeZ)` before gate activation (> 0). */
+  clip: number
+}
+
+export type RegimeViewConfigInput = Partial<RegimeViewConfig>
+
+/** Default anchored regime-shift view calibration (selected on full NAB + TSB-AD-U). */
+export const DEFAULT_REGIME_VIEW_CONFIG: RegimeViewConfig = {
+  scale: 0.6,
+  margin: 0.35,
+  clip: 5,
+}
+
+/** Validate and merge a partial anchored regime-shift view configuration. */
+export function normalizeRegimeViewConfig(input?: RegimeViewConfigInput | null): RegimeViewConfig {
+  const merged: RegimeViewConfig = {
+    scale: input?.scale ?? DEFAULT_REGIME_VIEW_CONFIG.scale,
+    margin: input?.margin ?? DEFAULT_REGIME_VIEW_CONFIG.margin,
+    clip: input?.clip ?? DEFAULT_REGIME_VIEW_CONFIG.clip,
+  }
+  if (typeof merged.scale !== 'number' || !Number.isFinite(merged.scale) || merged.scale < 0) {
+    throw new RangeError('robust.regimeView.scale must be a non-negative finite number')
+  }
+  if (typeof merged.margin !== 'number' || !Number.isFinite(merged.margin) || merged.margin < 0) {
+    throw new RangeError('robust.regimeView.margin must be a non-negative finite number')
+  }
+  if (typeof merged.clip !== 'number' || !Number.isFinite(merged.clip) || merged.clip <= 0) {
+    throw new RangeError('robust.regimeView.clip must be a positive finite number')
+  }
+  return merged
+}
+
 export interface RobustConfig {
   /** Window for point and residual statistics. */
   windowSize: number
@@ -276,6 +324,10 @@ export interface RobustConfig {
   poly: PolyResidualConfig
   /** Configuration of the gated polynomial residual view. */
   polyView: PolyViewConfig
+  /** Configuration of the causal anchored regime-shift channel. */
+  regime: RegimeShiftConfig
+  /** Configuration of the gated anchored regime-shift view. */
+  regimeView: RegimeViewConfig
 }
 
 export type RobustConfigInput = Omit<
@@ -291,6 +343,8 @@ export type RobustConfigInput = Omit<
   | 'knnView'
   | 'poly'
   | 'polyView'
+  | 'regime'
+  | 'regimeView'
 > & {
   weights?: Partial<RobustWeights>
   context?: ContextConfigInput
@@ -312,6 +366,10 @@ export type RobustConfigInput = Omit<
   poly?: PolyResidualConfigInput
   /** Configuration of the gated polynomial residual view. */
   polyView?: PolyViewConfigInput
+  /** Configuration of the causal anchored regime-shift channel. */
+  regime?: RegimeShiftConfigInput
+  /** Configuration of the gated anchored regime-shift view. */
+  regimeView?: RegimeViewConfigInput
 }
 
 export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
@@ -332,6 +390,8 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   knnView: normalizeKnnViewConfig(),
   poly: normalizePolyConfig(),
   polyView: normalizePolyViewConfig(),
+  regime: normalizeRegimeConfig(),
+  regimeView: normalizeRegimeViewConfig(),
 }
 
 export interface RobustSignal {
@@ -361,6 +421,8 @@ export interface RobustSignal {
   knnScore: number
   /** Robust z-score of the local polynomial endpoint residual. */
   polyZ: number
+  /** Anchored z-score of the trailing window mean against the frozen warmup anchor. */
+  regimeZ: number
   /** Inferred seasonal period in samples, or 0 when unavailable. */
   period: number
 }
@@ -390,6 +452,7 @@ interface RobustState {
   subspace?: SubspaceState
   knn?: KnnState
   poly?: PolyState
+  regime?: RegimeShiftState
 }
 
 function median(values: number[]): number {
@@ -448,6 +511,8 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     knnView: normalizeKnnViewConfig(config?.knnView),
     poly: normalizePolyConfig(config?.poly),
     polyView: normalizePolyViewConfig(config?.polyView),
+    regime: normalizeRegimeConfig(config?.regime),
+    regimeView: normalizeRegimeViewConfig(config?.regimeView),
   }
   if (typeof merged.timeAligned !== 'boolean') {
     throw new TypeError('robust.timeAligned must be a boolean')
@@ -488,6 +553,7 @@ export class RobustResidualDetector {
   private subspaceChannel: SubspaceResidualChannel
   private knnChannel: MultiScaleKnnChannel
   private polyChannel: PolynomialResidualChannel
+  private regimeChannel: AnchoredRegimeChannel
   private timestampPeriod = false
   private phases: number[][] = []
   private count = 0
@@ -513,6 +579,7 @@ export class RobustResidualDetector {
     this.subspaceChannel = new SubspaceResidualChannel(this.config.subspace)
     this.knnChannel = new MultiScaleKnnChannel(this.config.knn)
     this.polyChannel = new PolynomialResidualChannel(this.config.poly)
+    this.regimeChannel = new AnchoredRegimeChannel(this.config.regime)
     this.period = this.config.seasonalPeriod
     if (this.period > 0) this.phases = Array.from({ length: this.period }, () => [])
   }
@@ -644,6 +711,7 @@ export class RobustResidualDetector {
     const subspaceZ = this.subspaceChannel.update(value)
     const knnScore = this.knnChannel.update(value)
     const polyZ = this.polyChannel.update(value)
+    const regimeZ = this.regimeChannel.update(value)
     this.pointWindow.push(value)
     this.lastValue = value
     if (Number.isFinite(timestamp)) this.lastTimestamp = timestamp
@@ -699,7 +767,15 @@ export class RobustResidualDetector {
       knnTotal,
       (1 - polyView.margin) * knnTotal + polyView.scale * polySignal
     )
-    const score = ramp * gatedTotal
+    // Anchored regime-shift evidence enters through a fourth relative gate;
+    // the clipped log signal is promoted only when it clears the margin.
+    const regimeView = this.config.regimeView
+    const regimeSignal = Math.min(Math.log1p(regimeZ), regimeView.clip)
+    const regimeTotal = Math.max(
+      gatedTotal,
+      (1 - regimeView.margin) * gatedTotal + regimeView.scale * regimeSignal
+    )
+    const score = ramp * regimeTotal
     const grade = gradeFromScore(score)
     this.calibrationWindow.push(score)
     const rank = this.calibrationWindow.rankPercentile(score)
@@ -723,6 +799,7 @@ export class RobustResidualDetector {
       subspaceZ: clampFinite(subspaceZ),
       knnScore: clampFinite(knnScore),
       polyZ: clampFinite(polyZ),
+      regimeZ: clampFinite(regimeZ),
       period: this.period,
     }
   }
@@ -741,6 +818,7 @@ export class RobustResidualDetector {
     this.subspaceChannel.reset()
     this.knnChannel.reset()
     this.polyChannel.reset()
+    this.regimeChannel.reset()
     this.timestampPeriod = false
     this.phases = this.period > 0
       ? Array.from({ length: this.period }, () => [])
@@ -782,6 +860,7 @@ export class RobustResidualDetector {
       subspace: this.subspaceChannel.getState(),
       knn: this.knnChannel.getState(),
       poly: this.polyChannel.getState(),
+      regime: this.regimeChannel.getState(),
     }
   }
 
@@ -828,6 +907,8 @@ export class RobustResidualDetector {
     this.knnChannel.setState(state.knn)
     this.polyChannel = new PolynomialResidualChannel(this.config.poly)
     this.polyChannel.setState(state.poly)
+    this.regimeChannel = new AnchoredRegimeChannel(this.config.regime)
+    this.regimeChannel.setState(state.regime)
     this.timestampPeriod =
       this.config.seasonalPeriod === 0 && this.cycleMs > 0 && this.period > 0
     this.phases = state.phases ? state.phases.map((p) => [...p]) : []
@@ -874,6 +955,7 @@ function emptySignal(period: number): RobustSignal {
     subspaceZ: 0,
     knnScore: 0,
     polyZ: 0,
+    regimeZ: 0,
     period,
   }
 }

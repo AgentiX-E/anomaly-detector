@@ -17,6 +17,8 @@ export {
   DEFAULT_KNN_VIEW_CONFIG,
   normalizePolyViewConfig,
   DEFAULT_POLY_VIEW_CONFIG,
+  normalizeRegimeViewConfig,
+  DEFAULT_REGIME_VIEW_CONFIG,
 } from './robust.js'
 export type {
   CappedViewConfig,
@@ -25,6 +27,8 @@ export type {
   KnnViewConfigInput,
   PolyViewConfig,
   PolyViewConfigInput,
+  RegimeViewConfig,
+  RegimeViewConfigInput,
   RobustConfig,
   RobustWeights,
   RobustSignal,
@@ -52,6 +56,16 @@ export type {
   PolyResidualConfigInput,
   PolyState,
 } from './poly.js'
+export {
+  AnchoredRegimeChannel,
+  normalizeRegimeConfig,
+  DEFAULT_REGIME_CONFIG,
+} from './regime.js'
+export type {
+  RegimeShiftConfig,
+  RegimeShiftConfigInput,
+  RegimeShiftState,
+} from './regime.js'
 export {
   AutoPeriodEstimator,
   normalizeAutoPeriodConfig,

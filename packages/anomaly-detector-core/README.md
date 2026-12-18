@@ -12,7 +12,7 @@
 `@agentix-e/anomaly-detector-core` is the engine powering the anomaly-detector
 ecosystem. It provides:
 
-- **Streaming anomaly detection** via RRCF (`TrcfDetector`) and the causal robust residual detector with point/seasonal/diff/context/window-mean/shape/trend/neighbor/prototype-novelty/window-subspace/multi-scale-subsequence-kNN/local-polynomial-residual channels plus gated capped-collective, kNN-novelty and polynomial-residual scoring views — sub-millisecond per point
+- **Streaming anomaly detection** via RRCF (`TrcfDetector`) and the causal robust residual detector with point/seasonal/diff/context/window-mean/shape/trend/neighbor/prototype-novelty/window-subspace/multi-scale-subsequence-kNN/local-polynomial-residual/anchored-regime-shift channels plus gated capped-collective, kNN-novelty, polynomial-residual and regime-shift scoring views — sub-millisecond per point
 - **Multi-model forecasting** via anofox-forecast (40+ models: ARIMA, ETS, Theta, TBATS, GARCH, VAR)
 - **Auto model selection** based on data characteristics (trend, seasonality, intermittency)
 - **Three calibration modes**: Forecast-Guided, Anomaly-Guided, Joint Confidence
