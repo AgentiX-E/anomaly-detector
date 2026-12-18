@@ -11,8 +11,8 @@ non-SOTA capability.
 
 | Benchmark | Paper / source | Scale | Measure | Why it matters | Status for us |
 |-----------|----------------|-------|---------|----------------|---------------|
-| **NAB** | Ahmad et al., *Unsupervised real-time anomaly detection for streaming data*, Neurocomputing 2017 ([repo](https://github.com/numenta/NAB)) | 58 series, 365,558 points, 120 labeled anomalies (116 windows), 15% probation | Cost-matrix reward with window-position sigmoid; normalized 0-100 | Streaming, reward-based, penalizes both FP and FN, rewards early detection | **Implemented & measured** (67.76 / 61.50 / 72.12) |
-| **TSB-AD** | Liu & Paparrizos, *The Elephant in the Room: Towards a Reliable Time-Series Anomaly Detection Benchmark*, NeurIPS 2024 D&B ([repo](https://github.com/TheDatumOrg/TSB-AD)) | 1070 series, 40 datasets, univariate + multivariate | **VUS-PR** (recommended by the paper) over 40 algorithms incl. foundation models | Largest curated benchmark; exposes point-adjust inflation and flawed datasets | **Implemented & measured** on TSB-AD-U: 350 series / 18,160,361 points; raw VUS-PR **0.3425**, VUS-ROC 0.8293; rank 13/33 vs leader Sub-PCA 0.4234; strictly causal |
+| **NAB** | Ahmad et al., *Unsupervised real-time anomaly detection for streaming data*, Neurocomputing 2017 ([repo](https://github.com/numenta/NAB)) | 58 series, 365,558 points, 120 labeled anomalies (116 windows), 15% probation | Cost-matrix reward with window-position sigmoid; normalized 0-100 | Streaming, reward-based, penalizes both FP and FN, rewards early detection | **Implemented & measured** (68.13 / 61.98 / 72.37) |
+| **TSB-AD** | Liu & Paparrizos, *The Elephant in the Room: Towards a Reliable Time-Series Anomaly Detection Benchmark*, NeurIPS 2024 D&B ([repo](https://github.com/TheDatumOrg/TSB-AD)) | 1070 series, 40 datasets, univariate + multivariate | **VUS-PR** (recommended by the paper) over 40 algorithms incl. foundation models | Largest curated benchmark; exposes point-adjust inflation and flawed datasets | **Implemented & measured** on TSB-AD-U: 350 series / 18,160,361 points; raw VUS-PR **0.3862**, VUS-ROC 0.8439; rank 5/33 vs leader Sub-PCA 0.4234; strictly causal |
 | **TSB-UAD / VUS** | Paparrizos et al., VLDB 2022 ([repo](https://github.com/TheDatumOrg/TSB-UAD), [VUS](https://github.com/TheDatumOrg/VUS)) | Univariate collections | VUS / VUS-PR, range-based measures | Formalizes range-aware evaluation; standard toolkit | **Implemented** exact vectorized VUS/VUS-PR verified against official `get_metrics`/`RangeAUC_volume_opt` |
 | **SMAP / MSL** | Hundman et al., *Detecting Spacecraft Anomalies Using LSTMs and Nonparametric Dynamic Thresholding*, KDD 2018 | NASA telemetry channels, point anomalies | Point-level P/R/F1 (telemanom) | Classic multivariate telemetry evaluation | **Not yet run** (multivariate) |
 | **SMD** | Su et al., *Robust Anomaly Detection for Multivariate Time Series through Stochastic Recurrent Neural Network* (OmniAnomaly), KDD 2019 | 28 server entities, 38 dimensions | Point-level P/R/F1 | Standard server-metric benchmark | **Not yet run** (multivariate) |
@@ -44,8 +44,8 @@ and the concrete replication plan.
 
 | Competitor / method | Source | Core mechanism | Strength shown on NAB | Weakness | What we learn / replication plan |
 |---------------------|--------|----------------|-----------------------|----------|----------------------------------|
-| **ARTime** | [markNZed/ARTimeNAB.jl](https://github.com/markNZed/ARTimeNAB.jl), `ARTime.jl` + `AdaptiveResonanceCompact.jl` | Online fuzzy-ART (DVFA) prototype memory on decimated Haar/level windows with adaptive vigilance, confidence and anomaly masking; threshold optimization | #1 published: 74.9 / 65.1 / 80.4 | Reference detector normalizes with full-series min/max (non-causal lookahead); threshold tuning; no multivariate | **Replicated (causal multi-scale variant)**: `PrototypeNoveltyEnsemble` implements warmup-range normalization, complement-coded fuzzy ART, adaptive `rhoUb`/`rhoLb`, confidence and masking across two decimated scales (step 8 weight 4, step 12 weight 1); fused at detector weight 5 it raised NAB from 58.65 to **64.65 / 54.98 / 70.56** (single scale), **67.16 / 60.25 / 71.72** (ensemble), and **67.76 / 61.50 / 72.12** including the stabilised context window, causal subspace channel and capped collective view (raw AP 0.2335, calibrated AP 0.1831). Our Python port scored ~67.3 with global lookahead normalization; the causal variant is the fair online comparison. Next: causal AR residual + EVT tail. |
-| **Sub-PCA** | TSB-AD `TSB_AD/models/PCA.py` (adapted from PyOD), `run_Sub_PCA` with `find_length_rank(rank=1)` | Batch whole-series sliding-window embedding; PCA reconstruction error on a lower-dimensional hyperplane, weighted by eigenvalues, with window standardization and zero pruning | TSB-AD-U #1: **0.4234** mean VUS-PR | Batch/offline, uses full-series lookahead and per-series window selection; not streaming | **Causal replication implemented**: `SubspaceResidualChannel` maintains a 128-sample window embedding, 512-embedding rolling covariance ring, top-8 eigenvectors (Householder + implicit QL) refreshed every 128 embeddings, and robust standardisation of residual energy against past residuals; integrated as `weights.subspace=0.01` (BENCHMARK §4.5). Combined with the gated capped collective view (BENCHMARK §4.6), which amplifies collective `windowMean`/`subspace` evidence inside a clipped second view, it lifted full TSB-AD-U raw VUS-PR 0.2987 -> 0.3425 (+0.0438), VUS-ROC 0.8085 -> 0.8293, AUC-PR -> 0.2995, AUC-ROC -> 0.7747, and all four percentile metrics, raising NAB to 67.76 / 61.50 / 72.12 with raw AP 0.2335 and calibrated AP 0.1831; rank 13/33 (nearest above CNN 0.3429). Gap remains because Sub-PCA uses whole-series lookahead, eigenvalue-weighted reconstruction error and per-series rank-selected windows. **Next P0**: phase-aligned period-window PCA, eigenvalue-weighted residual tails, more components, and k-Shape/SBD centroid prototypes (screened multi-scale kNN channel reached TSB 0.3467 / NAB 67.49 but did not clear the NAB raw-AP gate); gate: full TSB raw VUS-PR >= 0.36 with no NAB Standard drop > 0.5. |
+| **ARTime** | [markNZed/ARTimeNAB.jl](https://github.com/markNZed/ARTimeNAB.jl), `ARTime.jl` + `AdaptiveResonanceCompact.jl` | Online fuzzy-ART (DVFA) prototype memory on decimated Haar/level windows with adaptive vigilance, confidence and anomaly masking; threshold optimization | #1 published: 74.9 / 65.1 / 80.4 | Reference detector normalizes with full-series min/max (non-causal lookahead); threshold tuning; no multivariate | **Replicated (causal multi-scale variant)**: `PrototypeNoveltyEnsemble` implements warmup-range normalization, complement-coded fuzzy ART, adaptive `rhoUb`/`rhoLb`, confidence and masking across two decimated scales (step 8 weight 4, step 12 weight 1); fused at detector weight 5 it raised NAB from 58.65 to **64.65 / 54.98 / 70.56** (single scale), **67.16 / 60.25 / 71.72** (ensemble), and **68.13 / 61.98 / 72.37** including the stabilised context window, causal subspace channel, capped collective view and multi-scale kNN view (raw AP 0.2360, calibrated AP 0.1769). Our Python port scored ~67.3 with global lookahead normalization; the causal variant is the fair online comparison. Next: causal AR residual + EVT tail. |
+| **Sub-PCA** | TSB-AD `TSB_AD/models/PCA.py` (adapted from PyOD), `run_Sub_PCA` with `find_length_rank(rank=1)` | Batch whole-series sliding-window embedding; PCA reconstruction error on a lower-dimensional hyperplane, weighted by eigenvalues, with window standardization and zero pruning | TSB-AD-U #1: **0.4234** mean VUS-PR | Batch/offline, uses full-series lookahead and per-series window selection; not streaming | **Causal replication implemented**: `SubspaceResidualChannel` maintains a 128-sample window embedding, 512-embedding rolling covariance ring, top-8 eigenvectors (Householder + implicit QL) refreshed every 128 embeddings, and robust standardisation of residual energy against past residuals; integrated as `weights.subspace=0.01` (BENCHMARK §4.5). Combined with the gated capped collective view (BENCHMARK §4.6), which amplifies collective `windowMean`/`subspace` evidence inside a clipped second view, it lifted full TSB-AD-U raw VUS-PR 0.2987 -> 0.3425 (+0.0438), VUS-ROC 0.8085 -> 0.8293, AUC-PR -> 0.2995, AUC-ROC -> 0.7747, and all four percentile metrics, raising NAB to 67.76 / 61.50 / 72.12 with raw AP 0.2335 and calibrated AP 0.1831; rank 13/33 (nearest above CNN 0.3429). The rebuilt causal multi-scale subsequence kNN channel and gated kNN novelty view (BENCHMARK §4.7) then lifted full TSB-AD-U raw VUS-PR to **0.3862** (+0.0437), VUS-ROC to **0.8439**, AUC-PR to **0.3283**, AUC-ROC to **0.7906**, percentile VUS-PR to 0.2613, and NAB to **68.13 / 61.98 / 72.37** with raw AP 0.2360 and calibrated AP 0.1769; rank **5/33** (nearest above Series2Graph 0.3881, gap -0.0019; now leading MOMENT FT 0.3857). Gap remains because Sub-PCA uses whole-series lookahead, eigenvalue-weighted reconstruction error and per-series rank-selected windows. **Next P0**: phase-aligned period-window PCA, eigenvalue-weighted residual tails, more components, and k-Shape/SBD centroid prototypes; gate: full TSB raw VUS-PR >= 0.40 with no NAB Standard drop > 0.5. |
 | **KShapeAD / SAND** | TSB-AD `TSB_AD/models/SAND.py` (`run_KShapeAD` wraps `SAND.fit(online=False)`) | k-Shape normalized cross-correlation clustering of subsequences; distance to learned cluster centroids; SAND adds online cluster updating | TSB-AD-U #2 KShapeAD **0.4008**, #11 SAND 0.3437 | Clustering is expensive and mostly batch; hyperparameters depend on window length | **Replication plan (P1)**: causal subsequence clustering of `ShapeNeighborChannel` prototypes: keep a bounded centroid dictionary with normalized cross-correlation (SBD) and report centroid distance instead of raw 1-NN; update centroids with online k-means/SAND alpha; gate: improve TSB VUS-PR beyond 1-NN baseline without increasing latency above 1 ms/point. |
 | **POLY** | TSB-AD `TSB_AD/models/POLY.py`, `run_POLY(power=3)` | Polynomial approximation error over sliding windows at the RANK window length | TSB-AD-U #3: 0.3898 VUS-PR | Batch, window-specific, no online calibration | **Replication plan (P1)**: extend `trendZ` into a multi-order causal polynomial/spline residual (quadratic/cubic least squares) with robust residual scaling; compare to current linear trend and use as a candidate feature; gate: VUS-PR gain and NAB non-regression. |
 | **Series2Graph / MatrixProfile** | TSB-AD `Series2Graph.py`, `MatrixProfile.py` | Subsequence graph degree/angular-distance scoring; matrix-profile motif/discord distance | TSB-AD-U #4 Series2Graph 0.3881, #10 MatrixProfile 0.3496 | Batch; quadratic/expensive in long series | **Replication plan (P1)**: reuse `ShapeNeighborChannel` library with periodic graph re-indexing (edge counts between prototype clusters) as a causal analogue; keep stride/ring bounded; gate: VUS-PR >= 0.32. |
@@ -67,7 +67,7 @@ and the concrete replication plan.
 The production path is `TrcfDetector` (RRCF via trcf-ts) + `RobustResidualDetector`
 (causal robust statistics) + calibration modes + optional forecasters.
 
-`RobustResidualDetector` combines eight causal channels:
+`RobustResidualDetector` combines nine causal channels:
 
 1. **Point deviation** `|x - median(window)| / (IQR/1.349)` over a 1024-point
    exact-order-statistics window.
@@ -117,23 +117,38 @@ The production path is `TrcfDetector` (RRCF via trcf-ts) + `RobustResidualDetect
    contribute exactly zero. Normalisation is strictly causal: running
    prefix mean/std below 8 samples, running median/IQR from 8 samples,
    frozen after `warmupSize=512`.
+9. **Multi-scale subsequence kNN channel** (`MultiScaleKnnChannel`):
+   five causal scales (`64/4/512`, `128/4/256`, `256/8/256`, `32/4/512`,
+   `512/16/256`; window length / stride / library size). Every `stride`
+   samples the window is z-normalised (zero mean, unit population standard
+   deviation, constant windows safe), compared by Euclidean distance with the
+   last `librarySize` normalised past windows in a strict FIFO ring, and the
+   current window is inserted only after measuring. Each scale emits
+   `min(log1p(distance), distanceCap=2.2)`; the channel averages scales.
+   State persists only the raw tail needed for deterministic rebuilds
+   (max 4,608 samples at defaults, ~36 KiB as Float64 / ~90 KiB JSON); the live rings hold
+   294,912 Float64 values (~2.3 MiB per detector).
 
-Signals are combined as a **gated dual view**:
+Signals are combined as a **gated collective view plus gated kNN novelty
+view**:
 
 ```
 linearTotal = sum(w_i * log1p(z_i)) + sum(w_c * c)
 cappedTotal = clipped standard channels at cap
               + scaled collective windowMean / subspace channels
               + bounded novelty
-score = ramp * max(linearTotal, cappedTotal - margin * linearTotal)
+baseTotal   = max(linearTotal, cappedTotal - cappedView.margin * linearTotal)
+gatedTotal  = max(baseTotal, (1 - knnView.margin) * baseTotal
+                              + knnView.scale * knnScore)
+score       = ramp * gatedTotal
 ```
 
 with `point=0.2, seasonal=1, diff=0.1, seasonalDiff=0, windowMean=0.1,
 shape=0.2, trend=0.05, novelty=5, neighbor=0.4, subspace=0.01`, no hard cap on
 z in the linear view, `cappedView={cap:4, margin:0.3, windowMeanScale:5,
 subspaceScale:20}` (the collective channels use relative multipliers so zero
-base weights still disable them), and a warmup ramp capped at
-`min(period, minHistory)`; outputs are:
+base weights still disable them), `knnView={scale:0.82, margin:0.52}`, and a
+warmup ramp capped at `min(period, minHistory)`; outputs are:
 
 - `score`: unbounded weighted signal (raw ranking metric).
 - `grade = 1 - exp(-score)`: bounded severity used by adaptive thresholding.
@@ -205,20 +220,27 @@ base weights still disable them), and a warmup ramp capped at
     162/350. Causal autocorrelation period inference raised VUS-PR from
     0.2827 to 0.2878; doubling the context window-mean history (4096 -> 8192)
     raised it to 0.2943; the causal window-subspace residual channel raised
-    it to 0.2987; and the **capped collective view** raised it to **0.3425**
+    it to 0.2987; the **capped collective view** raised it to **0.3425**
     (+0.0438, +14.7%) with VUS-ROC **0.8293**, AUC-PR **0.2995**, AUC-ROC
     **0.7747**, percentile VUS-PR **0.2496**, percentile VUS-ROC **0.8124**,
     percentile AUC-PR **0.2060** and percentile AUC-ROC **0.7562**, while NAB
     improved to **67.76 / 61.50 / 72.12** with raw AP 0.2335 and calibrated
-    AP 0.1831. Earlier low-threshold period variants (0.65-0.85), consistency
-    confirmation, multi-scale window-mean channels, fixed-warmup non-causal
-    subspace PCA, neighbour retention gating, channel reweighting and
-    nonlinear fusion were all rejected under the joint gate (see
-    `docs/BENCHMARK.md` §4.4-4.5).
-12. **Average speed** is ~0.172 ms/point on NAB through `createDetector()`
-    and ~0.044 ms/point CPU for the direct robust path on TSB-AD-U (18.16M
-    points in 239.3 s wall clock on 4 shards with autocorrelation, causal
-    subspace and capped-view scoring enabled).
+    AP 0.1831; and the **multi-scale subsequence kNN channel + gated kNN
+    view** raised full TSB-AD-U raw VUS-PR to **0.3862** (+0.0437, +12.8%),
+    VUS-ROC **0.8439**, AUC-PR **0.3283**, AUC-ROC
+    **0.7906**, percentile VUS-PR **0.2613**, percentile VUS-ROC
+    **0.8198**, percentile AUC-PR **0.2059**, percentile AUC-ROC
+    **0.7644**, and NAB to **68.13 / 61.98 / 72.37** with raw AP 0.2360 and
+    calibrated AP 0.1769 (rank **5th of 33**). Earlier low-threshold period
+    variants (0.65-0.85), consistency confirmation, multi-scale window-mean
+    channels, fixed-warmup non-causal subspace PCA, neighbour retention
+    gating, channel reweighting and nonlinear fusion were all rejected under
+    the joint gate (see `docs/BENCHMARK.md` §4.4-4.5).
+12. **Average speed** is ~0.242 ms/point on NAB through `createDetector()`
+    and ~0.074 ms/point CPU for the direct robust path on TSB-AD-U
+    (18.16M points in 400.2 s wall clock on 4 shards with
+    autocorrelation, causal subspace, capped-view and multi-scale kNN scoring
+    enabled).
 13. **Capped collective view**: single-channel decomposition showed subspace
     (0.3001 standalone mean VUS-PR) and windowMean (0.2743) carry strong
     sustained regime evidence on TSB weak families, and a per-series oracle
@@ -230,59 +252,75 @@ base weights still disable them), and a warmup ramp capped at
     eight metrics while also improving NAB to **67.76 / 61.50 / 72.12**
     (tp 239 / fp 139, raw AP 0.2335, calibrated AP 0.1831). Global monotone
     transforms, tail-threshold gains, alternative calibrations, standalone
-    collective up-weighting and a gated multi-scale kNN prototype channel
-    (TSB 0.3467 / NAB 67.49) were rejected or deferred; see
+    collective up-weighting and an early gated multi-scale kNN prototype
+    (TSB 0.3467 / NAB 67.49) were rejected or superseded; see
     `docs/BENCHMARK.md` §4.6.
+14. **Causal multi-scale subsequence kNN + gated view**: after the capped
+    view, per-family analysis showed shape-regime families (YAHOO, SED,
+    Power, UCR, SVDB, LTDB, MITDB, TODS) still dominated the error. A rebuilt
+    five-scale causal kNN channel (`MultiScaleKnnChannel`: FIFO libraries,
+    strict past-only references, mean `min(log1p(distance), 2.2)`) promoted
+    by a second gate lifted full TSB-AD-U raw VUS-PR 0.3425 -> **0.3862**
+    (+0.0437, +12.8%) and all three official NAB profiles 67.76 / 61.50 /
+    72.12 -> **68.13 / 61.98 / 72.37** (tp 243 / fp 137, raw AP 0.2360, raw
+    AUC 0.6240), placing 5th of 33 on TSB-AD-U and 4th of 15 on NAB. Small
+    trade-offs in raw RF1/PA-F1 and calibrated AP are documented in
+    `docs/BENCHMARK.md` §4.7; the live kNN rings cost ~2.3 MiB per detector
+    and ~0.17 ms/point. Rejected variants: standalone/additive kNN,
+    alternative-view stacking, rolling-standardised windows, decimated
+    windows/query strides, halved/quartered libraries and NAB-regressing
+    gates (`0.85/0.50`, `0.90/0.50`).
 
 ## 4. Quantified gaps to SOTA and replication plan
 
 | Capability / metric | Current | SOTA reference | Gap | Competitor to study | Concrete replication plan (with acceptance gate) |
 |---------------------|---------|----------------|-----|---------------------|--------------------------------------------------|
-| NAB Standard | 67.76 | ARTime 74.9 (Numenta HTM 70.5, CAD OSE 69.9) | -7.14 (-9.5%) | ARTime (fuzzy ART), CAD OSE | **P0**: add causal AR(p)/Holt residual + EVT/SPOT tail threshold + collective evidence window; gate: NAB Standard >= 70 with raw AP >= 0.220 and no profile drop > 0.5. ARTime's remaining advantage is partly non-causal min/max normalization. |
-| NAB Low FP | 61.50 | CAD OSE 67.0 (ARTime 65.1) | -5.50 (-8.2%) | CAD OSE | **P0**: collective-window aggregation + extreme-value tail trimming on percentile; gate: Low FP >= 64 while Standard >= 67.76. |
-| NAB Low FN | 72.12 | ARTime 80.4 (Numenta HTM 75.2) | -8.28 (-10.3%) | ARTime | **P0**: causal AR residual + masking schedule tuning; gate: Low FN >= 76 while Low FP >= 61.50. |
-| TSB-AD-U VUS-PR (raw score) | 0.3425 (13th of 33) | Sub-PCA 0.4234 (KShapeAD 0.4008, POLY 0.3898, Series2Graph 0.3881, MOMENT FT 0.3857, KMeansAD 0.3664, USAD 0.3612, Sub-KNN 0.3501, MatrixProfile 0.3496, SAND 0.3437, CNN 0.3429; we lead LSTMAD 0.3250) | -0.0809 (-19.1%) | Sub-PCA, KShapeAD/SAND, POLY, Series2Graph, MOMENT | **P0**: next investigate why Sub-PCA/KShapeAD win on long periodic/activity series (OPPORTUNITY/Exathlon/SVDB/UCR); the causal online window-subspace residual channel and gated capped collective view already lifted TSB 0.2987 -> 0.3425 and all eight metrics; a causal multi-scale kNN prototype channel screened at TSB 0.3467 / NAB 67.49 (below accepted 67.76) is the next candidate pending the raw-AP gate. Revisit with phase-aligned period-window PCA, eigenvalue-weighted residual tails, k-Shape/SBD centroid prototypes and polynomial/spline residual; gate: raw VUS-PR >= 0.36 with no NAB Standard drop > 0.5; stretch 0.40. |
-| TSB-AD-U VUS-ROC (raw score) | 0.8293 | Primary TSB-AD metric is VUS-PR (Sub-PCA 0.4234); pinned leaderboard table does not rank VUS-ROC | not yet ranked | Sub-PCA / Sub-KNN / Series2Graph | **P1**: recompute all official algorithms' VUS-ROC from released per-series CSVs for an exact rank; restored past the 0.8136 reference to 0.8293 while improving VUS-PR. |
-| Within-series AP (raw score, NAB) | 0.2335 | RCF 0.2099 (Numenta HTM 0.1881) — we lead | +0.0236 | RCF / Numenta | **P1**: keep raw AP >= 0.220 across all fusion changes; gate: no regression beyond 0.005. |
-| Within-series AP (calibrated percentile, NAB) | 0.1831 | RCF 0.2099 (raw; no competitor publishes separate causal percentile) | -0.0268 | CAD OSE / Relative Entropy | **P1**: hybrid calibration preserving magnitude (tail index + percentile blend); gate: percentile AP >= 0.20 and NAB Standard >= 67.76. |
-| Range metric RF1 (NAB) | 0.2669 | Numenta HTM 0.2808 | -0.0139 | Numenta HTM | **P1**: collective-window and range-aware score smoothing; gate: RF1 >= 0.275 with official profile non-regression. |
-| TSB-AD-U VUS-PR (percentile) | 0.2496 | Sub-PCA raw 0.4234 (not an identical output; hybrid calibration target) | -0.1738 | Sub-PCA / CAD OSE | **P1**: hybrid rank-preserving calibration; gate: percentile VUS-PR >= 0.27 while raw VUS-PR stays >= 0.3425. |
+| NAB Standard | 68.13 | ARTime 74.9 (Numenta HTM 70.5, CAD OSE 69.9) | -6.77 (-9.0%) | ARTime (fuzzy ART), CAD OSE | **P0**: add causal AR(p)/Holt residual + EVT/SPOT tail threshold + collective evidence window; gate: NAB Standard >= 70 with raw AP >= 0.225 and no profile drop > 0.5. ARTime's remaining advantage is partly non-causal min/max normalization. |
+| NAB Low FP | 61.98 | CAD OSE 67.0 (ARTime 65.1) | -5.02 (-7.5%) | CAD OSE | **P0**: collective-window aggregation + extreme-value tail trimming on percentile; gate: Low FP >= 64 while Standard >= 68.13. |
+| NAB Low FN | 72.37 | ARTime 80.4 (Numenta HTM 75.2) | -8.03 (-10.0%) | ARTime | **P0**: causal AR residual + masking schedule tuning; gate: Low FN >= 76 while Low FP >= 61.98. |
+| TSB-AD-U VUS-PR (raw score) | 0.3862 (5th of 33) | Sub-PCA 0.4234 (KShapeAD 0.4008, POLY 0.3898, Series2Graph 0.3881; we lead MOMENT FT 0.3857 and below) | -0.0372 (-8.8%) | Sub-PCA, KShapeAD/SAND, POLY, Series2Graph | **P0**: remaining deficit is concentrated on long periodic/activity series (OPPORTUNITY/Exathlon/SVDB/UCR). Replicate Sub-PCA's phase-aligned period-window PCA, eigenvalue-weighted residual tails and more components; k-Shape/SBD centroid prototypes; polynomial/spline residual; gate: raw VUS-PR >= 0.40 with no NAB Standard drop > 0.5. |
+| TSB-AD-U VUS-ROC (raw score) | 0.8439 | Primary TSB-AD metric is VUS-PR (Sub-PCA 0.4234); pinned leaderboard table does not rank VUS-ROC | not yet ranked | Sub-PCA / Sub-KNN / Series2Graph | **P1**: recompute all official algorithms' VUS-ROC from released per-series CSVs for an exact rank; now ahead of previous checkpoint 0.8293 while VUS-PR rose +0.0437. |
+| Within-series AP (raw score, NAB) | 0.2360 | RCF 0.2099 (Numenta HTM 0.1881) — we lead | +0.0261 | RCF / Numenta | **P1**: keep raw AP >= 0.225 across all fusion changes; gate: no regression beyond 0.005. |
+| Within-series AP (calibrated percentile, NAB) | 0.1769 | RCF 0.2099 (raw; no competitor publishes separate causal percentile) | -0.0330 | CAD OSE / Relative Entropy | **P1**: hybrid calibration preserving magnitude (tail index + percentile blend); gate: percentile AP >= 0.20 and NAB Standard >= 68.13. |
+| Range metric RF1 (NAB) | 0.2647 | Numenta HTM 0.2808 | -0.0161 | Numenta HTM | **P1**: collective-window and range-aware score smoothing; gate: RF1 >= 0.275 with official profile non-regression. |
+| TSB-AD-U VUS-PR (percentile) | 0.2613 | Sub-PCA raw 0.4234 (not an identical output; hybrid calibration target) | -0.1621 | Sub-PCA / CAD OSE | **P1**: hybrid rank-preserving calibration; gate: percentile VUS-PR >= 0.28 while raw VUS-PR stays >= 0.3862. |
 | Multivariate detection | RRCF + per-dimension robust max/mean, no public benchmark | MOMENT/USAD/TimesNet/OmniAnomaly on TSB-AD-M, SMD, SMAP/MSL | unknown | TSB-AD-M, OmniAnomaly, USAD | **P2**: SMD + SMAP/MSL harness, per-dimension percentile fusion; gate: F1 and VUS-PR reported on all entities, latency < 2 ms/point. |
 | Attribution | Leave-one-out Shapley (deterministic) | Kernel SHAP / Deep SHAP | unquantified | SHAP literature | **P2**: synthetic ground-truth attribution benchmark (known causal dimensions); gate: rank correlation >= 0.9 on synthetic, Shapley axioms tests stay green. |
 | Forecasting | AutoETS/AutoARIMA/Theta/Croston fallback + TimesFM 2.x Node/Web | Chronos / MOMENT / TimesFM fine-tuned | unquantified | TimesFM 2.x, Chronos, MOMENT | **P2**: rolling-origin backtest with MASE/CRPS on NAB/TSB series; gate: fallback chain never fails on >=2 points, interval coverage within nominal +-5%. |
-| Scale / performance | ~0.172 ms/point on NAB (createDetector), ~0.044 ms/point CPU on TSB-AD-U direct path | embedded libraries ~sub-ms | on target | — | Keep gate: < 1 ms/point univariate on CI benchmark. |
+| Scale / performance | ~0.242 ms/point on NAB (createDetector), ~0.074 ms/point CPU on TSB-AD-U direct path | embedded libraries ~sub-ms | on target | — | Keep gate: < 1 ms/point univariate on CI benchmark. |
 
 ## 5. Next-step roadmap (ordered by leverage)
 
-1. **P0 — Signal quality (next gate: NAB Standard >= 70, Low FP >= 64, Low FN >= 76, TSB raw VUS-PR >= 0.36).**
-   - Achieved in the latest iteration: the gated capped collective view
-     (`cappedView={cap:4, margin:0.3, windowMeanScale:5, subspaceScale:20}`)
-     lifted full TSB-AD-U raw VUS-PR from **0.2987 to 0.3425** (+0.0438,
-     +14.7%), VUS-ROC 0.8085 -> 0.8293, AUC-PR 0.2641 -> 0.2995, AUC-ROC
-     0.7548 -> 0.7747; percentile VUS-PR 0.2343 -> 0.2496, VUS-ROC 0.7942 ->
-     0.8124, AUC-PR 0.1984 -> 0.2060, AUC-ROC 0.7383 -> 0.7562; leaderboard
-     rank 16th -> **13th of 33**. NAB improved simultaneously on all three
-     profiles to **67.76 / 61.50 / 72.12** (tp 239 / fp 139) with raw AP
-     0.2246 -> 0.2335, AUC 0.6089 -> 0.6221, F1best 0.2845 -> 0.2944, RF1
-     0.2642 -> 0.2669, and calibrated AP 0.1774 -> 0.1831. Earlier, the
-     causal window-subspace residual channel lifted TSB raw VUS-PR 0.2943 ->
-     0.2987, and the neighbour/trend, context-history and autocorrelation
-     period steps moved TSB from 0.2476 and NAB from 67.16 / 60.25 / 71.72.
-   - Remaining P0 work: integrate a causal multi-scale kNN prototype channel
-     only after clearing the NAB raw-AP gate (screened at TSB 0.3467 / NAB
-     67.49, below accepted 67.76); phase-aligned period-window PCA,
-     eigenvalue-weighted residual tails, k-Shape/SBD centroid prototypes and
-     polynomial/spline residual for Sub-PCA/KShapeAD/POLY gaps; EVT/SPOT-style
-     tail thresholding and collective evidence window for CAD OSE Low FP and
-     ARTime gaps; AR(p)/harmonic prototypes screened offline on NAB did not
-     beat baseline at any tested weight and were rejected (documented in
-     BENCHMARK).
+1. **P0 — Signal quality (next gate: NAB Standard >= 70, Low FP >= 64, Low FN >= 76, TSB raw VUS-PR >= 0.40).**
+   - Achieved in the latest iteration: the causal multi-scale subsequence kNN
+     channel with gated kNN view (`knnView={scale:0.82, margin:0.52}`) lifted
+     full TSB-AD-U raw VUS-PR from **0.3425 to 0.3862** (+0.0437, +12.8%),
+     VUS-ROC 0.8293 -> 0.8439, AUC-PR 0.2995 -> 0.3283, AUC-ROC
+     0.7747 -> 0.7906; percentile VUS-PR 0.2496 -> 0.2613, VUS-ROC
+     0.8124 -> 0.8198, AUC-ROC 0.7562 -> 0.7644, AUC-PR 0.2060 -> 0.2059;
+     leaderboard rank 13th -> **5th of 33**. NAB improved simultaneously on
+     all three profiles to **68.13 / 61.98 / 72.37** (tp 243 / fp 137) with
+     raw AP 0.2335 -> 0.2360, AUC 0.6221 -> 0.6240, F1best 0.2944 -> 0.2954
+     (raw RF1 0.2669 -> 0.2647, PA-F1 0.9392 -> 0.9366 and calibrated AP
+     0.1831 -> 0.1769 are recorded trade-offs in BENCHMARK §4.7). The
+     previous capped collective view lifted TSB 0.2987 -> 0.3425 and NAB
+     67.72 -> 67.76, and earlier neighbour/trend, context-history,
+     autocorrelation period and subspace steps moved TSB from 0.2476.
+   - Remaining P0 work: replicate Sub-PCA's phase-aligned period-window PCA,
+     eigenvalue-weighted residual tails, more components; k-Shape/SBD
+     centroid prototypes and polynomial/spline residual for KShapeAD/POLY/
+     Series2Graph gaps; EVT/SPOT-style tail thresholding and collective
+     evidence window for CAD OSE Low FP and ARTime gaps; causal AR(p)/Holt
+     residual for NAB sharp-onset ranking; AR(p)/harmonic prototypes screened
+     offline on NAB did not beat baseline at any tested weight and were
+     rejected (documented in BENCHMARK).
    - Validate on synthetic injections (level shift, ramp, seasonal phase
      change, collective spikes), NAB and full TSB-AD-U simultaneously; reject
      any channel that fails raw-AP/VUS-PR regression gates (weekly residual,
-     direct capped replacement and trend=0.1 are documented rejected cases).
-   - Acceptance: NAB Standard >= 70, Low FP >= 64, raw AP >= 0.220; TSB raw
-     VUS-PR >= 0.36; core coverage >= 95% per dimension; all tests green.
+     direct capped replacement, trend=0.1 and NAB-regressing kNN gates are
+     documented rejected cases).
+   - Acceptance: NAB Standard >= 70, Low FP >= 64, raw AP >= 0.225; TSB raw
+     VUS-PR >= 0.40; core coverage >= 95% per dimension; all tests green.
 2. **P1 — Benchmark breadth and calibration.**
    - Add TSB-AD-M / SMD / SMAP-MS multivariate harness and report VUS-PR/F1.
    - Add guarded causal ACF seasonal-period inference (regression tests for

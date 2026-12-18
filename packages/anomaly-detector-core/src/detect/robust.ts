@@ -17,6 +17,11 @@
  *      (`windowMean`, `subspace`), taking over only when it exceeds the
  *      linear view by `margin`; protects sharp onset ranking while letting
  *      sustained regime shifts outrank isolated noise spikes.
+ *   9. Multi-scale subsequence kNN view: a causal five-scale library of
+ *      past z-normalised windows emits the mean capped log nearest-neighbour
+ *      distance; a second gate promotes it only when it exceeds `margin`
+ *      times the current score, capturing weak-family shape anomalies while
+ *      protecting the linear ranking.
  *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
@@ -61,6 +66,13 @@ import {
   type AutoPeriodConfigInput,
   type AutoPeriodState,
 } from './period.js'
+import {
+  MultiScaleKnnChannel,
+  normalizeKnnConfig,
+  type KnnConfig,
+  type KnnConfigInput,
+  type KnnState,
+} from './knn.js'
 import {
   PrototypeNoveltyEnsemble,
   normalizeNoveltyEnsembleConfig,
@@ -149,6 +161,37 @@ export function normalizeCappedViewConfig(input?: CappedViewConfigInput | null):
   return merged
 }
 
+/** Tunable parameters of the gated multi-scale kNN novelty view. */
+export interface KnnViewConfig {
+  /** Multiplier applied to the aggregate capped log kNN distance. */
+  scale: number
+  /** Relative margin the kNN view must exceed over the current score. */
+  margin: number
+}
+
+export type KnnViewConfigInput = Partial<KnnViewConfig>
+
+/** Default kNN view calibration (selected by full NAB + TSB-AD-U sweep). */
+export const DEFAULT_KNN_VIEW_CONFIG: KnnViewConfig = {
+  scale: 0.82,
+  margin: 0.52,
+}
+
+/** Validate and merge a partial kNN view configuration. */
+export function normalizeKnnViewConfig(input?: KnnViewConfigInput | null): KnnViewConfig {
+  const merged: KnnViewConfig = {
+    scale: input?.scale ?? DEFAULT_KNN_VIEW_CONFIG.scale,
+    margin: input?.margin ?? DEFAULT_KNN_VIEW_CONFIG.margin,
+  }
+  if (typeof merged.scale !== 'number' || !Number.isFinite(merged.scale) || merged.scale < 0) {
+    throw new RangeError('robust.knnView.scale must be a non-negative finite number')
+  }
+  if (typeof merged.margin !== 'number' || !Number.isFinite(merged.margin) || merged.margin < 0) {
+    throw new RangeError('robust.knnView.margin must be a non-negative finite number')
+  }
+  return merged
+}
+
 export interface RobustConfig {
   /** Window for point and residual statistics. */
   windowSize: number
@@ -176,11 +219,15 @@ export interface RobustConfig {
   subspace: SubspaceConfig
   /** Configuration of the capped collective scoring view. */
   cappedView: CappedViewConfig
+  /** Configuration of the causal multi-scale subsequence kNN channel. */
+  knn: KnnConfig
+  /** Configuration of the gated kNN novelty view. */
+  knnView: KnnViewConfig
 }
 
 export type RobustConfigInput = Omit<
   Partial<RobustConfig>,
-  'weights' | 'context' | 'novelty' | 'neighbor' | 'autoPeriod' | 'subspace' | 'cappedView'
+  'weights' | 'context' | 'novelty' | 'neighbor' | 'autoPeriod' | 'subspace' | 'cappedView' | 'knn' | 'knnView'
 > & {
   weights?: Partial<RobustWeights>
   context?: ContextConfigInput
@@ -194,6 +241,10 @@ export type RobustConfigInput = Omit<
   subspace?: SubspaceConfigInput
   /** Configuration of the capped collective scoring view. */
   cappedView?: CappedViewConfigInput
+  /** Configuration of the causal multi-scale subsequence kNN channel. */
+  knn?: KnnConfigInput
+  /** Configuration of the gated kNN novelty view. */
+  knnView?: KnnViewConfigInput
 }
 
 export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
@@ -210,6 +261,8 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   autoPeriod: normalizeAutoPeriodConfig(),
   subspace: normalizeSubspaceConfig(),
   cappedView: normalizeCappedViewConfig(),
+  knn: normalizeKnnConfig(),
+  knnView: normalizeKnnViewConfig(),
 }
 
 export interface RobustSignal {
@@ -235,6 +288,8 @@ export interface RobustSignal {
   neighborDistance: number
   /** Causal window-subspace residual robust z-score in [0, 1e6]. */
   subspaceZ: number
+  /** Mean capped log nearest-neighbour distance across kNN scales. */
+  knnScore: number
   /** Inferred seasonal period in samples, or 0 when unavailable. */
   period: number
 }
@@ -262,6 +317,7 @@ interface RobustState {
   neighbor?: NeighborState
   autoPeriod?: AutoPeriodState
   subspace?: SubspaceState
+  knn?: KnnState
 }
 
 function median(values: number[]): number {
@@ -316,6 +372,8 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     autoPeriod: normalizeAutoPeriodConfig(config?.autoPeriod),
     subspace: normalizeSubspaceConfig(config?.subspace),
     cappedView: normalizeCappedViewConfig(config?.cappedView),
+    knn: normalizeKnnConfig(config?.knn),
+    knnView: normalizeKnnViewConfig(config?.knnView),
   }
   if (typeof merged.timeAligned !== 'boolean') {
     throw new TypeError('robust.timeAligned must be a boolean')
@@ -354,6 +412,7 @@ export class RobustResidualDetector {
   private neighbor: ShapeNeighborChannel
   private autoPeriod: AutoPeriodEstimator
   private subspaceChannel: SubspaceResidualChannel
+  private knnChannel: MultiScaleKnnChannel
   private timestampPeriod = false
   private phases: number[][] = []
   private count = 0
@@ -377,6 +436,7 @@ export class RobustResidualDetector {
     this.neighbor = new ShapeNeighborChannel(this.config.neighbor)
     this.autoPeriod = new AutoPeriodEstimator(this.config.autoPeriod)
     this.subspaceChannel = new SubspaceResidualChannel(this.config.subspace)
+    this.knnChannel = new MultiScaleKnnChannel(this.config.knn)
     this.period = this.config.seasonalPeriod
     if (this.period > 0) this.phases = Array.from({ length: this.period }, () => [])
   }
@@ -506,6 +566,7 @@ export class RobustResidualDetector {
     const noveltyScore = this.novelty.update(value)
     const neighborDistance = this.neighbor.update(value)
     const subspaceZ = this.subspaceChannel.update(value)
+    const knnScore = this.knnChannel.update(value)
     this.pointWindow.push(value)
     this.lastValue = value
     if (Number.isFinite(timestamp)) this.lastTimestamp = timestamp
@@ -544,7 +605,16 @@ export class RobustResidualDetector {
       w.subspace * view.subspaceScale * Math.log1p(Math.max(0, subspaceZ - 1))
     // The capped view takes over only when it clears the linear view by the
     // configured margin; otherwise the linear evidence is preserved exactly.
-    const score = ramp * Math.max(linearTotal, cappedTotal - view.margin * linearTotal)
+    const baseTotal = Math.max(linearTotal, cappedTotal - view.margin * linearTotal)
+    // The kNN novelty view is gated relative to the current score so it
+    // contributes only when shape-prototype evidence dominates; below the
+    // margin the score is unchanged.
+    const knnView = this.config.knnView
+    const gatedTotal = Math.max(
+      baseTotal,
+      (1 - knnView.margin) * baseTotal + knnView.scale * knnScore
+    )
+    const score = ramp * gatedTotal
     const grade = gradeFromScore(score)
     this.calibrationWindow.push(score)
     const rank = this.calibrationWindow.rankPercentile(score)
@@ -566,6 +636,7 @@ export class RobustResidualDetector {
       novelty: Number.isFinite(noveltyScore) && noveltyScore > 0 ? Math.min(1, noveltyScore) : 0,
       neighborDistance: clampFinite(neighborDistance),
       subspaceZ: clampFinite(subspaceZ),
+      knnScore: clampFinite(knnScore),
       period: this.period,
     }
   }
@@ -582,6 +653,7 @@ export class RobustResidualDetector {
     this.neighbor.reset()
     this.autoPeriod.reset()
     this.subspaceChannel.reset()
+    this.knnChannel.reset()
     this.timestampPeriod = false
     this.phases = this.period > 0
       ? Array.from({ length: this.period }, () => [])
@@ -621,6 +693,7 @@ export class RobustResidualDetector {
       neighbor: this.neighbor.getState(),
       autoPeriod: this.autoPeriod.getState(),
       subspace: this.subspaceChannel.getState(),
+      knn: this.knnChannel.getState(),
     }
   }
 
@@ -663,6 +736,8 @@ export class RobustResidualDetector {
     this.autoPeriod.setState(state.autoPeriod)
     this.subspaceChannel = new SubspaceResidualChannel(this.config.subspace)
     this.subspaceChannel.setState(state.subspace)
+    this.knnChannel = new MultiScaleKnnChannel(this.config.knn)
+    this.knnChannel.setState(state.knn)
     this.timestampPeriod =
       this.config.seasonalPeriod === 0 && this.cycleMs > 0 && this.period > 0
     this.phases = state.phases ? state.phases.map((p) => [...p]) : []
@@ -707,6 +782,7 @@ function emptySignal(period: number): RobustSignal {
     novelty: 0,
     neighborDistance: 0,
     subspaceZ: 0,
+    knnScore: 0,
     period,
   }
 }

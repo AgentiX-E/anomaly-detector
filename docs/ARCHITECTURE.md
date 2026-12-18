@@ -44,6 +44,7 @@ core/src/
 │   ├── context.ts         ContextChannels (window-mean z, shape novelty, trend z)
 │   ├── neighbor.ts        ShapeNeighborChannel (causal subsequence KNN)
 │   ├── subspace.ts        SubspaceResidualChannel (causal window-subspace residual)
+│   ├── knn.ts             MultiScaleKnnChannel (causal multi-scale subsequence kNN)
 │   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
 │   ├── trcf-detector.ts   RRCF + robust fusion + attribution + drift wiring
@@ -114,11 +115,25 @@ core/src/
      `windowMean`/`subspace` contributions by `windowMeanScale=5` /
      `subspaceScale=20`, and takes over only when it exceeds
      `linearTotal` by `margin=0.3`:
-     `score = ramp * max(linearTotal, cappedTotal - margin * linearTotal)`;
+     `baseTotal = max(linearTotal, cappedTotal - margin * linearTotal)`;
+   - **multi-scale subsequence kNN channel** (`MultiScaleKnnChannel`): five
+     causal window scales (window length / stride / library size:
+     `64/4/512`, `128/4/256`, `256/8/256`, `32/4/512`, `512/16/256`)
+     normalise each sampled window to zero mean and unit population standard
+     deviation, compare it with the recent `librarySize` normalised windows
+     (strict FIFO ring; the current window is inserted after measuring; the
+     distance is held between samples), and average
+     `min(log1p(distance), distanceCap=2.2)` across scales; state keeps only
+     the raw tail needed to rebuild every library deterministically;
+   - **gated kNN novelty view** (`knnView` config): promotes the kNN distance
+     only when it clears a relative margin over the current score:
+     `gatedTotal = max(baseTotal, (1 - margin) * baseTotal + scale * knnScore)`,
+     `score = ramp * gatedTotal`, defaults `knnView={scale:0.82, margin:0.52}`;
    - warmup ramp `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`;
    - `linearTotal = sum(w_i * log1p(z_i)) + sum(w_c * c)` with no hard cap
      (`novelty` is bounded in `[0, 1]`, `neighbor` is a non-negative
-     distance passed through `log1p`), gated with the capped view above;
+     distance passed through `log1p`), gated with the capped view and the
+     kNN novelty view above;
    - `grade = 1 - exp(-score)`;
    - `percentile` = causal average percentile rank over the last
      `calibrationWindow` (default 8192) raw scores, tie-broken with `grade`
@@ -128,9 +143,10 @@ core/src/
 
 State (`TrcfDetector.getState()` / `Engine.getState()`) serializes all
 detector windows (including calibration history, context channels,
-subsequence-neighbour prototypes, causal subspace channel and prototype-novelty
-ensemble memory, plus the capped-view config) and calibration parameters with
-schema version checks and backward-compatible fallbacks.
+subsequence-neighbour prototypes, causal subspace channel, multi-scale kNN
+libraries, and prototype-novelty ensemble memory, plus the capped-view and
+kNN-view configs) and calibration parameters with schema version checks and
+backward-compatible fallbacks.
 
 ## Forecasting and fallback
 
@@ -162,16 +178,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 384 tests across 3 packages (core 351, node 18, web 15), no module
-  mocking of the code under test (DI seams only)
+- **Unit**: 401 tests across 3 packages (core 368, node 18, web 15),
+  no module mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.47% stmts / 98.13% branch / 100% funcs / 99.70% lines;
-  node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per
-  dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (67.76 / 61.50 / 72.12) and
-  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.3425, VUS-ROC 0.8293,
-  rank 13/33)
+- **Coverage**: core 99.51% stmts / 98.24% branch / 100% funcs / 99.72% lines; node 97.58 / 96.19 / 100 / 100; web
+  99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
+- **Benchmark**: NAB harness in `benchmarks/nab/` (68.13 / 61.98 / 72.37) and
+  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.3862, VUS-ROC
+  0.8439, rank 5/33)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

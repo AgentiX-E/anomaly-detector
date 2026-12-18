@@ -10,10 +10,17 @@ export { DimensionAttributor } from './attribution.js'
 export { DriftDetector, computeKs } from './drift.js'
 export type { DriftUpdateResult, DriftConfig, DriftState } from './drift.js'
 export { RobustResidualDetector, RollingWindow, inferSeasonalPeriod } from './robust.js'
-export { normalizeCappedViewConfig, DEFAULT_CAPPED_VIEW_CONFIG } from './robust.js'
+export {
+  normalizeCappedViewConfig,
+  DEFAULT_CAPPED_VIEW_CONFIG,
+  normalizeKnnViewConfig,
+  DEFAULT_KNN_VIEW_CONFIG,
+} from './robust.js'
 export type {
   CappedViewConfig,
   CappedViewConfigInput,
+  KnnViewConfig,
+  KnnViewConfigInput,
   RobustConfig,
   RobustWeights,
   RobustSignal,
@@ -25,6 +32,12 @@ export {
   normalizeNeighborConfig,
 } from './neighbor.js'
 export type { NeighborConfig, NeighborConfigInput, NeighborState } from './neighbor.js'
+export {
+  MultiScaleKnnChannel,
+  normalizeKnnConfig,
+  DEFAULT_KNN_CONFIG,
+} from './knn.js'
+export type { KnnConfig, KnnConfigInput, KnnScaleConfig, KnnState } from './knn.js'
 export {
   AutoPeriodEstimator,
   normalizeAutoPeriodConfig,
