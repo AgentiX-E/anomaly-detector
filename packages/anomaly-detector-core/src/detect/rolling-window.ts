@@ -1,0 +1,148 @@
+/**
+ * Rolling window with exact order statistics.
+ *
+ * Kept in a standalone module to avoid a circular import between the robust
+ * residual detector and the context channels that consume it.
+ *
+ * @module detect/rolling-window
+ */
+
+/** Rolling window with exact order statistics. */
+export class RollingWindow {
+  private readonly capacity: number
+  private readonly ring: number[]
+  private head = 0
+  private count = 0
+  private sorted: number[] = []
+
+  constructor(capacity: number) {
+    if (!Number.isInteger(capacity) || capacity < 1) {
+      throw new RangeError('RollingWindow capacity must be a positive integer')
+    }
+    this.capacity = capacity
+    this.ring = new Array<number>(capacity).fill(0)
+  }
+
+  get size(): number {
+    return this.count
+  }
+
+  push(value: number): void {
+    if (!Number.isFinite(value)) return
+    if (this.count === this.capacity) {
+      const old = this.ring[this.head]!
+      this.removeSorted(old)
+      this.ring[this.head] = value
+      this.head = (this.head + 1) % this.capacity
+    } else {
+      this.ring[(this.head + this.count) % this.capacity] = value
+      this.count++
+    }
+    this.insertSorted(value)
+  }
+
+  /** Linear-interpolated quantile for q in [0, 1]. */
+  quantile(q: number): number {
+    if (this.count === 0) return 0
+    if (q <= 0) return this.sorted[0]!
+    if (q >= 1) return this.sorted[this.count - 1]!
+    const pos = q * (this.count - 1)
+    const lo = Math.floor(pos)
+    const hi = Math.ceil(pos)
+    if (lo === hi) return this.sorted[lo]!
+    const frac = pos - lo
+    return this.sorted[lo]! * (1 - frac) + this.sorted[hi]! * frac
+  }
+
+  median(): number {
+    return this.quantile(0.5)
+  }
+
+  /**
+   * Average percentile rank of `value` within the window (1-based average
+   * rank divided by sample size), matching pandas `rank(pct=True)` semantics.
+   * Returns 0 for an empty window.
+   */
+  rankPercentile(value: number): number {
+    if (this.count === 0) return 0
+    if (value < this.sorted[0]!) return 0
+    if (value > this.sorted[this.count - 1]!) return 1
+    const lower = this.lowerBound(value)
+    const upper = this.upperBound(value)
+    const avgRank = (lower + 1 + upper) / 2
+    return avgRank / this.count
+  }
+
+  /** Robust scale: IQR / 1.349, with a small relative floor for degenerate windows. */
+  robustScale(): number {
+    if (this.count < 4) return 0
+    const iqr = this.quantile(0.75) - this.quantile(0.25)
+    let scale = iqr / 1.349
+    if (scale <= 1e-12) {
+      // Ties can collapse the IQR; fall back to the 10-90 range.
+      const spread = this.quantile(0.9) - this.quantile(0.1)
+      scale = spread / 2.563
+    }
+    const center = Math.abs(this.median())
+    return Math.max(scale, 1e-9 * Math.max(1, center))
+  }
+
+  values(): number[] {
+    const out: number[] = []
+    for (let i = 0; i < this.count; i++) {
+      out.push(this.ring[(this.head + i) % this.capacity]!)
+    }
+    return out
+  }
+
+  reset(): void {
+    this.head = 0
+    this.count = 0
+    this.sorted = []
+  }
+
+  toJSON(): { capacity: number; values: number[] } {
+    return { capacity: this.capacity, values: this.values() }
+  }
+
+  static fromJSON(data: { capacity: number; values: number[] }): RollingWindow {
+    const w = new RollingWindow(data.capacity)
+    for (const v of data.values) w.push(v)
+    return w
+  }
+
+  private insertSorted(value: number): void {
+    const idx = this.lowerBound(value)
+    this.sorted.splice(idx, 0, value)
+  }
+
+  private removeSorted(value: number): void {
+    const idx = this.lowerBound(value)
+    if (idx < this.sorted.length && this.sorted[idx] === value) {
+      this.sorted.splice(idx, 1)
+    }
+  }
+
+  private lowerBound(value: number): number {
+    let lo = 0
+    let hi = this.sorted.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (this.sorted[mid]! < value) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
+
+  private upperBound(value: number): number {
+    let lo = 0
+    let hi = this.sorted.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (this.sorted[mid]! <= value) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
+}
+

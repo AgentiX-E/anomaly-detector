@@ -121,13 +121,17 @@ describe('RobustResidualDetector', () => {
     expect(() => new RobustResidualDetector({ timeAligned: 'yes' as never })).toThrow(TypeError)
     expect(() => new RobustResidualDetector({ calibrationWindow: 8 })).toThrow(RangeError)
     expect(() => new RobustResidualDetector({ calibrationWindow: 32.5 })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ weights: { windowMean: -1 } })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ weights: { shape: Number.NaN } })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ context: { shapeLength: 5 } })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ context: { shapeStride: 0 } })).toThrow(RangeError)
   })
 
   it('returns neutral signal for non-finite values without mutating state', () => {
     const det = new RobustResidualDetector({ seasonalPeriod: 4 })
     const before = det.sampleCount
     const sig = det.update(Number.NaN, 0)
-    expect(sig).toEqual({ score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, period: 4 })
+    expect(sig).toEqual({ score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, windowMeanZ: 0, shapeZ: 0, novelty: 0, period: 4 })
     expect(det.sampleCount).toBe(before)
     expect(det.seasonalPeriod).toBe(4)
   })

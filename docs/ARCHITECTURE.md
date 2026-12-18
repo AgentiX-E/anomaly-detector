@@ -38,9 +38,11 @@ dependencies — tested in real Chromium.
 ```
 core/src/
 ├── detect/
-│   ├── robust.ts          RollingWindow (exact order statistics),
-│   │                      RobustResidualDetector (point/seasonal/diff z,
+│   ├── robust.ts          RobustResidualDetector (point/seasonal/diff z,
 │   │                      dual residual windows, percentile calibration)
+│   ├── rolling-window.ts  RollingWindow (exact order statistics)
+│   ├── context.ts         ContextChannels (window-mean z, shape novelty)
+│   ├── novelty.ts         PrototypeNoveltyChannel (causal fuzzy-ART memory)
 │   ├── trcf-detector.ts   RRCF + robust fusion + attribution + drift wiring
 │   ├── attribution.ts     DimensionAttributor (leave-one-out Shapley)
 │   └── drift.ts           ADWIN + KSWIN detectors
@@ -73,8 +75,18 @@ core/src/
      8x-subsampled long residual windows combined by `max`;
    - difference deviation: robust z of first differences;
    - optional time-aligned seasonal phase stepping (`timeAligned`);
+   - **context channels** (`ContextChannels`): `windowMeanZ` (robust z of the
+     K=8 recent-window mean) and `shapeZ` (8-step downsampled, 16-length
+     normalized window plus Haar detail novelty against running moments);
+     weights `0.1` and `0.2`;
+   - **prototype-novelty channel** (`PrototypeNoveltyChannel`): decimated
+     (step 8) samples normalized by the warmup-learned range, quantized with a
+     running-median dead-band, encoded as 8-point Haar windows, and matched
+     against a fuzzy-ART complement-coded prototype memory with adaptive
+     vigilance; emits sparse confidence in `[0, 1]`; weight `6`;
    - warmup ramp `min(1, count / (period || minHistory))`;
-   - `score = ramp * sum(w_i * log1p(z_i))` with no hard cap;
+   - `score = ramp * (sum(w_i * log1p(z_i)) + w_novelty * novelty)` with no
+     hard cap (novelty is already bounded in `[0, 1]`);
    - `grade = 1 - exp(-score)`;
    - `percentile` = causal average percentile rank over the last
      `calibrationWindow` (default 8192) raw scores, tie-broken with `grade`
@@ -83,8 +95,9 @@ core/src/
    of recent grade history (0.8 during cold start).
 
 State (`TrcfDetector.getState()` / `Engine.getState()`) serializes all
-detector windows (including calibration history) and calibration parameters
-with schema version checks and backward-compatible fallbacks.
+detector windows (including calibration history, context channels and
+prototype-novelty memory) and calibration parameters with schema version
+checks and backward-compatible fallbacks.
 
 ## Forecasting and fallback
 
@@ -116,15 +129,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 283 tests across 3 packages, no module mocking of the code under
-  test (DI seams only)
+- **Unit**: 319 tests across 3 packages (core 286, node 18, web 15), no module
+  mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.53% stmts / 97.32% branch / 100% funcs / 99.89% lines;
+- **Coverage**: core 99.71% stmts / 98.08% branch / 100% funcs / 99.93% lines;
   node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per
   dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/`; official scores 54.39 /
-  47.05 / 59.62 (Standard / Low FP / Low FN)
+- **Benchmark**: NAB harness in `benchmarks/nab/`; official scores 64.65 /
+  54.98 / 70.56 (Standard / Low FP / Low FN)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

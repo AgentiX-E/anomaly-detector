@@ -19,147 +19,26 @@
  * @module detect/robust
  */
 
+import { RollingWindow } from './rolling-window.js'
+import {
+  ContextChannels,
+  normalizeContextConfig,
+  type ContextConfig,
+  type ContextConfigInput,
+  type ContextState,
+} from './context.js'
+import {
+  PrototypeNoveltyChannel,
+  normalizeNoveltyConfig,
+  type NoveltyConfig,
+  type NoveltyConfigInput,
+  type NoveltyState,
+} from './novelty.js'
+
 /** Residual statistics are sampled every N points to extend their horizon. */
 const RESIDUAL_SAMPLE_STRIDE = 8
 
-/** Rolling window with exact order statistics. */
-export class RollingWindow {
-  private readonly capacity: number
-  private readonly ring: number[]
-  private head = 0
-  private count = 0
-  private sorted: number[] = []
-
-  constructor(capacity: number) {
-    if (!Number.isInteger(capacity) || capacity < 1) {
-      throw new RangeError('RollingWindow capacity must be a positive integer')
-    }
-    this.capacity = capacity
-    this.ring = new Array<number>(capacity).fill(0)
-  }
-
-  get size(): number {
-    return this.count
-  }
-
-  push(value: number): void {
-    if (!Number.isFinite(value)) return
-    if (this.count === this.capacity) {
-      const old = this.ring[this.head]!
-      this.removeSorted(old)
-      this.ring[this.head] = value
-      this.head = (this.head + 1) % this.capacity
-    } else {
-      this.ring[(this.head + this.count) % this.capacity] = value
-      this.count++
-    }
-    this.insertSorted(value)
-  }
-
-  /** Linear-interpolated quantile for q in [0, 1]. */
-  quantile(q: number): number {
-    if (this.count === 0) return 0
-    if (q <= 0) return this.sorted[0]!
-    if (q >= 1) return this.sorted[this.count - 1]!
-    const pos = q * (this.count - 1)
-    const lo = Math.floor(pos)
-    const hi = Math.ceil(pos)
-    if (lo === hi) return this.sorted[lo]!
-    const frac = pos - lo
-    return this.sorted[lo]! * (1 - frac) + this.sorted[hi]! * frac
-  }
-
-  median(): number {
-    return this.quantile(0.5)
-  }
-
-  /**
-   * Average percentile rank of `value` within the window (1-based average
-   * rank divided by sample size), matching pandas `rank(pct=True)` semantics.
-   * Returns 0 for an empty window.
-   */
-  rankPercentile(value: number): number {
-    if (this.count === 0) return 0
-    if (value < this.sorted[0]!) return 0
-    if (value > this.sorted[this.count - 1]!) return 1
-    const lower = this.lowerBound(value)
-    const upper = this.upperBound(value)
-    const avgRank = (lower + 1 + upper) / 2
-    return avgRank / this.count
-  }
-
-  /** Robust scale: IQR / 1.349, with a small relative floor for degenerate windows. */
-  robustScale(): number {
-    if (this.count < 4) return 0
-    const iqr = this.quantile(0.75) - this.quantile(0.25)
-    let scale = iqr / 1.349
-    if (scale <= 1e-12) {
-      // Ties can collapse the IQR; fall back to the 10-90 range.
-      const spread = this.quantile(0.9) - this.quantile(0.1)
-      scale = spread / 2.563
-    }
-    const center = Math.abs(this.median())
-    return Math.max(scale, 1e-9 * Math.max(1, center))
-  }
-
-  values(): number[] {
-    const out: number[] = []
-    for (let i = 0; i < this.count; i++) {
-      out.push(this.ring[(this.head + i) % this.capacity]!)
-    }
-    return out
-  }
-
-  reset(): void {
-    this.head = 0
-    this.count = 0
-    this.sorted = []
-  }
-
-  toJSON(): { capacity: number; values: number[] } {
-    return { capacity: this.capacity, values: this.values() }
-  }
-
-  static fromJSON(data: { capacity: number; values: number[] }): RollingWindow {
-    const w = new RollingWindow(data.capacity)
-    for (const v of data.values) w.push(v)
-    return w
-  }
-
-  private insertSorted(value: number): void {
-    const idx = this.lowerBound(value)
-    this.sorted.splice(idx, 0, value)
-  }
-
-  private removeSorted(value: number): void {
-    const idx = this.lowerBound(value)
-    if (idx < this.sorted.length && this.sorted[idx] === value) {
-      this.sorted.splice(idx, 1)
-    }
-  }
-
-  private lowerBound(value: number): number {
-    let lo = 0
-    let hi = this.sorted.length
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1
-      if (this.sorted[mid]! < value) lo = mid + 1
-      else hi = mid
-    }
-    return lo
-  }
-
-  private upperBound(value: number): number {
-    let lo = 0
-    let hi = this.sorted.length
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1
-      if (this.sorted[mid]! <= value) lo = mid + 1
-      else hi = mid
-    }
-    return lo
-  }
-}
+export { RollingWindow } from './rolling-window.js'
 
 /** Tunable weights for combining the robust signals. */
 export interface RobustWeights {
@@ -167,6 +46,12 @@ export interface RobustWeights {
   seasonal: number
   diff: number
   seasonalDiff: number
+  /** Weight of the window-mean level-shift channel. */
+  windowMean: number
+  /** Weight of the local shape novelty channel. */
+  shape: number
+  /** Weight of the prototype-novelty confidence channel. */
+  novelty: number
 }
 
 export interface RobustConfig {
@@ -184,18 +69,28 @@ export interface RobustConfig {
   timeAligned: boolean
   /** Recent score history length for causal percentile calibration. */
   calibrationWindow: number
+  /** Configuration of the causal context channels. */
+  context: ContextConfig
+  /** Configuration of the causal prototype-novelty channel. */
+  novelty: NoveltyConfig
 }
 
-export type RobustConfigInput = Omit<Partial<RobustConfig>, 'weights'> & { weights?: Partial<RobustWeights> }
+export type RobustConfigInput = Omit<Partial<RobustConfig>, 'weights' | 'context' | 'novelty'> & {
+  weights?: Partial<RobustWeights>
+  context?: ContextConfigInput
+  novelty?: NoveltyConfigInput
+}
 
 export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   windowSize: 1024,
   seasonalPeriod: 0,
   seasonalCycles: 7,
   minHistory: 16,
-  weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0 },
+  weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0, windowMean: 0.1, shape: 0.2, novelty: 6 },
   timeAligned: false,
   calibrationWindow: 8192,
+  context: normalizeContextConfig(),
+  novelty: normalizeNoveltyConfig(),
 }
 
 export interface RobustSignal {
@@ -209,6 +104,12 @@ export interface RobustSignal {
   seasonalZ: number
   diffZ: number
   seasonalDiffZ: number
+  /** Robust z-score of the recent window mean. */
+  windowMeanZ: number
+  /** Max standardized deviation of the recent local shape pattern. */
+  shapeZ: number
+  /** Causal prototype-novelty confidence in [0, 1]. */
+  novelty: number
   /** Inferred seasonal period in samples, or 0 when unavailable. */
   period: number
 }
@@ -231,6 +132,8 @@ interface RobustState {
   cycleMs?: number
   deltaMs?: number
   phaseClock?: number
+  context?: ContextState
+  novelty?: NoveltyState
 }
 
 function median(values: number[]): number {
@@ -279,6 +182,8 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     weights: sanitizeWeights(config?.weights),
     timeAligned: config?.timeAligned ?? DEFAULT_ROBUST_CONFIG.timeAligned,
     calibrationWindow: config?.calibrationWindow ?? DEFAULT_ROBUST_CONFIG.calibrationWindow,
+    context: normalizeContextConfig(config?.context),
+    novelty: normalizeNoveltyConfig(config?.novelty),
   }
   if (typeof merged.timeAligned !== 'boolean') {
     throw new TypeError('robust.timeAligned must be a boolean')
@@ -312,6 +217,8 @@ export class RobustResidualDetector {
   private longResidualWindow: RollingWindow
   private seasonalDiffWindow: RollingWindow
   private calibrationWindow: RollingWindow
+  private context: ContextChannels
+  private novelty: PrototypeNoveltyChannel
   private phases: number[][] = []
   private count = 0
   private lastValue: number | null = null
@@ -329,6 +236,8 @@ export class RobustResidualDetector {
     this.longResidualWindow = new RollingWindow(this.config.windowSize)
     this.seasonalDiffWindow = new RollingWindow(Math.min(this.config.windowSize, 512))
     this.calibrationWindow = new RollingWindow(this.config.calibrationWindow)
+    this.context = new ContextChannels(this.config.context)
+    this.novelty = new PrototypeNoveltyChannel(this.config.novelty)
     this.period = this.config.seasonalPeriod
     if (this.period > 0) this.phases = Array.from({ length: this.period }, () => [])
   }
@@ -445,6 +354,8 @@ export class RobustResidualDetector {
       if (history.length > this.config.seasonalCycles) history.shift()
     }
 
+    const contextSignal = this.context.update(value)
+    const noveltyScore = this.novelty.update(value)
     this.pointWindow.push(value)
     this.lastValue = value
     if (Number.isFinite(timestamp)) this.lastTimestamp = timestamp
@@ -458,7 +369,10 @@ export class RobustResidualDetector {
       (w.point * saturateZ(pointZ) +
         w.seasonal * saturateZ(seasonalZ) +
         w.diff * saturateZ(diffZ) +
-        w.seasonalDiff * saturateZ(seasonalDiffZ))
+        w.seasonalDiff * saturateZ(seasonalDiffZ) +
+        w.windowMean * saturateZ(contextSignal.windowMeanZ) +
+        w.shape * saturateZ(contextSignal.shapeZ) +
+        w.novelty * noveltyScore)
     const grade = gradeFromScore(score)
     this.calibrationWindow.push(score)
     const rank = this.calibrationWindow.rankPercentile(score)
@@ -474,6 +388,9 @@ export class RobustResidualDetector {
       seasonalZ: clampFinite(seasonalZ),
       diffZ: clampFinite(diffZ),
       seasonalDiffZ: clampFinite(seasonalDiffZ),
+      windowMeanZ: clampFinite(contextSignal.windowMeanZ),
+      shapeZ: clampFinite(contextSignal.shapeZ),
+      novelty: Number.isFinite(noveltyScore) && noveltyScore > 0 ? Math.min(1, noveltyScore) : 0,
       period: this.period,
     }
   }
@@ -485,6 +402,8 @@ export class RobustResidualDetector {
     this.longResidualWindow.reset()
     this.seasonalDiffWindow.reset()
     this.calibrationWindow.reset()
+    this.context.reset()
+    this.novelty.reset()
     this.phases = this.period > 0
       ? Array.from({ length: this.period }, () => [])
       : []
@@ -518,6 +437,8 @@ export class RobustResidualDetector {
       period: this.period,
       cycleMs: this.cycleMs,
       phaseClock: this.phaseClock,
+      context: this.context.getState(),
+      novelty: this.novelty.getState(),
     }
   }
 
@@ -550,6 +471,10 @@ export class RobustResidualDetector {
     this.period = state.period ?? 0
     this.cycleMs = state.cycleMs ?? 0
     this.phaseClock = state.phaseClock ?? this.count
+    this.context = new ContextChannels(this.config.context)
+    this.context.setState(state.context)
+    this.novelty = new PrototypeNoveltyChannel(this.config.novelty)
+    this.novelty.setState(state.novelty)
     this.phases = state.phases ? state.phases.map((p) => [...p]) : []
     if (this.phases.length !== this.period) {
       this.phases = Array.from({ length: this.period }, () => [])
@@ -558,7 +483,19 @@ export class RobustResidualDetector {
 }
 
 function emptySignal(period: number): RobustSignal {
-  return { score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, period }
+  return {
+    score: 0,
+    grade: 0,
+    percentile: 0,
+    pointZ: 0,
+    seasonalZ: 0,
+    diffZ: 0,
+    seasonalDiffZ: 0,
+    windowMeanZ: 0,
+    shapeZ: 0,
+    novelty: 0,
+    period,
+  }
 }
 
 /**

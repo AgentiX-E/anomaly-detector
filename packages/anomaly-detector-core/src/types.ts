@@ -315,6 +315,26 @@ export interface DetectorConfig {
           seasonal?: number
           diff?: number
           seasonalDiff?: number
+          windowMean?: number
+          shape?: number
+          novelty?: number
+        }
+        novelty?: {
+          step?: number
+          window?: number
+          warmupWindows?: number
+          levels?: number
+          chomp?: number
+          initialRho?: number
+          maxCategories?: number
+        }
+        context?: {
+          windowSize?: number
+          windowHistory?: number
+          shapeStride?: number
+          shapeLength?: number
+          shapeHistory?: number
+          shapeMinHistory?: number
         }
       }
     }

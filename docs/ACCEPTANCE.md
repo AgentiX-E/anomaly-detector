@@ -8,11 +8,11 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 283 tests (core 250, node 18, web 15); core 99.53 / 97.32 / 100 / 99.89; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 319 tests (core 286, node 18, web 15); core 99.71 / 98.08 / 100 / 99.93; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
-| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 51.7 (RCF baseline), all 3 profiles reported, reproducible | **PASS**: 54.39 / 47.05 / 59.62 |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | enforced manually per iteration |
+| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 64.65 / 54.98 / 70.56 |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: +6.00 Standard, raw AP 0.2201 -> 0.2198 (-0.0003) |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -39,12 +39,68 @@ real production code paths; browser WASM loading is verified through a real
 3. Non-finite input returns neutral signal and does not mutate state.
 4. On synthetic level shift/seasonal injection, injected point score is an
    order of magnitude above the pre-injection median z (unit-tested).
-5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2113.
-6. Average detection latency on NAB scan <= 1 ms/point; current 0.15 ms/point.
+5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2198
+   (calibrated percentile AP 0.1625).
+6. Average detection latency on NAB scan <= 1 ms/point; current ~0.17 ms/point.
 
 **Existing tests**: `test/unit/detect/robust.test.ts`,
 `test/unit/detect/trcf-detector.test.ts`, `test/unit/detect/trcf-extra.test.ts`,
 `test/unit/detect/edge-cases.test.ts`, `test/unit/detect/final-branches.test.ts`.
+
+## 1.1 Context channels (`windowMeanZ`, `shapeZ`)
+
+**Scientific check**
+- Synthetic sustained mean shift must remain silent through warmup and spike
+  only in `windowMeanZ`; an unprecedented alternating shape must spike
+  `shapeZ` after `shapeMinHistory` observations; constant windows must not
+  divide by zero.
+- State round-trip must reproduce subsequent `windowMeanZ`/`shapeZ` exactly;
+  history buffers stay bounded; legacy states (missing new fields) restore.
+
+**Criteria**
+1. Warmup returns zeros; shift/shape injections produce `> 2` / `> 1` robust z.
+2. All z values finite and capped at `1e6`; degenerate constant windows safe.
+3. Config validation rejects every non-positive/non-integer field and
+   odd/too-short shape lengths; state round-trip exact.
+4. NAB ablation: 54.39 -> 58.65 Standard, 47.05 -> 51.60 Low FP, 59.62 -> 62.99
+   Low FN with raw AP 0.2113 -> 0.2201 and calibrated AP 0.1592 -> 0.1632
+   (no regression).
+
+**Existing tests**: `test/unit/detect/context.test.ts` (13 tests).
+
+## 1.2 Prototype-novelty channel (causal fuzzy ART)
+
+**Scientific check**
+- Warmup silence: first `step * warmupWindows` raw samples return zero.
+- Sparse confidence: after warmup, novel patterns emit confidence in `[0, 1]`
+  quantized to `1e-6`; a novel alternating pattern yields non-zero values while
+  constant input stays silent.
+- Determinism and snapshot equivalence: split streams across warmup and
+  detection phases, JSON round-trip `getState()`/`setState()`, and require the
+  concatenated output to equal the uninterrupted run exactly.
+- Robustness: non-finite samples do not mutate state; malformed/legacy states
+  (non-finite values, wrong-length prototypes/features, out-of-range indices,
+  wrong config) restore safely; config change on `setState` adopts the new
+  config and resets; `maxCategories` recycles prototypes boundedly; zero-norm
+  and zero-energy restored prototypes are handled; exact half-even ties round
+  to the even neighbour.
+- Reference equivalence: TypeScript output matches the Python reference
+  prototype on all 58 NAB series with max absolute difference 0.0.
+
+**Criteria**
+1. All of the above unit-tested; state round-trip equality is exact
+   (`toEqual`, not tolerance-based).
+2. Detector integration exposes `signal.novelty` in `[0, 1]`, validates
+   `weights.novelty` and `novelty.*` config, weight 0 removes its score
+   contribution, legacy detector state without `novelty` restores.
+3. NAB ablation: 58.65 -> **64.65** Standard (+6.00), 51.60 -> 54.98 Low FP,
+   62.99 -> 70.56 Low FN; raw AP 0.2201 -> 0.2198, calibrated AP 0.1632 ->
+   0.1625 (within the 0.005 regression gate).
+4. Rejected alternatives are recorded: weekly residual channel scored 57.67 /
+   49.27 / 63.54 and was reverted after increasing false positives.
+
+**Existing tests**: `test/unit/detect/novelty.test.ts` (20 tests),
+`test/unit/detect/robust.test.ts`, `test/unit/detect/trcf-extra.test.ts`.
 
 ## 2. Incremental / streaming semantics and state persistence
 
@@ -56,7 +112,8 @@ real production code paths; browser WASM loading is verified through a real
   (points at or before `lastProcessedTimestamp` / at or after current point
   are ignored).
 - Legacy state migration: restore states missing newer fields
-  (`longResidualWindow`, `calibrationWindow`, per-dimension `robustStates`).
+  (`longResidualWindow`, `calibrationWindow`, `context`, `novelty`,
+  per-dimension `robustStates`).
 
 **Criteria**
 1. Restored stream output matches continuous stream within `1e-12` for all
@@ -72,8 +129,10 @@ real production code paths; browser WASM loading is verified through a real
    percentile to `1e-12`).
 
 **Existing tests**: `robust.test.ts` (state round-trip, legacy/minimal states,
-timeAligned gaps), `trcf-extra.test.ts` (multivariate state restore,
-upgrade), `engine.test.ts` (state round-trip, version rejection).
+timeAligned gaps), `context.test.ts`, `novelty.test.ts` (malformed state,
+config change reset, replay equivalence), `trcf-extra.test.ts` (multivariate
+state restore, upgrade), `engine.test.ts` (state round-trip, version
+rejection).
 
 ## 3. Seasonal detection and phase alignment
 
@@ -117,7 +176,7 @@ timeAligned gaps/backwards, config validation).
    restored-stream equivalence and prefix invariance.
 3. Tie-break preserves ordering inside equal percentile buckets
    (`eps < 1/W`), tested via `rankPercentile` and percentile range assertions.
-4. NAB Standard >= 51.7 with the calibrated percentile (current 54.39) and
+4. NAB Standard >= 60 with the calibrated percentile (current 64.65) and
    all three profiles reported.
 5. Configurable `calibrationWindow` (integer >= 16, default 8192), validated
    and persisted in state.
@@ -244,10 +303,11 @@ For any scoring or algorithm change:
 2. Record all three profiles plus AP/AUC/F1best/RF1/PA-F1.
 3. Accept only if: no correctness/coverage regression; Standard change not
    below -0.5 vs last accepted baseline unless an explicit revert decision is
-   logged; any claimed improvement must be reproducible from the committed
-   harness on the pinned NAB commit.
+   logged; raw AP drop <= 0.005; any claimed improvement must be reproducible
+   from the committed harness on the pinned NAB commit.
 4. Do not use test sets for hyperparameter selection beyond documented NAB
-   protocol; record experiments in `docs/BENCHMARK.md`.
+   protocol; record experiments (including rejected channels such as the
+   weekly residual) in `docs/BENCHMARK.md`.
 
 ## 11. Product & repository hygiene
 
