@@ -22,6 +22,11 @@
  *      distance; a second gate promotes it only when it exceeds `margin`
  *      times the current score, capturing weak-family shape anomalies while
  *      protecting the linear ranking.
+ *  10. Local polynomial residual view: a causal degree-`degree` least-squares
+ *      fit over the trailing window emits a robustly standardised endpoint
+ *      residual; a third gate promotes its clipped log evidence only when it
+ *      clears the relative margin, capturing smooth departures from local
+ *      quadratic structure.
  *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
@@ -73,6 +78,13 @@ import {
   type KnnConfigInput,
   type KnnState,
 } from './knn.js'
+import {
+  PolynomialResidualChannel,
+  normalizePolyConfig,
+  type PolyResidualConfig,
+  type PolyResidualConfigInput,
+  type PolyState,
+} from './poly.js'
 import {
   PrototypeNoveltyEnsemble,
   normalizeNoveltyEnsembleConfig,
@@ -192,6 +204,43 @@ export function normalizeKnnViewConfig(input?: KnnViewConfigInput | null): KnnVi
   return merged
 }
 
+export interface PolyViewConfig {
+  /** Multiplier applied to the clipped log polynomial residual evidence. */
+  scale: number
+  /** Relative margin the polynomial view must exceed over the current score. */
+  margin: number
+  /** Upper bound applied to `log1p(polyZ)` before gate activation (> 0). */
+  clip: number
+}
+
+export type PolyViewConfigInput = Partial<PolyViewConfig>
+
+/** Default polynomial residual view calibration (selected on full NAB + TSB-AD-U). */
+export const DEFAULT_POLY_VIEW_CONFIG: PolyViewConfig = {
+  scale: 0.5,
+  margin: 0.5,
+  clip: 4,
+}
+
+/** Validate and merge a partial polynomial view configuration. */
+export function normalizePolyViewConfig(input?: PolyViewConfigInput | null): PolyViewConfig {
+  const merged: PolyViewConfig = {
+    scale: input?.scale ?? DEFAULT_POLY_VIEW_CONFIG.scale,
+    margin: input?.margin ?? DEFAULT_POLY_VIEW_CONFIG.margin,
+    clip: input?.clip ?? DEFAULT_POLY_VIEW_CONFIG.clip,
+  }
+  if (typeof merged.scale !== 'number' || !Number.isFinite(merged.scale) || merged.scale < 0) {
+    throw new RangeError('robust.polyView.scale must be a non-negative finite number')
+  }
+  if (typeof merged.margin !== 'number' || !Number.isFinite(merged.margin) || merged.margin < 0) {
+    throw new RangeError('robust.polyView.margin must be a non-negative finite number')
+  }
+  if (typeof merged.clip !== 'number' || !Number.isFinite(merged.clip) || merged.clip <= 0) {
+    throw new RangeError('robust.polyView.clip must be a positive finite number')
+  }
+  return merged
+}
+
 export interface RobustConfig {
   /** Window for point and residual statistics. */
   windowSize: number
@@ -223,11 +272,25 @@ export interface RobustConfig {
   knn: KnnConfig
   /** Configuration of the gated kNN novelty view. */
   knnView: KnnViewConfig
+  /** Configuration of the causal local polynomial residual channel. */
+  poly: PolyResidualConfig
+  /** Configuration of the gated polynomial residual view. */
+  polyView: PolyViewConfig
 }
 
 export type RobustConfigInput = Omit<
   Partial<RobustConfig>,
-  'weights' | 'context' | 'novelty' | 'neighbor' | 'autoPeriod' | 'subspace' | 'cappedView' | 'knn' | 'knnView'
+  | 'weights'
+  | 'context'
+  | 'novelty'
+  | 'neighbor'
+  | 'autoPeriod'
+  | 'subspace'
+  | 'cappedView'
+  | 'knn'
+  | 'knnView'
+  | 'poly'
+  | 'polyView'
 > & {
   weights?: Partial<RobustWeights>
   context?: ContextConfigInput
@@ -245,6 +308,10 @@ export type RobustConfigInput = Omit<
   knn?: KnnConfigInput
   /** Configuration of the gated kNN novelty view. */
   knnView?: KnnViewConfigInput
+  /** Configuration of the causal local polynomial residual channel. */
+  poly?: PolyResidualConfigInput
+  /** Configuration of the gated polynomial residual view. */
+  polyView?: PolyViewConfigInput
 }
 
 export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
@@ -263,6 +330,8 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   cappedView: normalizeCappedViewConfig(),
   knn: normalizeKnnConfig(),
   knnView: normalizeKnnViewConfig(),
+  poly: normalizePolyConfig(),
+  polyView: normalizePolyViewConfig(),
 }
 
 export interface RobustSignal {
@@ -290,6 +359,8 @@ export interface RobustSignal {
   subspaceZ: number
   /** Mean capped log nearest-neighbour distance across kNN scales. */
   knnScore: number
+  /** Robust z-score of the local polynomial endpoint residual. */
+  polyZ: number
   /** Inferred seasonal period in samples, or 0 when unavailable. */
   period: number
 }
@@ -318,6 +389,7 @@ interface RobustState {
   autoPeriod?: AutoPeriodState
   subspace?: SubspaceState
   knn?: KnnState
+  poly?: PolyState
 }
 
 function median(values: number[]): number {
@@ -374,6 +446,8 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     cappedView: normalizeCappedViewConfig(config?.cappedView),
     knn: normalizeKnnConfig(config?.knn),
     knnView: normalizeKnnViewConfig(config?.knnView),
+    poly: normalizePolyConfig(config?.poly),
+    polyView: normalizePolyViewConfig(config?.polyView),
   }
   if (typeof merged.timeAligned !== 'boolean') {
     throw new TypeError('robust.timeAligned must be a boolean')
@@ -413,6 +487,7 @@ export class RobustResidualDetector {
   private autoPeriod: AutoPeriodEstimator
   private subspaceChannel: SubspaceResidualChannel
   private knnChannel: MultiScaleKnnChannel
+  private polyChannel: PolynomialResidualChannel
   private timestampPeriod = false
   private phases: number[][] = []
   private count = 0
@@ -437,6 +512,7 @@ export class RobustResidualDetector {
     this.autoPeriod = new AutoPeriodEstimator(this.config.autoPeriod)
     this.subspaceChannel = new SubspaceResidualChannel(this.config.subspace)
     this.knnChannel = new MultiScaleKnnChannel(this.config.knn)
+    this.polyChannel = new PolynomialResidualChannel(this.config.poly)
     this.period = this.config.seasonalPeriod
     if (this.period > 0) this.phases = Array.from({ length: this.period }, () => [])
   }
@@ -567,6 +643,7 @@ export class RobustResidualDetector {
     const neighborDistance = this.neighbor.update(value)
     const subspaceZ = this.subspaceChannel.update(value)
     const knnScore = this.knnChannel.update(value)
+    const polyZ = this.polyChannel.update(value)
     this.pointWindow.push(value)
     this.lastValue = value
     if (Number.isFinite(timestamp)) this.lastTimestamp = timestamp
@@ -610,9 +687,17 @@ export class RobustResidualDetector {
     // contributes only when shape-prototype evidence dominates; below the
     // margin the score is unchanged.
     const knnView = this.config.knnView
-    const gatedTotal = Math.max(
+    const knnTotal = Math.max(
       baseTotal,
       (1 - knnView.margin) * baseTotal + knnView.scale * knnScore
+    )
+    // Polynomial residual evidence enters through a third relative gate; the
+    // clipped log signal is promoted only when it clears the margin.
+    const polyView = this.config.polyView
+    const polySignal = Math.min(Math.log1p(polyZ), polyView.clip)
+    const gatedTotal = Math.max(
+      knnTotal,
+      (1 - polyView.margin) * knnTotal + polyView.scale * polySignal
     )
     const score = ramp * gatedTotal
     const grade = gradeFromScore(score)
@@ -637,6 +722,7 @@ export class RobustResidualDetector {
       neighborDistance: clampFinite(neighborDistance),
       subspaceZ: clampFinite(subspaceZ),
       knnScore: clampFinite(knnScore),
+      polyZ: clampFinite(polyZ),
       period: this.period,
     }
   }
@@ -654,6 +740,7 @@ export class RobustResidualDetector {
     this.autoPeriod.reset()
     this.subspaceChannel.reset()
     this.knnChannel.reset()
+    this.polyChannel.reset()
     this.timestampPeriod = false
     this.phases = this.period > 0
       ? Array.from({ length: this.period }, () => [])
@@ -694,6 +781,7 @@ export class RobustResidualDetector {
       autoPeriod: this.autoPeriod.getState(),
       subspace: this.subspaceChannel.getState(),
       knn: this.knnChannel.getState(),
+      poly: this.polyChannel.getState(),
     }
   }
 
@@ -738,6 +826,8 @@ export class RobustResidualDetector {
     this.subspaceChannel.setState(state.subspace)
     this.knnChannel = new MultiScaleKnnChannel(this.config.knn)
     this.knnChannel.setState(state.knn)
+    this.polyChannel = new PolynomialResidualChannel(this.config.poly)
+    this.polyChannel.setState(state.poly)
     this.timestampPeriod =
       this.config.seasonalPeriod === 0 && this.cycleMs > 0 && this.period > 0
     this.phases = state.phases ? state.phases.map((p) => [...p]) : []
@@ -783,6 +873,7 @@ function emptySignal(period: number): RobustSignal {
     neighborDistance: 0,
     subspaceZ: 0,
     knnScore: 0,
+    polyZ: 0,
     period,
   }
 }

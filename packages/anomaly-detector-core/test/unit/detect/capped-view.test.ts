@@ -133,6 +133,7 @@ describe('capped collective view fusion', () => {
       seasonalPeriod: 0,
       cappedView: { margin: 10 },
       knnView: { scale: 0 },
+      polyView: { scale: 0 },
     })
     let sawSignal = false
     for (let i = 0; i < 80; i++) {
@@ -151,6 +152,7 @@ describe('capped collective view fusion', () => {
       seasonalPeriod: 0,
       cappedView: { cap: 1, margin: 0.25, windowMeanScale: 80, subspaceScale: 50 },
       knnView: { scale: 0 },
+      polyView: { scale: 0 },
     }
     const det = new RobustResidualDetector(config)
     const view = normalizeCappedViewConfig(config.cappedView)

@@ -57,16 +57,18 @@ returns synchronously:
   windows, first-difference shift z, contextual window-mean/shape/linear-trend
   channels, causal subsequence-neighbour distance, causal window-subspace
   residual, multi-scale causal fuzzy-ART prototype-novelty ensemble,
-  five-scale causal subsequence kNN and gated capped-collective / kNN-novelty
-  scoring views; capped warmup ramp; ~0.24 ms/point on NAB including all
-  channels
+  five-scale causal subsequence kNN, causal local polynomial residual and
+  gated capped-collective / kNN-novelty / polynomial-residual scoring views;
+  capped warmup ramp; ~0.20 ms/point on NAB including all channels
 - **Causal score calibration** — percentile output in `[0, 1]` with tie-break,
   persisted in state; raised official NAB Standard score from 1.67 (raw score)
   to 54.39 (percentile), 58.65 (context channels), 64.65 (single-scale
   prototype novelty), 67.16 (multi-scale ensemble), 67.55 (neighbour + trend
   channels), 67.60 (stabilised context window history), 67.72 (causal
-  window-subspace residual channel), **67.76** (capped collective view) and
-  **68.13** (multi-scale subsequence kNN channel + gated kNN view)
+  window-subspace residual channel), **67.76** (capped collective view),
+  **68.13** (multi-scale subsequence kNN channel + gated kNN view) and
+  **68.16** (causal local polynomial residual channel + gated polynomial
+  residual view)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -84,14 +86,14 @@ returns synchronously:
 
 | Resource | Result |
 |----------|--------|
-| NAB official (Standard / Low FP / Low FN) | **68.13 / 61.98 / 72.37** (RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2) |
-| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2360 / 0.6240 / 0.2954 / 0.2647 / 0.9366 |
-| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1769 / 0.5881 / 0.2647 / 0.2114 / 0.9280 |
-| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.3862 / 0.8439** (leader Sub-PCA 0.4234; 5th of 33 entries; causal percentile VUS-PR 0.2613) |
-| Unit tests | 401 tests across 3 packages (core 368, node 18, web 15), zero module mocks of SUT |
-| Coverage (core) | 99.51% stmts / 98.24% branch / 100% funcs / 99.72% lines |
+| NAB official (Standard / Low FP / Low FN) | **68.16 / 62.09 / 72.38** (RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2) |
+| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2367 / 0.6267 / 0.2973 / 0.2644 / 0.9366 |
+| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1771 / 0.5894 / 0.2648 / 0.2110 / 0.9282 |
+| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.3919 / 0.8449** (leader Sub-PCA 0.4234; **3rd of 33 entries**; causal percentile VUS-PR 0.2652) |
+| Unit tests | 419 tests across 3 packages (core 386, node 18, web 15), zero module mocks of SUT |
+| Coverage (core) | 99.54% stmts / 98.33% branch / 100% funcs / 99.74% lines |
 | Browser tests | 10 tests in real headless Chromium |
-| Performance | ~0.242 ms/point (NAB, all channels); ~0.074 ms/point CPU on TSB-AD-U direct scan (400.2 s wall, 4 shards) |
+| Performance | ~0.196 ms/point (NAB, all channels); ~0.070 ms/point CPU on TSB-AD-U direct scan (370.8 s wall, 4 shards) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md) and
@@ -114,8 +116,9 @@ anomaly-detector/
 │   │   ├── src/
 │   │   │   ├── detect/           # TrcfDetector, RobustResidualDetector, ContextChannels,
 │   │   │   │                      # ShapeNeighborChannel, SubspaceResidualChannel,
-│   │   │   │                      # MultiScaleKnnChannel, PrototypeNoveltyEnsemble,
-│   │   │   │                      # AutoPeriodEstimator, Attribution, Drift
+│   │   │   │                      # MultiScaleKnnChannel, PolynomialResidualChannel,
+│   │   │   │                      # PrototypeNoveltyEnsemble, AutoPeriodEstimator,
+│   │   │   │                      # Attribution, Drift
 │   │   │   ├── forecast/         # AnofoxForecaster + Browser adapter + AutoModelSelector
 │   │   │   ├── calibrate/        # 3 calibration modes
 │   │   │   ├── visualize/        # Framework-agnostic ChartData

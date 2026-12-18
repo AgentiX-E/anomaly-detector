@@ -77,28 +77,32 @@ detector avoids the multivariate RRCF cost on 18M+ points.
 
 | Metric | Baseline raw score | Previous commit raw | Current raw score | Current percentile |
 |--------|-------------------:|--------------------:|------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.3425 | **0.3862** | 0.2613 |
-| VUS-ROC | 0.7673 | 0.8293 | **0.8439** | 0.8198 |
-| AUC-PR | 0.2167 | 0.2995 | **0.3283** | 0.2059 |
-| AUC-ROC | 0.7082 | 0.7747 | **0.7906** | 0.7644 |
+| VUS-PR | 0.2476 | 0.3862 | **0.3919** | 0.2652 |
+| VUS-ROC | 0.7673 | 0.8439 | **0.8449** | 0.8204 |
+| AUC-PR | 0.2167 | 0.3283 | **0.3348** | 0.2119 |
+| AUC-ROC | 0.7082 | 0.7906 | **0.7934** | 0.7672 |
 
 `fast_vus` matched official `get_metrics` to floating-point tolerance on all
-verified series (`--verify 3`). The current raw score ranks **5th of 33**
-entries when inserted into the pinned official TSB-AD-U leaderboard (32
-official algorithms), up from 13th at the 0.3425 checkpoint, 16th at the
-0.2987 checkpoint, 17th at the 0.2943 checkpoint and 25th for the baseline.
-Above us are Sub-PCA (0.4234 mean VUS-PR), KShapeAD (0.4008), POLY (0.3898)
-and Series2Graph (0.3881, gap -0.0019); we lead MOMENT (FT) (0.3857),
-MOMENT (ZS) (0.3790), KMeansAD (0.3664), USAD (0.3612), Sub-KNN (0.3501),
-MatrixProfile (0.3496), SAND (0.3437), CNN (0.3429), LSTMAD (0.3250), SR,
-TimesFM, IForest (0.2980) and OmniAnomaly (0.2914). Official leaderboard
-entries are batch/offline methods with full-series lookahead; our detector is
-strictly causal streaming. At the 0.2878 checkpoint a per-series comparison
-beat Sub-PCA on 155/350 series, KShapeAD on 167/350 and MatrixProfile on
-162/350. The multi-scale subsequence kNN channel with gated kNN novelty view
-(Section 4.7 of `docs/BENCHMARK.md`) lifted raw VUS-PR by +0.0437 (+12.8%)
-from 0.3425 to 0.3862; the previous capped collective view (Section 4.6) had
-lifted it from 0.2987 to 0.3425 (+0.0438, +14.7%).
+verified series (`--verify 3` on both fields). The current raw score ranks
+**3rd of 33** entries when inserted into the pinned official TSB-AD-U
+leaderboard (32 official algorithms), up from 5th at the 0.3862 checkpoint,
+13th at 0.3425, 16th at 0.2987, 17th at 0.2943 and 25th for the baseline.
+Above us are Sub-PCA (0.4234 mean VUS-PR, gap -0.0315) and KShapeAD (0.4008,
+gap -0.0089); we now lead POLY (0.3898, +0.0021), Series2Graph (0.3881),
+MOMENT (FT) (0.3857), MOMENT (ZS) (0.3790), KMeansAD (0.3664), USAD (0.3612),
+Sub-KNN (0.3501), MatrixProfile (0.3496), SAND (0.3437), CNN (0.3429),
+LSTMAD (0.3250), SR, TimesFM, IForest (0.2980) and OmniAnomaly (0.2914).
+Official leaderboard entries are batch/offline methods with full-series
+lookahead; our detector is strictly causal streaming. At the 0.2878
+checkpoint a per-series comparison beat Sub-PCA on 155/350 series, KShapeAD
+on 167/350 and MatrixProfile on 162/350. The causal local polynomial residual
+channel with gated polynomial residual view (Section 4.8 of
+`docs/BENCHMARK.md`) lifted raw VUS-PR by +0.0058 (+1.5%) from 0.3862 to
+0.3919 while improving all four raw and all four percentile metrics; the
+multi-scale subsequence kNN channel with gated kNN novelty view
+(Section 4.7) had lifted raw VUS-PR from 0.3425 to 0.3862 (+0.0437, +12.8%);
+the capped collective view (Section 4.6) had lifted it from 0.2987 to 0.3425
+(+0.0438, +14.7%).
 
 ## Notes
 

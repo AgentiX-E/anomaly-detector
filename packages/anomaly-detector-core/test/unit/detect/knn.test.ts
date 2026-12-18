@@ -400,6 +400,7 @@ describe('kNN view fusion in RobustResidualDetector', () => {
       knn,
       knnView: { scale: 1.5, margin: 0.25 },
       cappedView: { cap: 1, margin: 0.25, windowMeanScale: 40, subspaceScale: 20 },
+      polyView: { scale: 0 },
     }
     const det = new RobustResidualDetector(config)
     let active = 0
@@ -435,7 +436,11 @@ describe('kNN view fusion in RobustResidualDetector', () => {
       knn,
       cappedView: { cap: 4, margin: 0.3, windowMeanScale: 5, subspaceScale: 20 },
     }
-    const disabled = new RobustResidualDetector({ ...base, knnView: { scale: 0, margin: 0.5 } })
+    const disabled = new RobustResidualDetector({
+      ...base,
+      knnView: { scale: 0, margin: 0.5 },
+      polyView: { scale: 0 },
+    })
     for (let i = 0; i < 120; i++) {
       const value = i % 9 === 0 ? 15 : Math.sin(i / 3)
       const sig = disabled.update(value, 0)

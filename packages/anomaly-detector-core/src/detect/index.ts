@@ -15,12 +15,16 @@ export {
   DEFAULT_CAPPED_VIEW_CONFIG,
   normalizeKnnViewConfig,
   DEFAULT_KNN_VIEW_CONFIG,
+  normalizePolyViewConfig,
+  DEFAULT_POLY_VIEW_CONFIG,
 } from './robust.js'
 export type {
   CappedViewConfig,
   CappedViewConfigInput,
   KnnViewConfig,
   KnnViewConfigInput,
+  PolyViewConfig,
+  PolyViewConfigInput,
   RobustConfig,
   RobustWeights,
   RobustSignal,
@@ -38,6 +42,16 @@ export {
   DEFAULT_KNN_CONFIG,
 } from './knn.js'
 export type { KnnConfig, KnnConfigInput, KnnScaleConfig, KnnState } from './knn.js'
+export {
+  PolynomialResidualChannel,
+  normalizePolyConfig,
+  DEFAULT_POLY_CONFIG,
+} from './poly.js'
+export type {
+  PolyResidualConfig,
+  PolyResidualConfigInput,
+  PolyState,
+} from './poly.js'
 export {
   AutoPeriodEstimator,
   normalizeAutoPeriodConfig,

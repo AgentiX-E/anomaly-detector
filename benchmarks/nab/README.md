@@ -49,26 +49,30 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 
 | Profile | Score |
 |---------|------:|
-| Standard | **68.13** |
-| Reward Low FP | **61.98** |
-| Reward Low FN | **72.37** |
+| Standard | **68.16** |
+| Reward Low FP | **62.09** |
+| Reward Low FN | **72.38** |
 
-Raw-score self-metrics (52 anomaly-bearing series): AP 0.2360, AUC 0.6240,
-F1best 0.2954, RF1 0.2647, PA-F1 0.9366. Calibrated-percentile self-metrics:
-AP 0.1769, AUC 0.5881, F1best 0.2647, RF1 0.2114, PA-F1 0.9280 (the raw
-RF1/PA-F1 and calibrated AP trade-off is analysed in `docs/BENCHMARK.md`
-Section 4.7).
+Raw-score self-metrics (52 anomaly-bearing series): AP 0.2367, AUC 0.6267,
+F1best 0.2973, RF1 0.2644, PA-F1 0.9366. Calibrated-percentile self-metrics:
+AP 0.1771, AUC 0.5894, F1best 0.2648, RF1 0.2110, PA-F1 0.9282 (the raw
+RF1 and calibrated RF1 trade-off is analysed in `docs/BENCHMARK.md`
+Section 4.8).
 
 Current default channel weights: `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.2, trend=0.05, novelty=5,
 neighbor=0.4, subspace=0.01` with the gated capped collective view
 `cappedView={cap:4, margin:0.3, windowMeanScale:5, subspaceScale:20}`,
 five-scale causal subsequence kNN `knn` (scales `64/4/512, 128/4/256,
-256/8/256, 32/4/512, 512/16/256`, `distanceCap=2.2`) and gated kNN view
-`knnView={scale:0.82, margin:0.52}` (see `docs/BENCHMARK.md` Section 4.2 for
-the neighbour/trend selection table, Section 4.5 for the causal
-window-subspace residual channel, Section 4.6 for the capped collective view
-and Section 4.7 for the multi-scale kNN channel and gated novelty view).
+256/8/256, 32/4/512, 512/16/256`, `distanceCap=2.2`), gated kNN view
+`knnView={scale:0.82, margin:0.52}` and the causal local polynomial residual
+channel `poly={windowLength:64, degree:2, scaleWindow:512, minHistory:32}`
+with gated polynomial residual view `polyView={scale:0.5, margin:0.5,
+clip:4}` (see `docs/BENCHMARK.md` Section 4.2 for the neighbour/trend
+selection table, Section 4.5 for the causal window-subspace residual channel,
+Section 4.6 for the capped collective view, Section 4.7 for the multi-scale
+kNN channel and gated novelty view and Section 4.8 for the local polynomial
+residual channel and gated polynomial residual view).
 
 Reference submissions on the same scorer: Random Cut Forest 51.7 / 38.4 /
 59.7; CAD OSE leaderboard entry 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4

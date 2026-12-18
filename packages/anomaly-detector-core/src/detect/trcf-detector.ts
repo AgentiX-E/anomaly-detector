@@ -264,7 +264,7 @@ export class TrcfDetector implements IDetector {
       driftResult = this.driftDetector.update(point.value, point.timestamp)
     }
 
-    let robustSignal: RobustSignal = { score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, windowMeanZ: 0, shapeZ: 0, trendZ: 0, novelty: 0, neighborDistance: 0, subspaceZ: 0, knnScore: 0, period: 0 }
+    let robustSignal: RobustSignal = { score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, windowMeanZ: 0, shapeZ: 0, trendZ: 0, novelty: 0, neighborDistance: 0, subspaceZ: 0, knnScore: 0, polyZ: 0, period: 0 }
     let attribution: DimensionAttribution[] = []
 
     if (this.config.robust) {
@@ -353,6 +353,7 @@ export class TrcfDetector implements IDetector {
     let maxNeighborDistance = 0
     let maxSubspaceZ = 0
     let maxKnnScore = 0
+    let maxPolyZ = 0
     let maxPointZ = 0
     let maxSeasonalZ = 0
     let maxDiffZ = 0
@@ -381,6 +382,7 @@ export class TrcfDetector implements IDetector {
       maxNeighborDistance = Math.max(maxNeighborDistance, signal.neighborDistance)
       maxSubspaceZ = Math.max(maxSubspaceZ, signal.subspaceZ)
       maxKnnScore = Math.max(maxKnnScore, signal.knnScore)
+      maxPolyZ = Math.max(maxPolyZ, signal.polyZ)
       maxPointZ = Math.max(maxPointZ, signal.pointZ)
       maxSeasonalZ = Math.max(maxSeasonalZ, signal.seasonalZ)
       maxDiffZ = Math.max(maxDiffZ, signal.diffZ)
@@ -388,7 +390,7 @@ export class TrcfDetector implements IDetector {
       period = Math.max(period, signal.period)
     }
     if (scores.length === 0) {
-      return { score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, windowMeanZ: 0, shapeZ: 0, trendZ: 0, novelty: 0, neighborDistance: 0, subspaceZ: 0, knnScore: 0, period }
+      return { score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, windowMeanZ: 0, shapeZ: 0, trendZ: 0, novelty: 0, neighborDistance: 0, subspaceZ: 0, knnScore: 0, polyZ: 0, period }
     }
     const meanScore = scores.reduce((a, b) => a + b, 0) / scores.length
     const combined = 0.75 * maxScore + 0.25 * meanScore
@@ -407,6 +409,7 @@ export class TrcfDetector implements IDetector {
       neighborDistance: maxNeighborDistance,
       subspaceZ: maxSubspaceZ,
       knnScore: maxKnnScore,
+      polyZ: maxPolyZ,
       period,
     }
   }

@@ -16,7 +16,8 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 
 | Detector (ours) | Standard | Reward Low FP | Reward Low FN |
 |-----------------|---------:|--------------:|--------------:|
-| `anomaly-detector` (current: robust + context + multi-scale prototype novelty + neighbour/trend + causal subspace residual + capped collective view + multi-scale subsequence kNN / gated kNN view, `context.windowHistory=8192`) | **68.13** | **61.98** | **72.37** |
+| `anomaly-detector` (current: robust + context + multi-scale prototype novelty + neighbour/trend + causal subspace residual + capped collective view + multi-scale subsequence kNN / gated kNN view + causal local polynomial residual / gated polynomial residual view, `context.windowHistory=8192`) | **68.16** | **62.09** | **72.38** |
+| Previous iteration (multi-scale subsequence kNN + gated kNN view) | 68.13 | 61.98 | 72.37 |
 | Previous iteration (capped collective view) | 67.76 | 61.50 | 72.12 |
 | Previous iteration (causal subspace residual, linear scoring only) | 67.72 | 61.42 | 72.09 |
 | Previous iteration (context `windowHistory=8192`, no subspace channel) | 67.60 | 61.18 | 72.01 |
@@ -27,8 +28,8 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 | Previous iteration (causal percentile only) | 54.39 | 47.05 | 59.62 |
 | Original released baseline (z capped at 1e6, raw score) | 1.67 | — | 2.22 |
 
-Best threshold raw score: all three profiles select tp=243, fp=137 at
-threshold=0.999723 (previous iteration: tp=239, fp=139). The jump from 1.67 to
+Best threshold raw score: all three profiles select tp=241, fp=135 at
+threshold=0.999723 (previous iteration: tp=243, fp=137). The jump from 1.67 to
 54.39 came from **causal percentile calibration** (Section 4); context
 channels added +4.26 Standard, the causal single-scale prototype-novelty
 channel added +6.00 Standard, the multi-scale fuzzy-ART ensemble added a
@@ -50,8 +51,14 @@ Standard / +0.48 Low FP / +0.25 Low FN with raw AP 0.2335 -> 0.2360, raw AUC
 0.6221 -> 0.6240, raw F1best 0.2944 -> 0.2954, raw RF1 0.2669 -> 0.2647 and
 raw PA-F1 0.9392 -> 0.9366 while improving both sides of the threshold
 (tp 239 -> 243, fp 139 -> 137), raising TSB-AD-U raw VUS-PR 0.3425 -> 0.3862;
-calibrated AP moved 0.1831 -> 0.1769 (trade-off analysed in Section 4.7). All
-channels use past observations only.
+calibrated AP moved 0.1831 -> 0.1769 (trade-off analysed in Section 4.7), and
+the **causal local polynomial residual channel with gated polynomial residual
+view** (Section 4.8) added +0.03 Standard / +0.11 Low FP / +0.01 Low FN with
+raw AP 0.2360 -> 0.2367, raw AUC 0.6240 -> 0.6267, raw F1best 0.2954 -> 0.2973,
+raw RF1 0.2647 -> 0.2644 and raw PA-F1 0.9366 -> 0.9366 while moving both sides
+of the threshold (tp 243 -> 241, fp 137 -> 135) and raising TSB-AD-U raw
+VUS-PR 0.3862 -> 0.3919; calibrated AP moved 0.1769 -> 0.1771 (trade-off
+analysed in Section 4.8). All channels use past observations only.
 
 ### NAB published leaderboard (for context)
 
@@ -61,7 +68,7 @@ channels use past observations only.
 | ARTime (markNZed/ARTimeNAB.jl) | 74.9 | 65.1 | 80.4 |
 | Numenta HTM (NuPIC) | 70.5-69.7 | 62.6-61.7 | 75.2-74.2 |
 | CAD OSE (smirmik/CAD) | 69.9 | 67.0 | 73.2 |
-| **anomaly-detector (ours)** | **68.13** | **61.98** | **72.37** |
+| **anomaly-detector (ours)** | **68.16** | **62.09** | **72.38** |
 | earthgecko Skyline | 58.2 | 46.2 | 63.9 |
 | KNN CAD | 58.0 | 43.4 | 64.8 |
 | Relative Entropy | 54.6 | 47.6 | 58.8 |
@@ -77,9 +84,9 @@ channels use past observations only.
 We rank **4th of 15** published rows on all three profiles (Standard, Low
 FP, Low FN), above Skyline, KNN CAD, Relative Entropy, RCF, Twitter ADVec,
 Windowed Gaussian, Etsy Skyline, Bayesian Changepoint and EXPoSE. Gap to the
-best published entry (ARTime): -6.77 Standard (-9.0% relative), -3.12 Low
-FP, -8.03 Low FN. Gap to the best reproducible open-source entry (CAD OSE):
--1.77 Standard, -5.02 Low FP, -0.83 Low FN.
+best published entry (ARTime): -6.74 Standard (-9.0% relative), -3.01 Low
+FP, -8.02 Low FN. Gap to the best reproducible open-source entry (CAD OSE):
+-1.74 Standard, -4.91 Low FP, -0.82 Low FN.
 
 Comparability caveat: reading `ARTime.jl` and `AdaptiveResonanceCompact.jl`
 shows that ARTime's reference detector normalizes each series with the
@@ -99,8 +106,8 @@ detector's unbounded `score`; `cal` is the cross-series calibrated
 
 | Detector | n | AP | AUC | F1best | RF1 | PA-F1 |
 |----------|--:|-----:|------:|-------:|------:|------:|
-| **anomaly-detector (raw `score`)** | 52 | **0.2360** | **0.6240** | **0.2954** | **0.2647** | 0.9366 |
-| anomaly-detector (calibrated `percentile`) | 52 | 0.1769 | 0.5881 | 0.2647 | 0.2114 | 0.9280 |
+| **anomaly-detector (raw `score`)** | 52 | **0.2367** | **0.6267** | **0.2973** | **0.2644** | 0.9366 |
+| anomaly-detector (calibrated `percentile`) | 52 | 0.1771 | 0.5894 | 0.2648 | 0.2110 | 0.9282 |
 | Random Cut Forest | 52 | 0.2099 | 0.6047 | 0.2644 | 0.2488 | **0.9575** |
 | Numenta HTM | 52 | 0.1881 | 0.5189 | 0.2671 | 0.2808 | 0.9287 |
 | Windowed Gaussian | 52 | 0.1724 | — | — | — | — |
@@ -112,7 +119,7 @@ detector's unbounded `score`; `cal` is the cross-series calibrated
 metric sweep only run for RCF/Numenta). Interpret with care:
 
 - Raw `score` wins AP, AUC and F1best among the measured rows; Numenta HTM
-  keeps the highest RF1 (0.2808 vs 0.2647) and RCF the highest PA-F1
+  keeps the highest RF1 (0.2808 vs 0.2644) and RCF the highest PA-F1
   (0.9575), but raw score loses badly on NAB's official score because raw
   scores are unbounded and not comparable across series: outside-window
   spikes in bursty series occupy the global top tail.
@@ -139,7 +146,8 @@ metric sweep only run for RCF/Numenta). Interpret with care:
 | Context window-mean history 4096 -> 8192 | 67.60 | 0.2238 | 0.6069 | 0.2833 | 0.2637 | 0.9413 |
 | Causal window-subspace residual channel (`subspace=0.01`) | 67.72 | 0.2246 | 0.6089 | 0.2845 | 0.2642 | 0.9407 |
 | Capped collective view (`cap=4, margin=0.3`) | 67.76 | 0.2335 | 0.6221 | 0.2944 | 0.2669 | 0.9392 |
-| Multi-scale subsequence kNN channel + gated kNN view (`scale=0.82, margin=0.52`) | **68.13** | **0.2360** | **0.6240** | **0.2954** | **0.2647** | **0.9366** |
+| Multi-scale subsequence kNN channel + gated kNN view (`scale=0.82, margin=0.52`) | 68.13 | 0.2360 | 0.6240 | 0.2954 | 0.2647 | 0.9366 |
+| Causal local polynomial residual channel + gated polynomial residual view (`scale=0.5, margin=0.5, clip=4`) | **68.16** | **0.2367** | **0.6267** | **0.2973** | **0.2644** | **0.9366** |
 
 `*` raw unbounded score passed into NAB sweep — demonstrates the score
 calibration issue rather than model quality. Calibrated-percentile AP moved
@@ -149,7 +157,10 @@ with the neighbour/trend channels, to 0.1767 after the context history
 window was doubled, to 0.1774 with the causal subspace-residual channel,
 and to 0.1831 with the capped collective view; the gated kNN view moved
 calibrated AP to 0.1769 while raising the official reward by +13.74 Standard
-over the percentile-only baseline (54.39 -> 68.13; trade-off in Section 4.7).
+over the percentile-only baseline (54.39 -> 68.13; trade-off in Section 4.7), and
+the gated polynomial residual view moved calibrated AP to 0.1771 while raising
+the official reward to 68.16 (+13.77 Standard over the baseline; trade-off in
+Section 4.8).
 
 ## 4. Calibration experiments
 
@@ -670,7 +681,178 @@ legacy state sanitisation, and detector integration of the gated formula in
 both active and inactive regimes (including `knnView.scale=0` preserving the
 previous score). `knn.ts` reaches 100% statement/branch/function/line
 coverage and the core package 99.51% statements / 98.24% branches / 100%
-functions / 99.72% lines with no mocks.
+functions / 99.72% lines with no mocks. This checkpoint (NAB 68.13 / 61.98 /
+72.37, TSB-AD-U raw VUS-PR 0.3862) was superseded by the causal local
+polynomial residual channel and gated polynomial residual view in Section 4.8.
+
+### 4.8 Causal local polynomial residual channel and gated polynomial residual view
+
+After the multi-scale kNN checkpoint lifted full TSB-AD-U raw VUS-PR to
+0.3862 (5th of 33), the families still behind the batch leaders (Sub-PCA
+0.4234, KShapeAD 0.4008, POLY 0.3898) were smooth, low-frequency and
+telemetry regimes (MSL, SMD, SMAP, YAHOO, WSD) where a local shape distance
+reacts weakly to gradual curvature and quadratic drift. POLY's TSB-AD source
+(`TSB_AD/models/POLY.py`) scores sliding windows by low-order polynomial
+approximation. We replicated that idea as a strictly causal streaming
+**local polynomial residual channel** promoted by a third relative gate, the
+**gated polynomial residual view**.
+
+**Channel.** `PolynomialResidualChannel` (`src/detect/poly.ts`) keeps the
+trailing raw samples in a fixed ring of `windowLength=64`. For every
+observation the window (including the current sample) is assigned scaled
+coordinates `s_j = (j - (L - 1)) / L` in `[-1, 0]` and fitted by least
+squares with a `degree=2` polynomial; the prediction is the fitted value at
+`s = 0`, i.e. an endpoint value smoothed by the local quadratic. The linear
+predictor weights `w = A (A^T A)^{-1} e_0` (Vandermonde design `A`, solved
+once with partial-pivoting Gaussian elimination) depend only on `(L, degree)`,
+so each update is an O(L) dot product over the ring. The residual
+`r = value - prediction` is robustly standardised against strictly previous
+residuals: centre = rolling median, scale =
+`max(IQR / 1.349, (q90 - q10) / 2.563 when the IQR collapses, 1e-9 * max(1, |centre|))`
+(the 10-90 fallback guards degenerate constant windows), emitted as
+`min(|r - centre| / scale, 1e6)` and zero before `minHistory=32` residuals.
+Non-finite inputs hold the last emitted z without mutating state.
+
+**Gating.** The polynomial z does not enter the linear sum; it is promoted by
+a third relative gate on top of the accepted capped + kNN views:
+
+```
+knnTotal   = max(baseTotal, (1 - knnView.margin) * baseTotal + knnView.scale * knnScore)
+polySignal = min(log1p(polyZ), polyView.clip)
+gatedTotal = max(knnTotal, (1 - polyView.margin) * knnTotal + polyView.scale * polySignal)
+score      = ramp * gatedTotal
+```
+
+Defaults: `poly={windowLength:64, degree:2, scaleWindow:512, minHistory:32}`
+and `polyView={scale:0.5, margin:0.5, clip:4}`. Whenever the polynomial term
+does not clear the relative margin the score is bit-identical to the previous
+checkpoint; `polyView.scale=0` disables the view completely.
+`normalizePolyConfig` / `normalizePolyViewConfig` validate every field
+(`windowLength >= 4` integer, `degree` integer in `[1, windowLength - 1]`,
+`scaleWindow >= 4`, `minHistory >= 1`; non-negative finite `scale`/`margin`,
+positive finite `clip`) and reject malformed values at construction and
+`setState`. State is compact — `{config, count, values (<= 64), residuals
+(<= 512), lastZ}` — and `setState` tolerates missing, malformed or legacy
+snapshots (bad config resets, non-finite `values` are discarded, overlong
+tails and residuals are truncated, `count` and `lastZ` sanitised).
+
+**Numerical verification.** The TypeScript channel was compared point by
+point with an independent NumPy/pandas float64 reconstruction. On
+`238_SVDB_id_2_Medical_tr_25000_1st_71963.csv` (100,000 points) the max
+absolute error is `7.11e-15` for both `polyZ` and the reconstructed feature
+and `1.15e-14` for the score against the exact offline reconstruction; on NAB
+`artificialNoAnomaly/art_daily_no_noise.csv` (4,032 points) `polyZ` matches
+to `3.08e-12` (a degenerate zero-IQR residual window where pandas and JS
+break quantile ties differently) and the score recomputed from the TypeScript
+`polyZ` matches to `3.78e-15`. The official NAB harness reproduces the
+offline-selected profile exactly (`68.16 / 62.09 / 72.38`).
+
+**Selection and ablation.** All rows below combine the fixed 124-series
+stratified TSB-AD-U screening sample (plus all 58 NAB series; NAB official
+rewards reconstructed offline to printed precision) with the full 350-series
+TSB-AD-U split using the exact cached kNN and polynomial feature
+reconstructions; the selected row was confirmed end-to-end by the official
+harnesses:
+
+| Variant | Screen VUS-PR | NAB Standard / Low FP / Low FN | Full TSB raw VUS-PR | Decision |
+|---------|--------------:|-------------------------------:|--------------------:|----------|
+| Previous commit (capped + gated kNN views) | 0.3890 | 68.13 / 61.98 / 72.37 | 0.386164 | reference |
+| Linear additive `p64d2`, weight 0.1 | 0.3846 | 63.26 / 56.36 / 68.28 | — | **rejected** (NAB collapse) |
+| Linear additive `p64d2`, weight 0.25 | 0.3778 | 60.89 / 53.73 / 66.39 | — | rejected |
+| Linear additive `p64d2`, weight 0.5 | 0.3538 | 58.05 / 48.38 / 64.38 | — | rejected |
+| Raw-z gate `p64d2`, `s=0.2, m=0.5` | 0.3801 | 55.35 / 47.63 / 61.34 | — | rejected |
+| Gate `p64d2`, `s=1.0, m=0.5` | 0.3658 | 62.57 / 55.34 / 67.54 | — | rejected |
+| Gate `p64d2`, `s=1.5, m=0.6` | 0.3218 | 56.99 / 49.72 / 62.32 | — | rejected |
+| Gate `p64d2`, `s=2.0, m=0.6` | 0.2947 | 51.06 / 44.04 / 56.29 | — | rejected |
+| Gate `p32d2`, `0.5 / 0.5`, clip 4 | 0.3961 | 67.38 / 61.31 / 71.59 | — | rejected (NAB below reference) |
+| Gate `s64d2`, clip 2.5 | 0.3943 | 68.11 / 61.99 / 72.35 | — | below selected |
+| Gate `s64d2`, clip 3.0 | 0.3940 | 68.11 / 61.99 / 72.35 | — | below selected |
+| Gate `s64d2`, clip 5.0 | 0.3948 | 68.16 / 62.09 / 72.38 | 0.391901 | below selected |
+| Gate `s64d2`, no clip | 0.3941 | 68.16 / 62.09 / 72.38 | — | below selected |
+| Gate `s64d2`, `0.45 / 0.45` | 0.3948 | 68.07 / 61.90 / 72.32 | 0.391885 | below selected |
+| Gate `s64d2`, `0.55 / 0.55` | 0.3946 | 67.38 / 61.31 / 71.59 | — | below selected (NAB) |
+| Gate `p64d2`, `0.5 / 0.5`, clip 4 | 0.3950 | 68.11 / 61.99 / 72.35 | 0.391817 | below selected |
+| Gate `p128d3`, `0.5 / 0.5`, clip 4 | 0.3948 | 68.07 / 61.90 / 72.32 | — | below selected |
+| Gate multi-scale mean (`s32d2+s64d2+s128d3`), `0.5 / 0.5`, clip 4 | 0.3944 | 68.16 / 62.09 / 72.38 | 0.390296 | rejected (lower full TSB) |
+| **Gate `s64d2`, `0.5 / 0.5`, clip 4** | **0.3951** | **68.16 / 62.09 / 72.38** | **0.391933** | **accepted** |
+
+The linear additive variants, the raw-z gate and the strong gates (`s >= 1.0`)
+all collapsed official NAB while sometimes raising the TSB screen: the
+polynomial residual is a sharp local discontinuity signal and additive weights
+inflate false positives on NAB's bursty natural series, so only a clipped
+relative gate can keep sharp-onset ordering intact. A single scale with a
+quadratic endpoint fit was also confirmed on the full split, where the
+multi-scale average (`avg_c4`) fell to 0.390296 and the one-step-ahead
+prediction mode (`p64d2`, 0.391817) fell slightly below the endpoint-smoothing
+fit; clip sensitivity is low with 4.0 best, and `0.5/0.5` is the Pareto point
+for NAB and TSB.
+
+**Per-family effect** (full 350-series TSB-AD-U; mean per-series VUS-PR):
+
+| Family | Series | Base VUS-PR | Current VUS-PR | Delta |
+|--------|-------:|------------:|---------------:|------:|
+| MSL | 7 | 0.4628 | 0.5304 | +0.0675 |
+| SMD | 33 | 0.4947 | 0.5325 | +0.0378 |
+| YAHOO | 30 | 0.5391 | 0.5614 | +0.0223 |
+| WSD | 20 | 0.1102 | 0.1318 | +0.0216 |
+| SMAP | 17 | 0.4182 | 0.4326 | +0.0144 |
+| IOPS | 15 | 0.2923 | 0.2943 | +0.0019 |
+| NAB | 23 | 0.3187 | 0.3199 | +0.0011 |
+| TODS | 13 | 0.6847 | 0.6857 | +0.0010 |
+| Stock | 8 | 0.8849 | 0.8858 | +0.0009 |
+| Power | 1 | 0.2235 | 0.2242 | +0.0007 |
+| CATSv2 | 1 | 0.3170 | 0.3170 | 0.0000 |
+| SED | 2 | 0.2187 | 0.2187 | 0.0000 |
+| TAO | 2 | 0.9986 | 0.9986 | 0.0000 |
+| MGAB | 8 | 0.0085 | 0.0085 | 0.0000 |
+| Daphnet | 1 | 0.0367 | 0.0367 | -0.0000 |
+| SWaT | 1 | 0.0804 | 0.0804 | -0.0001 |
+| NEK | 8 | 0.6848 | 0.6841 | -0.0007 |
+| LTDB | 8 | 0.4171 | 0.4160 | -0.0011 |
+| UCR | 70 | 0.1745 | 0.1734 | -0.0011 |
+| SVDB | 18 | 0.2102 | 0.2053 | -0.0049 |
+| Exathlon | 30 | 0.7684 | 0.7589 | -0.0095 |
+| OPPORTUNITY | 27 | 0.3807 | 0.3630 | -0.0176 |
+| MITDB | 7 | 0.1581 | 0.1319 | -0.0262 |
+
+The gain is concentrated in smooth telemetry and solar/machine datasets
+(MSL, SMD, YAHOO, WSD, SMAP) as intended, with small declines on the
+step-heavy human-activity families (MITDB, OPPORTUNITY, Exathlon) and SVDB
+where the baseline VUS-PR is already high; the aggregate effect is
+`0.386164 -> 0.391933` (+0.0058, +1.5% relative). Rejected alternatives were
+linear additive fusion, raw-z gating, strong gates, multi-scale averaging,
+and the one-step-ahead prediction mode; all are recorded above.
+
+**Official results.** NAB improves on all three profiles from 68.13 / 61.98 /
+72.37 to **68.16 / 62.09 / 72.38** (tp 241 / fp 135 at threshold 0.999723 vs
+tp 243 / fp 137; the two fewer false positives outweigh the two fewer true
+positives on every NAB cost profile), with raw self-metrics AP **0.2367**,
+AUC **0.6267**, F1best **0.2973**, RF1 **0.2644**, PA-F1 **0.9366** and
+calibrated percentile self-metrics AP **0.1771**, AUC **0.5894**, F1best
+**0.2648**, RF1 **0.2110**, PA-F1 **0.9282**. Full TSB-AD-U delivers raw
+VUS-PR **0.3919**, VUS-ROC **0.8449**, AUC-PR **0.3348**, AUC-ROC
+**0.7934**; percentile VUS-PR **0.2652**, VUS-ROC **0.8204**, AUC-PR
+**0.2119**, AUC-ROC **0.7672** (`--verify 3` matches official VUS code on
+both fields).
+
+Trade-off recorded transparently: official NAB rewards, raw AP/AUC/F1best,
+calibrated AP/AUC/F1best/PA-F1 and all four raw and all four percentile
+TSB-AD-U metrics improve; raw RF1 (-0.0003), raw PA-F1 (0.0000) and
+calibrated RF1 (-0.0004) are flat or slightly lower than the previous
+checkpoint because sparse gate activations reorder recent ranks under the
+non-monotone causal percentile. All acceptance gates pass; the change buys
++0.0058 raw VUS-PR (+1.5% relative) and moves the TSB-AD-U leaderboard rank
+from 5th to **3rd of 33**.
+
+**Tests.** `poly.test.ts` (18 tests) covers configuration validation and
+defensive copies, higher-degree pivot-swapped fits, warmup, exact linear and
+quadratic fits, degenerate constant histories, non-finite hold, reset, full
+and partial state round-trips, malformed snapshot sanitisation and legacy
+detector state fallback, plus detector integration of the gated formula in
+active and inactive regimes. `poly.ts` reaches 100%
+statement/branch/function/line coverage and the core package 99.54% statements
+/ 98.33% branches / 100% functions / 99.74% lines (35 files, 386 tests) with
+no mocks.
 
 ## 5. TSB-AD-U results
 
@@ -685,10 +867,10 @@ computed with the vectorized exact implementation in
 
 | Metric | Baseline raw score (multi-scale novelty) | Previous commit raw score | Current raw score | Current percentile |
 |--------|-----------------------------------------:|--------------------------:|------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.3425 | **0.3862** | 0.2613 |
-| VUS-ROC | 0.7673 | 0.8293 | **0.8439** | 0.8198 |
-| AUC-PR | 0.2167 | 0.2995 | **0.3283** | 0.2059 |
-| AUC-ROC | 0.7082 | 0.7747 | **0.7906** | 0.7644 |
+| VUS-PR | 0.2476 | 0.3862 | **0.3919** | 0.2652 |
+| VUS-ROC | 0.7673 | 0.8439 | **0.8449** | 0.8204 |
+| AUC-PR | 0.2167 | 0.3283 | **0.3348** | 0.2119 |
+| AUC-ROC | 0.7082 | 0.7906 | **0.7934** | 0.7672 |
 
 The raw `score` is the primary ranking output (within-series ordering
 preserved); `percentile` is the causal cross-series calibration output. The
@@ -698,13 +880,19 @@ context window-mean history increase (4096 -> 8192) raised it to 0.2943
 (+0.0065); the causal window-subspace residual channel raised it to 0.2987
 (+0.0044); the capped collective view (Section 4.6) raised it to **0.3425**
 (+0.0438, +14.7% relative) while improving all four raw and all four
-percentile metrics simultaneously; and the multi-scale subsequence kNN
+percentile metrics simultaneously; the multi-scale subsequence kNN
 channel with gated kNN view (Section 4.7) raised it to **0.3862** (+0.0437,
 +12.8% relative) with raw VUS-ROC 0.8293 -> 0.8439, AUC-PR 0.2995 ->
 0.3283, AUC-ROC 0.7747 -> 0.7906; percentile VUS-PR 0.2496 ->
 0.2613, VUS-ROC 0.8124 -> 0.8198, AUC-ROC 0.7562 -> 0.7644 and
 AUC-PR 0.2060 -> 0.2059 (-0.0001). An intermediate run with
-`neighbor=0.4, trend=0` already reached VUS-PR 0.2759 / VUS-ROC 0.8102.
+`neighbor=0.4, trend=0` already reached VUS-PR 0.2759 / VUS-ROC 0.8102. The
+causal local polynomial residual channel with gated polynomial residual view
+(Section 4.8) raised it further to **0.3919** (+0.0058, +1.5% relative) with
+raw VUS-ROC 0.8439 -> 0.8449, AUC-PR 0.3283 -> 0.3348, AUC-ROC 0.7906 ->
+0.7934, and improved every percentile metric as well: VUS-PR 0.2613 ->
+0.2652, VUS-ROC 0.8198 -> 0.8204, AUC-PR 0.2059 -> 0.2119, AUC-ROC 0.7644 ->
+0.7672.
 
 ### TSB-AD-U leaderboard context
 
@@ -715,9 +903,9 @@ Averaging the 32 official algorithm columns in the pinned TSB-AD repository
 |-----:|-----------|------------:|----------------|
 | 1 | Sub-PCA | 0.4234 | batch, whole-series window PCA |
 | 2 | KShapeAD | 0.4008 | batch, k-Shape clustering |
-| 3 | POLY | 0.3898 | batch, polynomial approximation |
-| 4 | Series2Graph | 0.3881 | batch, graph of subsequences |
-| 5 | **anomaly-detector (ours)** | **0.3862** | **strictly causal streaming** |
+| 3 | **anomaly-detector (ours)** | **0.3919** | **strictly causal streaming** |
+| 4 | POLY | 0.3898 | batch, polynomial approximation |
+| 5 | Series2Graph | 0.3881 | batch, graph of subsequences |
 | 6 | MOMENT (FT) | 0.3857 | pretrained transformer, fine-tuned |
 | 7 | MOMENT (ZS) | 0.3790 | pretrained transformer, zero-shot |
 | 8 | KMeansAD | 0.3664 | batch, k-means subsequences |
@@ -732,34 +920,39 @@ Averaging the 32 official algorithm columns in the pinned TSB-AD repository
 | 17 | IForest | 0.2980 | batch isolation forest |
 | 18 | OmniAnomaly | 0.2914 | deep stochastic RNN |
 
-Our raw-score VUS-PR places **5th of 33** entries on this split (four
-official algorithms above: Sub-PCA, KShapeAD, POLY and Series2Graph; the
-nearest above is Series2Graph at 0.3881, gap -0.0019, and we lead MOMENT (FT)
-at 0.3857 by +0.0005, MOMENT (ZS) at 0.3790, KMeansAD, USAD, Sub-KNN,
-MatrixProfile, SAND, CNN, LSTMAD, SR, TimesFM, IForest and OmniAnomaly), up
-from 13th at the 0.3425 checkpoint, 16th at the 0.2987 checkpoint, 17th at
-0.2943 and 25th/33 for the 0.2476 baseline. The gap to the leader (Sub-PCA)
-is -0.0372 (-8.8% relative); to KShapeAD -0.0146; to POLY -0.0036; to
-Series2Graph -0.0019. A per-series comparison at the 0.2878 checkpoint beat
+Our raw-score VUS-PR places **3rd of 33** entries on this split (two
+official algorithms above: Sub-PCA and KShapeAD; gap to the leader Sub-PCA is
+-0.0315 (-7.4% relative) and to KShapeAD -0.0089, while we lead POLY by
++0.0021, Series2Graph by +0.0038, MOMENT (FT) at 0.3857 by +0.0062,
+MOMENT (ZS) at 0.3790, KMeansAD, USAD, Sub-KNN, MatrixProfile, SAND, CNN,
+LSTMAD, SR, TimesFM, IForest and OmniAnomaly), up from 5th at the 0.3862
+checkpoint, 13th at 0.3425, 16th at 0.2987, 17th at 0.2943 and 25th/33 for
+the 0.2476 baseline. A per-series comparison at the 0.2878 checkpoint beat
 Sub-PCA on 155/350 series, KShapeAD on 167/350 and MatrixProfile on 162/350;
 remaining deficits concentrate on long periodic human-activity and facility
 series (OPPORTUNITY/Exathlon/SVDB/UCR), where offline whole-series window
 standardisation and clustering capture regime structure that our causal
-streaming detector still approximates. Next-step replication plans for
-Sub-PCA (phase-aligned window PCA, eigenvalue-tail weighting and more
-components), KShapeAD/SAND and POLY are tracked in `docs/RESEARCH.md`.
+streaming detector still approximates. The local polynomial residual channel
+(Section 4.8) replicated POLY's polynomial-approximation idea causally and
+surpassed it on the full split; next-step replication plans for Sub-PCA
+(phase-aligned window PCA, eigenvalue-tail weighting and more components) and
+KShapeAD/SAND (k-Shape/SBD centroid prototypes) are tracked in
+`docs/RESEARCH.md`.
 
 ## 6. Performance
 
 - Full NAB scan through `createDetector()` (RRCF + robust/context/novelty +
   neighbour + subspace + capped collective view + multi-scale kNN + gated
-  kNN view + percentile): 88.4 s for 365,558 points on a single core =
-  **~0.242 ms/point** (previous checkpoint 62.7 s / ~0.172 ms/point).
+  kNN view + local polynomial residual channel + gated polynomial residual
+  view + percentile): 71.6 s for 365,558 points on a single core =
+  **~0.196 ms/point** (run-to-run host variance; earlier checkpoints measured
+  62.7-88.4 s / ~0.172-0.242 ms/point on the same harness).
 - Full TSB-AD-U direct `RobustResidualDetector` scan: 18,160,361 points in
-  400.2 s wall clock (4 shards, 287.5-400.2 s per shard;
-  0.074 ms/point CPU) with causal autocorrelation period inference, the
-  causal subspace channel, the capped collective view and the multi-scale
-  kNN channel enabled (previous checkpoint 239.3 s / ~0.044 ms/point).
+  370.8 s wall clock (4 shards, 281.4-370.8 s per shard; 1,272.1 shard
+  CPU-seconds = ~0.070 ms/point CPU) with causal autocorrelation period
+  inference, the causal subspace channel, the capped collective view, the
+  multi-scale kNN channel and the local polynomial residual channel enabled
+  (previous checkpoint 400.2 s wall / ~0.074 ms/point).
 - Detection-only hot path (`detect()`): no forecast model is loaded.
 - Neighbour memory is bounded at `librarySize * windowLength` doubles (default
   256 × 64 = 128 KiB) and fully serializable; the context window-mean ring and
@@ -770,8 +963,11 @@ components), KShapeAD/SAND and POLY are tracked in `docs/RESEARCH.md`.
   (a pure function of existing channel signals); the multi-scale kNN channel
   keeps bounded FIFO rings of `294,912` Float64 values (~2.3 MiB per
   detector) and serialises only its raw-tail snapshot (4,608 samples, ~36 KiB as
-  Float64 / ~90 KiB JSON at defaults, rebuilt deterministically on restore); the calibration window is bounded
-  at `calibrationWindow` (default 8192).
+  Float64 / ~90 KiB JSON at defaults, rebuilt deterministically on restore);
+  the polynomial residual channel keeps a 64-sample raw ring, 64 predictor
+  weights and a 512-residual order-statistic window, serialising at most 576
+  numbers (~10 KiB JSON) and rebuilding O(L^2) weights on restore; the
+  calibration window is bounded at `calibrationWindow` (default 8192).
 
 ## 7. Threats to validity
 
@@ -797,3 +993,13 @@ components), KShapeAD/SAND and POLY are tracked in `docs/RESEARCH.md`.
   should be read with this selection caveat. The kNN channel adds ~2.3 MiB
   per detector and ~0.17 ms/point; future work can quantise or prune the
   libraries without changing the scoring contract.
+- The polynomial channel/view was likewise selected on the same splits (a
+  small grid over window/degree, fusion scale/margin and clip, screened on a
+  fixed 124-series stratified sample and confirmed on the full 350-series
+  split). Its net gain is modest (+0.0058 raw VUS-PR, +0.03 NAB Standard) and
+  family-dependent: smooth telemetry gains (MSL, SMD, YAHOO, WSD, SMAP) are
+  partly offset by declines on step-heavy human-activity families (MITDB,
+  OPPORTUNITY, Exathlon, SVDB). The reported leaderboard rank (3rd of 33) and
+  NAB 4th of 15 should be read with that selection caveat; the channel adds
+  no new dependency and only O(L) per-sample work with a bounded ~10 KiB
+  serialised state.
