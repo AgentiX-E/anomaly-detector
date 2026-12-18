@@ -43,6 +43,7 @@ core/src/
 │   ├── rolling-window.ts  RollingWindow (exact order statistics)
 │   ├── context.ts         ContextChannels (window-mean z, shape novelty, trend z)
 │   ├── neighbor.ts        ShapeNeighborChannel (causal subsequence KNN)
+│   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
 │   ├── trcf-detector.ts   RRCF + robust fusion + attribution + drift wiring
 │   ├── attribution.ts     DimensionAttributor (leave-one-out Shapley)
@@ -72,8 +73,12 @@ core/src/
 2. **RobustResidualDetector** — causal, distribution-free statistics:
    - point deviation: `|x - median| / (IQR / 1.349)` over exact order statistics;
    - seasonal residual: same-phase median over previous cycles with period
-     inferred online from timestamp deltas (24h, 7d, 1h candidates); fast and
-     8x-subsampled long residual windows combined by `max`;
+     inferred online from timestamp deltas (24h, 7d, 1h candidates); when no
+     timestamp cycle exists, a causal autocorrelation estimator
+     (`AutoPeriodEstimator`, default `history=1024`, `updateInterval=256`,
+     `maxLag=128`, peak `threshold=0.9`) discovers the dominant repeating lag
+     from past values only and backfills phases from already-observed history;
+     fast and 8x-subsampled long residual windows combined by `max`;
    - difference deviation: robust z of first differences;
    - optional time-aligned seasonal phase stepping (`timeAligned`);
    - **context channels** (`ContextChannels`): `windowMeanZ` (robust z of the
@@ -141,15 +146,16 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 343 tests across 3 packages (core 310, node 18, web 15), no module
+- **Unit**: 358 tests across 3 packages (core 325, node 18, web 15), no module
   mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.66% stmts / 98.15% branch / 100% funcs / 99.83% lines;
+- **Coverage**: core 99.63% stmts / 98.07% branch / 100% funcs / 99.84% lines;
   node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per
   dimension per package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (67.55 / 61.09 / 71.98) and
-  TSB-AD-U harness in `benchmarks/tsb-ad/`
+  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.2878, VUS-ROC 0.8018,
+  rank 18/33)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

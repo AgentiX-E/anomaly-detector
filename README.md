@@ -52,7 +52,8 @@ returns synchronously:
 
 - **Streaming anomaly detection** — RRCF (`trcf-ts`) + causal robust residual
   detector: rolling median/IQR point z, seasonal phase residual with online
-  period inference (24h / 7d / 1h from timestamps), fast+long dual residual
+  period inference (24h / 7d / 1h from timestamps, or causal autocorrelation
+  lag discovery when timestamps carry no cycle), fast+long dual residual
   windows, first-difference shift z, contextual window-mean/shape/linear-trend
   channels, causal subsequence-neighbour distance, and a multi-scale causal
   fuzzy-ART prototype-novelty ensemble; capped warmup ramp; ~0.19 ms/point on
@@ -82,11 +83,11 @@ returns synchronously:
 | NAB official (Standard / Low FP / Low FN) | **67.55 / 61.09 / 71.98** (RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2) |
 | NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2236 / 0.6070 / 0.2835 / 0.2637 / 0.9413 |
 | NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1766 / 0.5743 / 0.2603 / 0.2178 / 0.9317 |
-| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.2827 / 0.8136** (leader Sub-PCA 0.4234; 18th of 33 entries) |
-| Unit tests | 343 tests across 3 packages (core 310, node 18, web 15), zero module mocks of SUT |
-| Coverage (core) | 99.66% stmts / 98.15% branch / 100% funcs / 99.83% lines |
+| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.2878 / 0.8018** (leader Sub-PCA 0.4234; 18th of 33 entries; causal percentile VUS-PR 0.2267) |
+| Unit tests | 358 tests across 3 packages (core 325, node 18, web 15), zero module mocks of SUT |
+| Coverage (core) | 99.63% stmts / 98.07% branch / 100% funcs / 99.84% lines |
 | Browser tests | 10 tests in real headless Chromium |
-| Performance | ~0.187 ms/point (NAB, 68.3 s for 365,558 points, all channels); ~0.040 ms/point CPU on TSB-AD-U direct scan |
+| Performance | ~0.187 ms/point (NAB, all channels); ~0.040 ms/point CPU on TSB-AD-U direct scan (199.3 s wall, 4 shards) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md) and
@@ -109,7 +110,7 @@ anomaly-detector/
 │   │   ├── src/
 │   │   │   ├── detect/           # TrcfDetector, RobustResidualDetector, ContextChannels,
 │   │   │   │                      # ShapeNeighborChannel, PrototypeNoveltyEnsemble,
-│   │   │   │                      # Attribution, Drift
+│   │   │   │                      # AutoPeriodEstimator, Attribution, Drift
 │   │   │   ├── forecast/         # AnofoxForecaster + Browser adapter + AutoModelSelector
 │   │   │   ├── calibrate/        # 3 calibration modes
 │   │   │   ├── visualize/        # Framework-agnostic ChartData

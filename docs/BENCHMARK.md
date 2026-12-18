@@ -255,6 +255,59 @@ multi-scale novelty baseline). Both channels are configurable through
 `robustConfig.weights`, `robustConfig.neighbor` and `robustConfig.context`
 and their serialized state round-trips exactly.
 
+### 4.3 Causal autocorrelation period inference
+
+When `seasonalPeriod=0` and timestamps carry no inferable cycle (e.g. the
+univariate TSB-AD runner streams with timestamp `0`, or any unlabeled periodic
+stream), `AutoPeriodEstimator` computes the normalised autocorrelation of the
+last `history=1024` samples every `updateInterval=256` samples. Lags from
+`minLag=4` to `maxLag=128` (capped at one third of the available history) are
+screened for an interior peak above `threshold=0.9`; the strongest peak is
+adopted as the seasonal period and existing already-observed values are
+replayed into phase history (index-aligned mode) so the seasonal channel does
+not wait a full cycle per phase. The estimator is strictly causal: at sample t
+only values up to t are used, and timestamp/explicit periods always take
+priority. A timestamp-inferred period intentionally does **not** backfill
+phases: replaying the first observation changed the NAB sweep from 67.55 /
+61.09 / 71.98 to 66.52 / 59.87 / 71.01 by shifting the early residual history,
+so only the autocorrelation path backfills.
+
+Selection on the two fixed 82-series TSB-AD-U samples (all runs use the built
+detector with timestamps `0`; sample VUS-PR means are only for relative
+screening):
+
+| Variant | Sample B VUS-PR | Sample 80 VUS-PR | Decision |
+|---------|----------------:|-----------------:|----------|
+| Auto period disabled (previous commit) | 0.3103 | 0.3404 | reference |
+| `threshold=0.65`, `updateInterval=256` | 0.2902 | — | **rejected** (opportunity/SMAP/Yahoo regressions) |
+| `threshold=0.75` | 0.2881 | — | **rejected** |
+| `threshold=0.85` | 0.3066 | — | **rejected** |
+| `threshold=0.88` | 0.3231 | — | below selected |
+| **`threshold=0.9`, `updateInterval=256`, `maxLag=128`** | **0.3312** | **0.3422** | **accepted** |
+| `threshold=0.95` | 0.3125 | — | below selected |
+
+Full TSB-AD-U ablation (350 series, 18,160,361 points; decoder/timestamp
+`0`, all channels otherwise identical):
+
+| Field | Previous commit (auto period off) | Current (auto period on) | Delta |
+|-------|----------------------------------:|-------------------------:|------:|
+| Raw VUS-PR | 0.2827 | **0.2878** | +0.0051 (+1.8%) |
+| Raw VUS-ROC | 0.8136 | 0.8018 | -0.0118 |
+| Raw AUC-PR | 0.2408 | **0.2543** | +0.0135 |
+| Raw AUC-ROC | 0.7605 | 0.7488 | -0.0117 |
+| Percentile VUS-PR | 0.2245 | **0.2267** | +0.0022 |
+| Percentile VUS-ROC | 0.7958 | 0.7882 | -0.0076 |
+| Percentile AUC-PR | 0.1853 | **0.1925** | +0.0072 |
+| Percentile AUC-ROC | 0.7412 | 0.7327 | -0.0085 |
+
+The accepted configuration improves the primary TSB-AD ranking metric
+(VUS-PR) and average precision while trading a small amount of ROC; NAB is
+bit-identical to the previous commit (max percentile difference 0) because
+NAB timestamps supply a period and short-circuit autocorrelation inference.
+Rejected alternatives are documented above; earlier offline subspace-PCA
+residual prototypes on sample B did not beat the baseline at any tested
+weight and were not integrated.
+
 ## 5. TSB-AD-U results
 
 Corpus: official TSB-AD-U evaluation split (`TSB-AD-U-Eva.csv`, 350 series,
@@ -266,18 +319,20 @@ computed with the vectorized exact implementation in
 `benchmarks/tsb-ad/vus_pr.py`, verified against official
 `get_metrics`/`RangeAUC_volume_opt` on sample series (`--verify 3`).
 
-| Metric | Baseline raw score (multi-scale novelty) | Current raw score | Current percentile |
-|--------|-----------------------------------------:|------------------:|-------------------:|
-| VUS-PR | 0.2476 | **0.2827** | 0.2245 |
-| VUS-ROC | 0.7673 | **0.8136** | 0.7958 |
-| AUC-PR | 0.2167 | **0.2408** | 0.1853 |
-| AUC-ROC | 0.7082 | **0.7605** | 0.7412 |
+| Metric | Baseline raw score (multi-scale novelty) | Previous commit raw score | Current raw score | Current percentile |
+|--------|-----------------------------------------:|--------------------------:|------------------:|-------------------:|
+| VUS-PR | 0.2476 | 0.2827 | **0.2878** | 0.2267 |
+| VUS-ROC | 0.7673 | 0.8136 | **0.8018** | 0.7882 |
+| AUC-PR | 0.2167 | 0.2408 | **0.2543** | 0.1925 |
+| AUC-ROC | 0.7082 | 0.7605 | 0.7488 | 0.7327 |
 
 The raw `score` is the primary ranking output (within-series ordering
 preserved); `percentile` is the causal cross-series calibration output. The
-neighbour/trend channels lift raw VUS-PR by +0.0351 (+14.2% relative) and
-VUS-ROC by +0.0463 over the previous commit; an intermediate run with
-`neighbor=0.4, trend=0` already reached VUS-PR 0.2759 / VUS-ROC 0.8102.
+neighbour/trend channels lifted raw VUS-PR from 0.2476 to 0.2827; adding
+causal autocorrelation period inference raised it further to **0.2878**
+(+0.0051) with raw AUC-PR 0.2408 -> **0.2543** (+0.0135), while raw VUS-ROC
+moved 0.8136 -> 0.8018 and raw AUC-ROC 0.7605 -> 0.7488. An intermediate run
+with `neighbor=0.4, trend=0` already reached VUS-PR 0.2759 / VUS-ROC 0.8102.
 
 ### TSB-AD-U leaderboard context
 
@@ -303,19 +358,21 @@ Averaging the 32 official algorithm columns in the pinned TSB-AD repository
 | 15 | TimesFM | 0.3003 | pretrained foundation model |
 | 16 | IForest | 0.2980 | batch isolation forest |
 | 17 | OmniAnomaly | 0.2914 | deep stochastic RNN |
-| 18 | **anomaly-detector (ours)** | **0.2827** | **strictly causal streaming** |
+| 18 | **anomaly-detector (ours)** | **0.2878** | **strictly causal streaming** |
 
-Our raw-score VUS-PR would place **18th of 33** entries on this split (up from
-25th/33 for the previous commit's 0.2476), with 17 official algorithms above.
-The gap to the leader (Sub-PCA) is -0.1407 (-33.2% relative); to KShapeAD
--0.1181; to MatrixProfile -0.0669. Per-series comparison shows we beat Sub-PCA
-on 152/350 series, KShapeAD on 165/350 and MatrixProfile on 163/350; the
+Our raw-score VUS-PR places **18th of 33** entries on this split (17 official
+algorithms above, starting with OmniAnomaly at 0.2914; above Lag-Llama,
+Chronos and TimesNet), up from 25th/33 for the 0.2476 baseline.
+The gap to the leader (Sub-PCA) is -0.1356 (-32.0% relative); to KShapeAD
+-0.1130; to MatrixProfile -0.0619. Per-series comparison shows we beat Sub-PCA
+on 155/350 series, KShapeAD on 167/350 and MatrixProfile on 162/350; the
 largest deficits are on long periodic human-activity and facility series
 (OPPORTUNITY/Exathlon/SVDB/UCR), where offline whole-series window
 standardisation and clustering capture regime structure that our causal
 streaming detector currently misses. Next-step replication plans for Sub-PCA
-(causal PCA subspace residual), KShapeAD/SAND and POLY are tracked in
-`docs/RESEARCH.md`.
+(causal PCA subspace residual; a first causal online covariance prototype did
+not improve sample-B VUS-PR and was not merged), KShapeAD/SAND and POLY are
+tracked in `docs/RESEARCH.md`.
 
 ## 6. Performance
 
@@ -323,7 +380,8 @@ streaming detector currently misses. Next-step replication plans for Sub-PCA
   neighbour + percentile): 68.3 s for 365,558 points on a single core =
   **~0.187 ms/point**.
 - Full TSB-AD-U direct `RobustResidualDetector` scan: 18,160,361 points in
-  207.6 s wall clock (4 shards, 143-208 s per shard; ~0.040 ms/point CPU).
+  199.3 s wall clock (4 shards, 133.2-199.3 s per shard; ~0.040 ms/point CPU)
+  with causal autocorrelation period inference enabled.
 - Detection-only hot path (`detect()`): no forecast model is loaded.
 - Neighbour memory is bounded at `librarySize * windowLength` doubles (default
   256 × 64 = 128 KiB) and fully serializable.

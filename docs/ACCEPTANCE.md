@@ -8,12 +8,12 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 343 tests (core 310, node 18, web 15); core 99.66 / 98.15 / 100 / 99.83; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 358 tests (core 325, node 18, web 15); core 99.63 / 98.07 / 100 / 99.84; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 67.55 / 61.09 / 71.98 |
-| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.2827 / VUS-ROC 0.8136 (baseline 0.2476 / 0.7673; leader Sub-PCA 0.4234; 18th of 33 entries) |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: +0.39 Standard vs previous row, raw AP 0.2206 -> 0.2236 (+0.0030), calibrated AP 0.1758 -> 0.1766 (+0.0008) |
+| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.2878 / VUS-ROC 0.8018 (previous commit 0.2827 / 0.8136; baseline 0.2476 / 0.7673; leader Sub-PCA 0.4234; 18th of 33 entries); percentile VUS-PR 0.2267 / VUS-ROC 0.7882 |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: NAB bit-identical to 67.55 / 61.09 / 71.98 (max percentile difference 0); TSB-AD-U raw VUS-PR 0.2827 -> 0.2878 (+0.0051), raw AUC-PR 0.2408 -> 0.2543 (+0.0135), raw VUS-ROC 0.8136 -> 0.8018 (tradeoff accepted; primary metric improved) |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -150,7 +150,7 @@ real production code paths; browser WASM loading is verified through a real
 **Criteria**
 1. All unit checks above pass with real channels (no mocks); new tests
    `test/unit/detect/neighbor.test.ts` (10 tests), updated context/detector
-   tests total core 310 tests.
+   tests total core 325 tests in the current suite.
 2. NAB ablation: 67.16 -> 67.55 Standard, 60.25 -> 61.09 Low FP, 71.72 ->
    71.98 Low FN; raw AP 0.2206 -> 0.2236, calibrated AP 0.1758 -> 0.1766.
 3. Full TSB-AD-U: raw VUS-PR 0.2476 -> 0.2827 (+0.0351), VUS-ROC 0.7673 ->
@@ -166,6 +166,47 @@ real production code paths; browser WASM loading is verified through a real
 `test/unit/detect/context.test.ts` (16 tests),
 `test/unit/detect/robust.test.ts`, `test/unit/engine.test.ts`.
 
+## 1.4 Causal autocorrelation period inference (`AutoPeriodEstimator`)
+
+**Scientific check**
+- Synthetic sine wave of period 12 produces candidate period 12 once enough
+  history is available; alternating `+1/-1` sequence accepts a peak exactly at
+  `maxLag` (period 2); flat input produces 0; low-autocorrelation ramp below
+  threshold produces 0; history shorter than `3 * minLag` returns 0.
+- Precedence: explicit `seasonalPeriod` and timestamp-inferred periods always
+  win over autocorrelation; when enabled with no timestamp cycle, the detector
+  adopts the estimated period and phase history is backfilled from observed
+  values (index-aligned mode), starting seasonal scoring without a full cycle
+  of blind warmup.
+- State: estimator ring/count round-trips exactly (including counts beyond
+  `history`), malformed/null states reset safely, legacy detector states
+  without `autoPeriod` restore with an empty estimator, and continuing from a
+  restored state reproduces future scores exactly.
+- Config validation rejects non-boolean `enabled`, history < 8, non-positive or
+  fractional intervals/lags/windows, `maxLag < minLag`, and threshold outside
+  `(0, 1]`.
+
+**Criteria**
+1. All synthetic checks and state round-trips above pass without mocks
+   (`test/unit/detect/period.test.ts`, 15 tests).
+2. Defaults: `enabled=true`, `history=1024`, `updateInterval=256`, `minLag=4`,
+   `maxLag=128`, `threshold=0.9`, `minWindow=128`; exposed through
+   `robustConfig.autoPeriod` and validated at the detector boundary.
+3. Fixed 82-series screens: sample B 0.3103 -> 0.3312 VUS-PR and sample 80
+   0.3404 -> 0.3422; thresholds 0.65/0.75/0.85/0.88/0.95 are recorded as
+   rejected or inferior in `docs/BENCHMARK.md` §4.3.
+4. Full TSB-AD-U (350 series): raw VUS-PR 0.2827 -> 0.2878, raw AUC-PR 0.2408
+   -> 0.2543; percentile VUS-PR 0.2245 -> 0.2267, percentile AUC-PR 0.1853 ->
+   0.1925, with raw VUS-ROC 0.8136 -> 0.8018 explicitly accepted as a
+   documented tradeoff.
+5. NAB is bit-identical to the previous commit (67.55 / 61.09 / 71.98; max
+   percentile difference 0) because timestamp periods short-circuit
+   autocorrelation; timestamp-inferred periods intentionally do not backfill
+   phases (replaying the first point changed NAB to 66.52 / 59.87 / 71.01).
+
+**Existing tests**: `test/unit/detect/period.test.ts` (15 tests),
+`test/unit/detect/robust.test.ts`, `test/unit/detect/context.test.ts`.
+
 ## 2. Incremental / streaming semantics and state persistence
 
 **Scientific check**
@@ -177,7 +218,7 @@ real production code paths; browser WASM loading is verified through a real
   are ignored).
 - Legacy state migration: restore states missing newer fields
   (`longResidualWindow`, `calibrationWindow`, `context`, `novelty`,
-  `neighbor`, per-dimension `robustStates`).
+  `neighbor`, `autoPeriod`, per-dimension `robustStates`).
 
 **Criteria**
 1. Restored stream output matches continuous stream within `1e-12` for all

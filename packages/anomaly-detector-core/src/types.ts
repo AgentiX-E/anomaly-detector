@@ -326,6 +326,15 @@ export interface DetectorConfig {
           stride?: number
           librarySize?: number
         }
+        autoPeriod?: {
+          enabled?: boolean
+          history?: number
+          updateInterval?: number
+          minLag?: number
+          maxLag?: number
+          threshold?: number
+          minWindow?: number
+        }
         novelty?:
           | {
               step?: number

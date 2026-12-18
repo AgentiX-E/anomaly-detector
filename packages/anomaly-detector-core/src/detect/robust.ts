@@ -11,13 +11,16 @@
  *   5. Prototype novelty: causal multi-scale fuzzy-ART confidence.
  *   6. Subsequence neighbour distance: nearest z-normalised past window.
  *
- * All statistics are computed causally from past observations only. Media are
- * kept in sorted arrays so quantile queries are exact and O(1); insertion and
- * eviction are O(W) memory moves with W bounded by windowSize.
+ * All statistics are computed causally from past observations only. Medians
+ * are kept in sorted arrays so quantile queries are exact and O(1); insertion
+ * and eviction are O(W) memory moves with W bounded by windowSize.
  *
  * The seasonal period is inferred online from timestamp deltas (24h, 7d, or
- * 1h cycles) unless an explicit period is provided. This avoids hard-coded
- * series lengths and adapts automatically to 5-minute, hourly, and daily data.
+ * 1h cycles) unless an explicit period is provided. When timestamps carry no
+ * inferable cycle, a causal autocorrelation estimator discovers the dominant
+ * repeating lag from the observed signal itself. This avoids hard-coded
+ * series lengths and adapts automatically to 5-minute, hourly, daily, and
+ * unlabeled periodic data.
  *
  * @module detect/robust
  */
@@ -37,6 +40,13 @@ import {
   type NeighborConfigInput,
   type NeighborState,
 } from './neighbor.js'
+import {
+  AutoPeriodEstimator,
+  normalizeAutoPeriodConfig,
+  type AutoPeriodConfig,
+  type AutoPeriodConfigInput,
+  type AutoPeriodState,
+} from './period.js'
 import {
   PrototypeNoveltyEnsemble,
   normalizeNoveltyEnsembleConfig,
@@ -91,15 +101,22 @@ export interface RobustConfig {
   novelty: NoveltyEnsembleConfig
   /** Configuration of the causal subsequence-neighbour channel. */
   neighbor: NeighborConfig
+  /** Configuration of causal autocorrelation-based period inference. */
+  autoPeriod: AutoPeriodConfig
 }
 
-export type RobustConfigInput = Omit<Partial<RobustConfig>, 'weights' | 'context' | 'novelty' | 'neighbor'> & {
+export type RobustConfigInput = Omit<
+  Partial<RobustConfig>,
+  'weights' | 'context' | 'novelty' | 'neighbor' | 'autoPeriod'
+> & {
   weights?: Partial<RobustWeights>
   context?: ContextConfigInput
   /** A single channel config is accepted and wrapped as a one-scale ensemble. */
   novelty?: NoveltyConfigInput | NoveltyEnsembleConfigInput
   /** Configuration of the causal subsequence-neighbour channel. */
   neighbor?: NeighborConfigInput
+  /** Configuration of causal autocorrelation-based period inference. */
+  autoPeriod?: AutoPeriodConfigInput
 }
 
 export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
@@ -113,6 +130,7 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   context: normalizeContextConfig(),
   novelty: normalizeNoveltyEnsembleConfig(),
   neighbor: normalizeNeighborConfig(),
+  autoPeriod: normalizeAutoPeriodConfig(),
 }
 
 export interface RobustSignal {
@@ -161,6 +179,7 @@ interface RobustState {
   context?: ContextState
   novelty?: NoveltyEnsembleState | NoveltyState
   neighbor?: NeighborState
+  autoPeriod?: AutoPeriodState
 }
 
 function median(values: number[]): number {
@@ -212,6 +231,7 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     context: normalizeContextConfig(config?.context),
     novelty: normalizeNoveltyEnsembleConfig(config?.novelty),
     neighbor: normalizeNeighborConfig(config?.neighbor),
+    autoPeriod: normalizeAutoPeriodConfig(config?.autoPeriod),
   }
   if (typeof merged.timeAligned !== 'boolean') {
     throw new TypeError('robust.timeAligned must be a boolean')
@@ -248,6 +268,8 @@ export class RobustResidualDetector {
   private context: ContextChannels
   private novelty: PrototypeNoveltyEnsemble
   private neighbor: ShapeNeighborChannel
+  private autoPeriod: AutoPeriodEstimator
+  private timestampPeriod = false
   private phases: number[][] = []
   private count = 0
   private lastValue: number | null = null
@@ -268,6 +290,7 @@ export class RobustResidualDetector {
     this.context = new ContextChannels(this.config.context)
     this.novelty = new PrototypeNoveltyEnsemble(this.config.novelty)
     this.neighbor = new ShapeNeighborChannel(this.config.neighbor)
+    this.autoPeriod = new AutoPeriodEstimator(this.config.autoPeriod)
     this.period = this.config.seasonalPeriod
     if (this.period > 0) this.phases = Array.from({ length: this.period }, () => [])
   }
@@ -308,8 +331,17 @@ export class RobustResidualDetector {
       if (inferred.period > 0) {
         this.period = inferred.period
         this.cycleMs = inferred.cycleMs
+        this.timestampPeriod = true
         this.phases = Array.from({ length: inferred.period }, () => [])
-        // Replay already-seen values are not available here; phase history starts now.
+      }
+    }
+
+    // Causal autocorrelation period inference when timestamps carry no cycle.
+    if (this.config.seasonalPeriod === 0 && !this.timestampPeriod) {
+      const candidate = this.autoPeriod.update(value)
+      if (candidate !== null && candidate > 0 && candidate !== this.period) {
+        this.period = candidate
+        this.applyPeriod(candidate)
       }
     }
 
@@ -444,6 +476,8 @@ export class RobustResidualDetector {
     this.context.reset()
     this.novelty.reset()
     this.neighbor.reset()
+    this.autoPeriod.reset()
+    this.timestampPeriod = false
     this.phases = this.period > 0
       ? Array.from({ length: this.period }, () => [])
       : []
@@ -480,6 +514,7 @@ export class RobustResidualDetector {
       context: this.context.getState(),
       novelty: this.novelty.getState(),
       neighbor: this.neighbor.getState(),
+      autoPeriod: this.autoPeriod.getState(),
     }
   }
 
@@ -518,9 +553,33 @@ export class RobustResidualDetector {
     this.novelty.setState(state.novelty)
     this.neighbor = new ShapeNeighborChannel(this.config.neighbor)
     this.neighbor.setState(state.neighbor)
+    this.autoPeriod = new AutoPeriodEstimator(this.config.autoPeriod)
+    this.autoPeriod.setState(state.autoPeriod)
+    this.timestampPeriod =
+      this.config.seasonalPeriod === 0 && this.cycleMs > 0 && this.period > 0
     this.phases = state.phases ? state.phases.map((p) => [...p]) : []
     if (this.phases.length !== this.period) {
       this.phases = Array.from({ length: this.period }, () => [])
+    }
+  }
+
+  /**
+   * Install a new seasonal period and replay already-observed values into the
+   * phase history when samples are index-aligned. This lets a period inferred
+   * after warmup score immediately without waiting a full cycle per phase.
+   */
+  private applyPeriod(period: number): void {
+    this.phases = Array.from({ length: period }, () => [])
+    this.phaseClock = this.count
+    if (this.config.timeAligned) return
+    const history = this.pointWindow.values()
+    const start = this.count - history.length
+    for (let i = 0; i < history.length; i++) {
+      const absolute = start + i
+      const phase = ((absolute % period) + period) % period
+      const bucket = this.phases[phase]!
+      bucket.push(history[i]!)
+      if (bucket.length > this.config.seasonalCycles) bucket.shift()
     }
   }
 }

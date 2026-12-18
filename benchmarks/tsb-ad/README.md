@@ -21,8 +21,10 @@ scripts at your local clone.
   18,160,361 points). Every listed series is evaluated; there is no subsetting.
 - Each series is streamed once in time order through a fresh
   `RobustResidualDetector` (the univariate scorer used by `createDetector`),
-  with timestamp `0` so period inference stays idle. All channels are causal:
-  no future points or labels are used for scoring.
+  with timestamp `0` so timestamp-based period inference stays idle; causal
+  autocorrelation period inference (`AutoPeriodEstimator`, default
+  `threshold=0.9`) remains active for unlabeled periodic series. All channels
+  are causal: no future points or labels are used for scoring.
 - Raw `score` and causally calibrated `percentile` are stored interleaved as
   little-endian Float64 pairs (`[score, percentile]` per point) in
   `<outDir>/<stem>.f64`.
@@ -73,22 +75,22 @@ detector avoids the multivariate RRCF cost on 18M+ points.
 
 ## Latest results (see `docs/BENCHMARK.md`)
 
-| Metric | Baseline raw score | Current raw score | Current percentile |
-|--------|-------------------:|------------------:|-------------------:|
-| VUS-PR | 0.2476 | **0.2827** | 0.2245 |
-| VUS-ROC | 0.7673 | **0.8136** | 0.7958 |
-| AUC-PR | 0.2167 | **0.2408** | 0.1853 |
-| AUC-ROC | 0.7082 | **0.7605** | 0.7412 |
+| Metric | Baseline raw score | Previous commit raw | Current raw score | Current percentile |
+|--------|-------------------:|--------------------:|------------------:|-------------------:|
+| VUS-PR | 0.2476 | 0.2827 | **0.2878** | 0.2267 |
+| VUS-ROC | 0.7673 | 0.8136 | **0.8018** | 0.7882 |
+| AUC-PR | 0.2167 | 0.2408 | **0.2543** | 0.1925 |
+| AUC-ROC | 0.7082 | 0.7605 | 0.7488 | 0.7327 |
 
 `fast_vus` matched official `get_metrics` to floating-point tolerance on all
-verified series. The current raw score would rank 18th of 33 entries when
-inserted into the pinned official TSB-AD-U leaderboard (32 official
-algorithms), up from 25th for the previous commit. The leader is Sub-PCA
-(0.4234 mean VUS-PR), followed by KShapeAD (0.4008), POLY (0.3898),
-Series2Graph (0.3881) and MOMENT (FT) (0.3857). Official leaderboard entries
-are batch/offline methods with full-series lookahead; our detector is strictly
-causal streaming. Per-series, we beat Sub-PCA on 152/350 series and KShapeAD
-on 165/350.
+verified series. The current raw score ranks 18th of 33 entries when inserted
+into the pinned official TSB-AD-U leaderboard (32 official algorithms), up
+from 25th for the baseline. The leader is Sub-PCA (0.4234 mean VUS-PR),
+followed by KShapeAD (0.4008), POLY (0.3898), Series2Graph (0.3881) and
+MOMENT (FT) (0.3857); OmniAnomaly (0.2914) is the nearest algorithm above us.
+Official leaderboard entries are batch/offline methods with full-series
+lookahead; our detector is strictly causal streaming. Per-series, we beat
+Sub-PCA on 155/350 series, KShapeAD on 167/350 and MatrixProfile on 162/350.
 
 ## Notes
 

@@ -12,7 +12,7 @@ non-SOTA capability.
 | Benchmark | Paper / source | Scale | Measure | Why it matters | Status for us |
 |-----------|----------------|-------|---------|----------------|---------------|
 | **NAB** | Ahmad et al., *Unsupervised real-time anomaly detection for streaming data*, Neurocomputing 2017 ([repo](https://github.com/numenta/NAB)) | 58 series, 365,558 points, 120 labeled anomalies (116 windows), 15% probation | Cost-matrix reward with window-position sigmoid; normalized 0-100 | Streaming, reward-based, penalizes both FP and FN, rewards early detection | **Implemented & measured** (67.55 / 61.09 / 71.98) |
-| **TSB-AD** | Liu & Paparrizos, *The Elephant in the Room: Towards a Reliable Time-Series Anomaly Detection Benchmark*, NeurIPS 2024 D&B ([repo](https://github.com/TheDatumOrg/TSB-AD)) | 1070 series, 40 datasets, univariate + multivariate | **VUS-PR** (recommended by the paper) over 40 algorithms incl. foundation models | Largest curated benchmark; exposes point-adjust inflation and flawed datasets | **Implemented & measured** on TSB-AD-U: 350 series / 18,160,361 points; raw VUS-PR **0.2827**, VUS-ROC 0.8136; rank 18/33 vs leader Sub-PCA 0.4234; strictly causal |
+| **TSB-AD** | Liu & Paparrizos, *The Elephant in the Room: Towards a Reliable Time-Series Anomaly Detection Benchmark*, NeurIPS 2024 D&B ([repo](https://github.com/TheDatumOrg/TSB-AD)) | 1070 series, 40 datasets, univariate + multivariate | **VUS-PR** (recommended by the paper) over 40 algorithms incl. foundation models | Largest curated benchmark; exposes point-adjust inflation and flawed datasets | **Implemented & measured** on TSB-AD-U: 350 series / 18,160,361 points; raw VUS-PR **0.2878**, VUS-ROC 0.8018; rank 18/33 vs leader Sub-PCA 0.4234; strictly causal |
 | **TSB-UAD / VUS** | Paparrizos et al., VLDB 2022 ([repo](https://github.com/TheDatumOrg/TSB-UAD), [VUS](https://github.com/TheDatumOrg/VUS)) | Univariate collections | VUS / VUS-PR, range-based measures | Formalizes range-aware evaluation; standard toolkit | **Implemented** exact vectorized VUS/VUS-PR verified against official `get_metrics`/`RangeAUC_volume_opt` |
 | **SMAP / MSL** | Hundman et al., *Detecting Spacecraft Anomalies Using LSTMs and Nonparametric Dynamic Thresholding*, KDD 2018 | NASA telemetry channels, point anomalies | Point-level P/R/F1 (telemanom) | Classic multivariate telemetry evaluation | **Not yet run** (multivariate) |
 | **SMD** | Su et al., *Robust Anomaly Detection for Multivariate Time Series through Stochastic Recurrent Neural Network* (OmniAnomaly), KDD 2019 | 28 server entities, 38 dimensions | Point-level P/R/F1 | Standard server-metric benchmark | **Not yet run** (multivariate) |
@@ -73,9 +73,12 @@ The production path is `TrcfDetector` (RRCF via trcf-ts) + `RobustResidualDetect
    exact-order-statistics window.
 2. **Seasonal residual** against the median of the same phase over previous
    cycles (phase period inferred online from timestamps: 24h / 7d / 1h,
-   e.g. 5-min data -> 288 samples), with a fast and an 8x-subsampled long
-   residual window (`max(fastZ, longZ)`) so sustained anomalies cannot inflate
-   the scale immediately.
+   e.g. 5-min data -> 288 samples; when timestamps carry no cycle, a causal
+   autocorrelation estimator `AutoPeriodEstimator` discovers the dominant
+   repeating lag from the last 1024 samples with conservative peak threshold
+   0.9, `maxLag=128`, and replays observed history into phases), with a fast
+   and an 8x-subsampled long residual window (`max(fastZ, longZ)`) so
+   sustained anomalies cannot inflate the scale immediately.
 3. **First-difference deviation** robust z-score of level shifts.
 4. **Optional time-aligned seasonal phases** (`timeAligned`) that advance by
    elapsed nominal steps and tolerate gaps.
@@ -171,13 +174,16 @@ warmup ramp capped at `min(period, minHistory)`; outputs are:
 11. **TSB-AD-U full-split result**: 350 series / 18,160,361 points, strict
     causal streaming. Raw score ranks 18th of 33 entries against the official
     leaderboard (leader Sub-PCA 0.4234; KShapeAD 0.4008; POLY 0.3898;
-    Series2Graph 0.3881; MOMENT FT 0.3857). We beat Sub-PCA on 152/350 series
-    and KShapeAD on 165/350; largest deficits are long periodic
-    OPPORTUNITY/Exathlon/SVDB/UCR series where offline whole-series window
-    PCA/clustering acts on lookahead.
+    Series2Graph 0.3881; MOMENT FT 0.3857; OmniAnomaly 0.2914 just above us).
+    We beat Sub-PCA on 155/350 series, KShapeAD on 167/350 and MatrixProfile
+    on 162/350. Adding causal autocorrelation period inference raised VUS-PR
+    from 0.2827 to **0.2878** and AUC-PR from 0.2408 to 0.2543 while VUS-ROC
+    moved 0.8136 -> 0.8018 (documented precision/ROC tradeoff); NAB stayed
+    bit-identical. Low-threshold variants (0.65-0.85) were rejected because
+    they generated false seasonal structure on OPPORTUNITY/SMAP/Yahoo series.
 12. **Average speed** is ~0.187 ms/point on NAB through `createDetector()`
-    (68.3 s for 365,558 points including all channels and RRCF) and ~0.040
-    ms/point CPU for the direct robust path on TSB-AD-U (18.16M points).
+    and ~0.040 ms/point CPU for the direct robust path on TSB-AD-U (18.16M
+    points in 199.3 s wall clock on 4 shards with autocorrelation enabled).
 
 ## 4. Quantified gaps to SOTA and replication plan
 
@@ -186,12 +192,12 @@ warmup ramp capped at `min(period, minHistory)`; outputs are:
 | NAB Standard | 67.55 | ARTime 74.9 (Numenta HTM 70.5, CAD OSE 69.9) | -7.35 (-9.8%) | ARTime (fuzzy ART), CAD OSE | **P0**: add causal AR(p)/Holt residual + EVT/SPOT tail threshold + collective evidence window; gate: NAB Standard >= 70 with raw AP >= 0.220 and no profile drop > 0.5. ARTime's remaining advantage is partly non-causal min/max normalization. |
 | NAB Low FP | 61.09 | CAD OSE 67.0 (ARTime 65.1) | -5.91 (-8.8%) | CAD OSE | **P0**: collective-window aggregation + extreme-value tail trimming on percentile; gate: Low FP >= 64 while Standard >= 67.55. |
 | NAB Low FN | 71.98 | ARTime 80.4 (Numenta HTM 75.2) | -8.42 (-10.5%) | ARTime | **P0**: causal AR residual + masking schedule tuning; gate: Low FN >= 76 while Low FP >= 61.09. |
-| TSB-AD-U VUS-PR (raw score) | 0.2827 (18th of 33) | Sub-PCA 0.4234 (KShapeAD 0.4008, POLY 0.3898, Series2Graph 0.3881, MOMENT FT 0.3857, KMeansAD 0.3664, USAD 0.3612, Sub-KNN 0.3501, MatrixProfile 0.3496, SAND 0.3437) | -0.1407 (-33.2%) | Sub-PCA, KShapeAD/SAND, POLY, Series2Graph, MOMENT | **P0**: causal online subspace-residual channel (incremental covariance/eigenbasis over z-normalised windows, reconstruction error, residual-quantile scaling), k-Shape/SBD centroid compression of neighbour prototypes, guarded causal ACF seasonal-period channel (offline sample showed 0.2314 -> 0.2619-0.3019 but need regression guards on 496_UCR/780_YAHOO/282_NEK/856_OPPORTUNITY), and polynomial residual; evaluate all on full TSB-AD-U and NAB; gate: raw VUS-PR >= 0.32 with no NAB Standard drop > 0.5; stretch 0.35. |
-| TSB-AD-U VUS-ROC (raw score) | 0.8136 | Primary TSB-AD metric is VUS-PR (Sub-PCA 0.4234); pinned leaderboard table does not rank VUS-ROC | not yet ranked | Sub-PCA / Sub-KNN / Series2Graph | **P1**: recompute all official algorithms' VUS-ROC from released per-series CSVs for an exact rank; maintain >= 0.80 while improving VUS-PR. |
+| TSB-AD-U VUS-PR (raw score) | 0.2878 (18th of 33) | Sub-PCA 0.4234 (KShapeAD 0.4008, POLY 0.3898, Series2Graph 0.3881, MOMENT FT 0.3857, KMeansAD 0.3664, USAD 0.3612, Sub-KNN 0.3501, MatrixProfile 0.3496, SAND 0.3437; nearest above us OmniAnomaly 0.2914) | -0.1356 (-32.0%) | Sub-PCA, KShapeAD/SAND, POLY, Series2Graph, MOMENT | **P0**: next investigate why Sub-PCA/KShapeAD win on long periodic/activity series (OPPORTUNITY/Exathlon/SVDB/UCR); first causal online covariance subspace prototype on sample B reached only 0.3108 vs 0.3103 baseline at best and was rejected, so revisit with phase-aligned period-window PCA or k-Shape/SBD centroid prototypes and polynomial/spline residual; evaluate on full TSB-AD-U and NAB; gate: raw VUS-PR >= 0.32 with no NAB Standard drop > 0.5; stretch 0.35. |
+| TSB-AD-U VUS-ROC (raw score) | 0.8018 | Primary TSB-AD metric is VUS-PR (Sub-PCA 0.4234); pinned leaderboard table does not rank VUS-ROC | not yet ranked | Sub-PCA / Sub-KNN / Series2Graph | **P1**: recompute all official algorithms' VUS-ROC from released per-series CSVs for an exact rank; restore >= 0.8136 while continuing to improve VUS-PR. |
 | Within-series AP (raw score, NAB) | 0.2236 | RCF 0.2099 (Numenta HTM 0.1881) — we lead | +0.0137 | RCF / Numenta | **P1**: keep raw AP >= 0.220 across all fusion changes; gate: no regression beyond 0.005. |
 | Within-series AP (calibrated percentile, NAB) | 0.1766 | RCF 0.2099 (raw; no competitor publishes separate causal percentile) | -0.0333 | CAD OSE / Relative Entropy | **P1**: hybrid calibration preserving magnitude (tail index + percentile blend); gate: percentile AP >= 0.20 and NAB Standard >= 67.55. |
 | Range metric RF1 (NAB) | 0.2637 | Numenta HTM 0.2808 | -0.0171 | Numenta HTM | **P1**: collective-window and range-aware score smoothing; gate: RF1 >= 0.275 with official profile non-regression. |
-| TSB-AD-U VUS-PR (percentile) | 0.2245 | Sub-PCA raw 0.4234 (not an identical output; hybrid calibration target) | -0.1989 | Sub-PCA / CAD OSE | **P1**: hybrid rank-preserving calibration; gate: percentile VUS-PR >= 0.27 while raw VUS-PR stays >= 0.2827. |
+| TSB-AD-U VUS-PR (percentile) | 0.2267 | Sub-PCA raw 0.4234 (not an identical output; hybrid calibration target) | -0.1967 | Sub-PCA / CAD OSE | **P1**: hybrid rank-preserving calibration; gate: percentile VUS-PR >= 0.27 while raw VUS-PR stays >= 0.2878. |
 | Multivariate detection | RRCF + per-dimension robust max/mean, no public benchmark | MOMENT/USAD/TimesNet/OmniAnomaly on TSB-AD-M, SMD, SMAP/MSL | unknown | TSB-AD-M, OmniAnomaly, USAD | **P2**: SMD + SMAP/MSL harness, per-dimension percentile fusion; gate: F1 and VUS-PR reported on all entities, latency < 2 ms/point. |
 | Attribution | Leave-one-out Shapley (deterministic) | Kernel SHAP / Deep SHAP | unquantified | SHAP literature | **P2**: synthetic ground-truth attribution benchmark (known causal dimensions); gate: rank correlation >= 0.9 on synthetic, Shapley axioms tests stay green. |
 | Forecasting | AutoETS/AutoARIMA/Theta/Croston fallback + TimesFM 2.x Node/Web | Chronos / MOMENT / TimesFM fine-tuned | unquantified | TimesFM 2.x, Chronos, MOMENT | **P2**: rolling-origin backtest with MASE/CRPS on NAB/TSB series; gate: fallback chain never fails on >=2 points, interval coverage within nominal +-5%. |
@@ -200,14 +206,19 @@ warmup ramp capped at `min(period, minHistory)`; outputs are:
 ## 5. Next-step roadmap (ordered by leverage)
 
 1. **P0 — Signal quality (next gate: NAB Standard >= 70, Low FP >= 64, Low FN >= 76, TSB raw VUS-PR >= 0.32).**
-   - Achieved in this iteration: subsequence-neighbour + linear-trend channels
-     moved NAB to **67.55 / 61.09 / 71.98** (raw AP 0.2236, calibrated AP
-     0.1766) and full TSB-AD-U to raw VUS-PR **0.2827** / VUS-ROC 0.8136
-     (18/33 entries, up from 25th). TSB-AD harness + exact fast VUS added.
-   - Remaining P0 work: causal online PCA subspace-residual channel replicating
-     Sub-PCA (TSB leader 0.4234), k-Shape/SBD centroid prototypes and
-     polynomial/spline residual, EVT/SPOT-style tail thresholding and a
-     collective evidence window to close CAD OSE Low FP and ARTime gaps.
+   - Achieved in this iteration: causal autocorrelation seasonal-period
+     inference (`AutoPeriodEstimator`) lifted full TSB-AD-U raw VUS-PR from
+     0.2827 to **0.2878** and raw AUC-PR from 0.2408 to 0.2543 (VUS-ROC
+     0.8136 -> 0.8018 tradeoff; percentile VUS-PR 0.2245 -> 0.2267) with NAB
+     bit-identical at **67.55 / 61.09 / 71.98**. Earlier in the campaign,
+     subsequence-neighbour + trend channels moved NAB from 67.16 / 60.25 /
+     71.72 and TSB from 0.2476.
+   - Remaining P0 work: phase-aligned causal subspace residual / k-Shape-SBD
+     centroid prototypes and polynomial/spline residual for Sub-PCA/KShapeAD/
+     POLY gaps; EVT/SPOT-style tail thresholding and collective evidence
+     window for CAD OSE Low FP and ARTime gaps; AR(p)/harmonic prototypes
+     screened offline on NAB did not beat baseline at any tested weight and
+     were rejected (documented in BENCHMARK).
    - Validate on synthetic injections (level shift, ramp, seasonal phase
      change, collective spikes), NAB and full TSB-AD-U simultaneously; reject
      any channel that fails raw-AP/VUS-PR regression gates (weekly residual

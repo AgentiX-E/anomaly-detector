@@ -19,6 +19,15 @@ export {
 } from './neighbor.js'
 export type { NeighborConfig, NeighborConfigInput, NeighborState } from './neighbor.js'
 export {
+  AutoPeriodEstimator,
+  normalizeAutoPeriodConfig,
+} from './period.js'
+export type {
+  AutoPeriodConfig,
+  AutoPeriodConfigInput,
+  AutoPeriodState,
+} from './period.js'
+export {
   PrototypeNoveltyChannel,
   PrototypeNoveltyEnsemble,
   normalizeNoveltyConfig,
