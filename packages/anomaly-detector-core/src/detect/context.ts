@@ -50,7 +50,7 @@ export interface ContextConfig {
 
 export const DEFAULT_CONTEXT_CONFIG: ContextConfig = {
   windowSize: 8,
-  windowHistory: 4096,
+  windowHistory: 8192,
   shapeStride: 8,
   shapeLength: 16,
   shapeHistory: 1024,

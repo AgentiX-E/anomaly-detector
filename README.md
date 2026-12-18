@@ -61,8 +61,8 @@ returns synchronously:
 - **Causal score calibration** — percentile output in `[0, 1]` with tie-break,
   persisted in state; raised official NAB Standard score from 1.67 (raw score)
   to 54.39 (percentile), 58.65 (context channels), 64.65 (single-scale
-  prototype novelty), 67.16 (multi-scale ensemble) and **67.55** (neighbour +
-  trend channels)
+  prototype novelty), 67.16 (multi-scale ensemble), 67.55 (neighbour + trend
+  channels) and **67.60** (stabilised context window history)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -80,14 +80,14 @@ returns synchronously:
 
 | Resource | Result |
 |----------|--------|
-| NAB official (Standard / Low FP / Low FN) | **67.55 / 61.09 / 71.98** (RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2) |
-| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2236 / 0.6070 / 0.2835 / 0.2637 / 0.9413 |
-| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1766 / 0.5743 / 0.2603 / 0.2178 / 0.9317 |
-| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.2878 / 0.8018** (leader Sub-PCA 0.4234; 18th of 33 entries; causal percentile VUS-PR 0.2267) |
+| NAB official (Standard / Low FP / Low FN) | **67.60 / 61.18 / 72.01** (RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2) |
+| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2238 / 0.6069 / 0.2833 / 0.2637 / 0.9413 |
+| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1767 / 0.5742 / 0.2602 / 0.2181 / 0.9317 |
+| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.2943 / 0.8055** (leader Sub-PCA 0.4234; 17th of 33 entries; causal percentile VUS-PR 0.2308) |
 | Unit tests | 358 tests across 3 packages (core 325, node 18, web 15), zero module mocks of SUT |
 | Coverage (core) | 99.63% stmts / 98.07% branch / 100% funcs / 99.84% lines |
 | Browser tests | 10 tests in real headless Chromium |
-| Performance | ~0.187 ms/point (NAB, all channels); ~0.040 ms/point CPU on TSB-AD-U direct scan (199.3 s wall, 4 shards) |
+| Performance | ~0.187 ms/point (NAB, all channels); ~0.035 ms/point CPU on TSB-AD-U direct scan (196.0 s wall, 4 shards) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md) and

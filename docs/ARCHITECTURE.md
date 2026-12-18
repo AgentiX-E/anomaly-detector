@@ -153,9 +153,9 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 - **Coverage**: core 99.63% stmts / 98.07% branch / 100% funcs / 99.84% lines;
   node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per
   dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (67.55 / 61.09 / 71.98) and
-  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.2878, VUS-ROC 0.8018,
-  rank 18/33)
+- **Benchmark**: NAB harness in `benchmarks/nab/` (67.60 / 61.18 / 72.01) and
+  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.2943, VUS-ROC 0.8055,
+  rank 17/33)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

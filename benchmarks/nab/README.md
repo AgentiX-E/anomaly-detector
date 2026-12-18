@@ -49,13 +49,13 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 
 | Profile | Score |
 |---------|------:|
-| Standard | **67.55** |
-| Reward Low FP | **61.09** |
-| Reward Low FN | **71.98** |
+| Standard | **67.60** |
+| Reward Low FP | **61.18** |
+| Reward Low FN | **72.01** |
 
-Raw-score self-metrics (52 anomaly-bearing series): AP 0.2236, AUC 0.6070,
-F1best 0.2835, RF1 0.2637, PA-F1 0.9413. Calibrated-percentile self-metrics:
-AP 0.1766, AUC 0.5743, F1best 0.2603, RF1 0.2178, PA-F1 0.9317.
+Raw-score self-metrics (52 anomaly-bearing series): AP 0.2238, AUC 0.6069,
+F1best 0.2833, RF1 0.2637, PA-F1 0.9413. Calibrated-percentile self-metrics:
+AP 0.1767, AUC 0.5742, F1best 0.2602, RF1 0.2181, PA-F1 0.9317.
 
 Current default channel weights: `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.2, trend=0.05, novelty=5,

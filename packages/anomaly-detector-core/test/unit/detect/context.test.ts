@@ -9,6 +9,7 @@ import { RobustResidualDetector } from '../../../src/detect/robust.js'
 describe('ContextChannels', () => {
   it('validates every configuration field', () => {
     expect(normalizeContextConfig()).toEqual(DEFAULT_CONTEXT_CONFIG)
+    expect(DEFAULT_CONTEXT_CONFIG.windowHistory).toBe(8192)
     for (const key of [
       'windowSize',
       'windowHistory',
