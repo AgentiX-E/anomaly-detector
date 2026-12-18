@@ -10,7 +10,14 @@ export { DimensionAttributor } from './attribution.js'
 export { DriftDetector, computeKs } from './drift.js'
 export type { DriftUpdateResult, DriftConfig, DriftState } from './drift.js'
 export { RobustResidualDetector, RollingWindow, inferSeasonalPeriod } from './robust.js'
-export type { RobustConfig, RobustWeights, RobustSignal } from './robust.js'
+export { normalizeCappedViewConfig, DEFAULT_CAPPED_VIEW_CONFIG } from './robust.js'
+export type {
+  CappedViewConfig,
+  CappedViewConfigInput,
+  RobustConfig,
+  RobustWeights,
+  RobustSignal,
+} from './robust.js'
 export { ContextChannels, normalizeContextConfig } from './context.js'
 export type { ContextConfig, ContextConfigInput, ContextSignal, ContextState } from './context.js'
 export {

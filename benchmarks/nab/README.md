@@ -49,19 +49,21 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 
 | Profile | Score |
 |---------|------:|
-| Standard | **67.72** |
-| Reward Low FP | **61.42** |
-| Reward Low FN | **72.09** |
+| Standard | **67.76** |
+| Reward Low FP | **61.50** |
+| Reward Low FN | **72.12** |
 
-Raw-score self-metrics (52 anomaly-bearing series): AP 0.2246, AUC 0.6089,
-F1best 0.2845, RF1 0.2642, PA-F1 0.9407. Calibrated-percentile self-metrics:
-AP 0.1774, AUC 0.5762, F1best 0.2612, RF1 0.2194, PA-F1 0.9321.
+Raw-score self-metrics (52 anomaly-bearing series): AP 0.2335, AUC 0.6221,
+F1best 0.2944, RF1 0.2669, PA-F1 0.9392. Calibrated-percentile self-metrics:
+AP 0.1831, AUC 0.5910, F1best 0.2699, RF1 0.2193, PA-F1 0.9312.
 
 Current default channel weights: `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.2, trend=0.05, novelty=5,
-neighbor=0.4, subspace=0.01` (see `docs/BENCHMARK.md` Section 4.2 for the
-neighbour/trend selection table and Section 4.5 for the causal
-window-subspace residual channel).
+neighbor=0.4, subspace=0.01` with the gated capped collective view
+`cappedView={cap:4, margin:0.3, windowMeanScale:5, subspaceScale:20}`
+(see `docs/BENCHMARK.md` Section 4.2 for the neighbour/trend selection
+table, Section 4.5 for the causal window-subspace residual channel and
+Section 4.6 for the capped collective view).
 
 Reference submissions on the same scorer: Random Cut Forest 51.7 / 38.4 /
 59.7; CAD OSE leaderboard entry 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4

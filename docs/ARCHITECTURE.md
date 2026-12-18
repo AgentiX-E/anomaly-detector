@@ -108,10 +108,17 @@ core/src/
      complement-coded fuzzy-ART prototype memory with adaptive vigilance;
      emits sparse confidence in `[0, 1]`; detector weight `5`; bare
      single-scale configs/states are wrapped for backward compatibility;
+   - **capped collective view** (`cappedView` config): keeps the linear
+     `log1p` scoring view intact and computes a second view that clips
+     standard channel evidence at `cap=4`, multiplies the collective
+     `windowMean`/`subspace` contributions by `windowMeanScale=5` /
+     `subspaceScale=20`, and takes over only when it exceeds
+     `linearTotal` by `margin=0.3`:
+     `score = ramp * max(linearTotal, cappedTotal - margin * linearTotal)`;
    - warmup ramp `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`;
-   - `score = ramp * (sum(w_i * log1p(z_i)) + sum(w_c * c) + w_novelty * novelty)`
-     with no hard cap (`novelty` is bounded in `[0, 1]`, `neighbor` is a
-     non-negative distance passed through `log1p`);
+   - `linearTotal = sum(w_i * log1p(z_i)) + sum(w_c * c)` with no hard cap
+     (`novelty` is bounded in `[0, 1]`, `neighbor` is a non-negative
+     distance passed through `log1p`), gated with the capped view above;
    - `grade = 1 - exp(-score)`;
    - `percentile` = causal average percentile rank over the last
      `calibrationWindow` (default 8192) raw scores, tie-broken with `grade`
@@ -121,8 +128,9 @@ core/src/
 
 State (`TrcfDetector.getState()` / `Engine.getState()`) serializes all
 detector windows (including calibration history, context channels,
-subsequence-neighbour prototypes and prototype-novelty ensemble memory) and
-calibration parameters with schema version checks and backward-compatible fallbacks.
+subsequence-neighbour prototypes, causal subspace channel and prototype-novelty
+ensemble memory, plus the capped-view config) and calibration parameters with
+schema version checks and backward-compatible fallbacks.
 
 ## Forecasting and fallback
 
@@ -154,16 +162,16 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 376 tests across 3 packages (core 343, node 18, web 15), no module
+- **Unit**: 384 tests across 3 packages (core 351, node 18, web 15), no module
   mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.47% stmts / 98.09% branch / 100% funcs / 99.69% lines;
+- **Coverage**: core 99.47% stmts / 98.13% branch / 100% funcs / 99.70% lines;
   node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per
   dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (67.72 / 61.42 / 72.09) and
-  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.2987, VUS-ROC 0.8085,
-  rank 16/33)
+- **Benchmark**: NAB harness in `benchmarks/nab/` (67.76 / 61.50 / 72.12) and
+  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.3425, VUS-ROC 0.8293,
+  rank 13/33)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

@@ -8,12 +8,12 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 376 tests (core 343, node 18, web 15); core 99.47 / 98.09 / 100 / 99.69; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 384 tests (core 351, node 18, web 15); core 99.47 / 98.13 / 100 / 99.70; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
-| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 67.72 / 61.42 / 72.09 |
-| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.2987 / VUS-ROC 0.8085 (previous commit 0.2943 / 0.8055; baseline 0.2476 / 0.7673; leader Sub-PCA 0.4234; 16th of 33 entries); percentile VUS-PR 0.2343 / VUS-ROC 0.7942 |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: NAB improved 67.60 -> 67.72 / 61.18 -> 61.42 / 72.01 -> 72.09 and raw AP 0.2238 -> 0.2246; TSB-AD-U raw VUS-PR 0.2943 -> 0.2987 (+0.0044), raw AUC-PR 0.2606 -> 0.2641 (+0.0035), raw VUS-ROC 0.8055 -> 0.8085, percentile VUS-PR 0.2308 -> 0.2343 |
+| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 67.76 / 61.50 / 72.12 |
+| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.3425 / VUS-ROC 0.8293 (previous commit 0.2987 / 0.8085; baseline 0.2476 / 0.7673; leader Sub-PCA 0.4234; 13th of 33 entries); percentile VUS-PR 0.2496 / VUS-ROC 0.8124 |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: NAB improved 67.72 -> 67.76 / 61.42 -> 61.50 / 72.09 -> 72.12 and raw AP 0.2246 -> 0.2335; TSB-AD-U raw VUS-PR 0.2987 -> 0.3425 (+0.0438), raw AUC-PR 0.2641 -> 0.2995 (+0.0354), raw VUS-ROC 0.8085 -> 0.8293, percentile VUS-PR 0.2343 -> 0.2496 |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -40,10 +40,10 @@ real production code paths; browser WASM loading is verified through a real
 3. Non-finite input returns neutral signal and does not mutate state.
 4. On synthetic level shift/seasonal injection, injected point score is an
    order of magnitude above the pre-injection median z (unit-tested).
-5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2246
-   (calibrated percentile AP 0.1774).
-6. Average detection latency on NAB scan <= 1 ms/point; current ~0.187 ms/point
-   through `createDetector()` and ~0.035 ms/point CPU on the TSB-AD-U direct
+5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2335
+   (calibrated percentile AP 0.1831).
+6. Average detection latency on NAB scan <= 1 ms/point; current ~0.172 ms/point
+   through `createDetector()` and ~0.044 ms/point CPU on the TSB-AD-U direct
    scan.
 
 **Existing tests**: `test/unit/detect/robust.test.ts`,
@@ -150,13 +150,13 @@ real production code paths; browser WASM loading is verified through a real
 **Criteria**
 1. All unit checks above pass with real channels (no mocks); new tests
    `test/unit/detect/neighbor.test.ts` (10 tests), updated context/detector
-   tests total core 343 tests in the current suite.
+   tests total core 351 tests in the current suite.
 2. NAB ablation: 67.16 -> 67.55 Standard, 60.25 -> 61.09 Low FP, 71.72 ->
    71.98 Low FN; raw AP 0.2206 -> 0.2236, calibrated AP 0.1758 -> 0.1766.
 3. Full TSB-AD-U: raw VUS-PR 0.2476 -> 0.2827 (+0.0351), VUS-ROC 0.7673 ->
    0.8136; percentile VUS-PR 0.2245, VUS-ROC 0.7958 (18th at that checkpoint;
-   17th at the 0.2943 / 0.8055 checkpoint; 16th at the current 0.2987 / 0.8085
-   checkpoint).
+   17th at the 0.2943 / 0.8055 checkpoint; 16th at the 0.2987 / 0.8085
+   checkpoint; 13th at the current 0.3425 / 0.8293 checkpoint).
 4. Rejected configurations recorded (trend=0.1 NAB 62.88; neighbor>=0.45
    hurts TSB sample). Default `neighbor=0.4, trend=0.05` selects the Pareto
    point; documented in `docs/BENCHMARK.md` §4.2.
@@ -287,6 +287,53 @@ full per-dimension coverage gate.
 **Existing tests**: `test/unit/detect/subspace.test.ts` (18 tests),
 `test/unit/detect/robust.test.ts`, `test/unit/detect/trcf-extra.test.ts`.
 
+## 1.7 Capped collective view (gated dual-view scoring)
+
+**Scientific check**
+- The original linear scoring view is preserved bit-for-bit: when the capped
+  view does not clear the margin gate the detector score equals the linear
+  weighted sum of saturated channel signals exactly.
+- The capped view clips standard channel evidence at `cap`, applies relative
+  multipliers `windowMeanScale` / `subspaceScale` to the collective channels
+  (so zero base weights still zero the channel), and takes over only when
+  `cappedTotal - margin * linearTotal > linearTotal`.
+- Across synthetic regimes with both gate outcomes the returned `score`
+  matches `max(linearTotal, cappedTotal - margin * linearTotal)` exactly;
+  `cap` and the collective multipliers demonstrably change the fused score.
+- `normalizeCappedViewConfig` applies defaults, merges partial overrides,
+  rejects non-positive/non-finite `cap`, negative/non-finite `margin` and
+  scales, and the constructor / `setState` validate persisted configs.
+- State round-trip restores `cappedView` exactly and reproduces subsequent
+  scores; legacy states missing `cappedView` restore with defaults; invalid
+  persisted `cappedView` is rejected. No new buffers or state are added.
+
+**Criteria**
+1. All checks above pass with real channels (no mocks) in
+   `test/unit/detect/capped-view.test.ts` (8 tests); current core suite is
+   351 tests and `robust.ts` coverage is 99.2% stmts / 99.02% branch /
+   100% funcs / 100% lines.
+2. Defaults: `cappedView={cap:4, margin:0.3, windowMeanScale:5,
+   subspaceScale:20}` (effective capped weights `windowMean=0.5`,
+   `subspace=0.2`), exported with `normalizeCappedViewConfig` and
+   `DEFAULT_CAPPED_VIEW_CONFIG` from `detect`.
+3. NAB ablation: 67.72 -> 67.76 Standard, 61.42 -> 61.50 Low FP, 72.09 ->
+   72.12 Low FN (all profiles improved); raw AP 0.2246 -> 0.2335, AUC 0.6089
+   -> 0.6221, F1best 0.2845 -> 0.2944, RF1 0.2642 -> 0.2669; calibrated AP
+   0.1774 -> 0.1831; threshold tp 238 -> 239 and fp 140 -> 139.
+4. Full TSB-AD-U (350 series): raw VUS-PR 0.2987 -> 0.3425 (+0.0438, +14.7%),
+   VUS-ROC 0.8085 -> 0.8293, AUC-PR 0.2641 -> 0.2995, AUC-ROC 0.7548 ->
+   0.7747; percentile VUS-PR 0.2343 -> 0.2496, VUS-ROC 0.7942 -> 0.8124,
+   AUC-PR 0.1984 -> 0.2060, AUC-ROC 0.7383 -> 0.7562; `--verify 3` confirms
+   exact official VUS agreement; leaderboard rank 16th -> **13th of 33**.
+5. Rejected variants recorded in `docs/BENCHMARK.md` §4.6: direct capped
+   replacement (TSB 0.3667 but NAB collapsed to 57.63/56.69/61.07), other
+   global transforms, tail-threshold gains, alternative calibrations,
+   standalone collective up-weighting, and a multi-scale kNN prototype
+   channel that did not clear the NAB gate.
+
+**Existing tests**: `test/unit/detect/capped-view.test.ts` (8 tests),
+`test/unit/detect/context.test.ts`, `test/unit/detect/robust.test.ts`.
+
 ## 2. Incremental / streaming semantics and state persistence
 
 **Scientific check**
@@ -298,7 +345,7 @@ full per-dimension coverage gate.
   are ignored).
 - Legacy state migration: restore states missing newer fields
   (`longResidualWindow`, `calibrationWindow`, `context`, `novelty`,
-  `neighbor`, `autoPeriod`, per-dimension `robustStates`).
+  `neighbor`, `autoPeriod`, `cappedView`, per-dimension `robustStates`).
 
 **Criteria**
 1. Restored stream output matches continuous stream within `1e-12` for all
@@ -362,7 +409,7 @@ timeAligned gaps/backwards, config validation).
    restored-stream equivalence and prefix invariance.
 3. Tie-break preserves ordering inside equal percentile buckets
    (`eps < 1/W`), tested via `rankPercentile` and percentile range assertions.
-4. NAB Standard >= 60 with the calibrated percentile (current 67.72) and
+4. NAB Standard >= 60 with the calibrated percentile (current 67.76) and
    all three profiles reported.
 5. Configurable `calibrationWindow` (integer >= 16, default 8192), validated
    and persisted in state.

@@ -77,22 +77,26 @@ detector avoids the multivariate RRCF cost on 18M+ points.
 
 | Metric | Baseline raw score | Previous commit raw | Current raw score | Current percentile |
 |--------|-------------------:|--------------------:|------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.2943 | **0.2987** | 0.2343 |
-| VUS-ROC | 0.7673 | 0.8055 | **0.8085** | 0.7942 |
-| AUC-PR | 0.2167 | 0.2606 | **0.2641** | 0.1984 |
-| AUC-ROC | 0.7082 | 0.7520 | **0.7548** | 0.7383 |
+| VUS-PR | 0.2476 | 0.2987 | **0.3425** | 0.2496 |
+| VUS-ROC | 0.7673 | 0.8085 | **0.8293** | 0.8124 |
+| AUC-PR | 0.2167 | 0.2641 | **0.2995** | 0.2060 |
+| AUC-ROC | 0.7082 | 0.7548 | **0.7747** | 0.7562 |
 
 `fast_vus` matched official `get_metrics` to floating-point tolerance on all
-verified series. The current raw score ranks 16th of 33 entries when inserted
+verified series. The current raw score ranks 13th of 33 entries when inserted
 into the pinned official TSB-AD-U leaderboard (32 official algorithms), up
-from 17th at the 0.2943 checkpoint and 25th for the baseline. The leader is
-Sub-PCA (0.4234 mean VUS-PR), followed by KShapeAD (0.4008), POLY (0.3898),
-Series2Graph (0.3881) and MOMENT (FT) (0.3857); TimesFM (0.3003) is the
-nearest algorithm above us and we now edge past IForest (0.2980) and
-OmniAnomaly (0.2914). Official leaderboard entries are batch/offline methods
-with full-series lookahead; our detector is strictly causal streaming. At the
-0.2878 checkpoint a per-series comparison beat Sub-PCA on 155/350 series,
-KShapeAD on 167/350 and MatrixProfile on 162/350.
+from 16th at the 0.2987 checkpoint, 17th at the 0.2943 checkpoint and 25th for
+the baseline. The leader is Sub-PCA (0.4234 mean VUS-PR), followed by
+KShapeAD (0.4008), POLY (0.3898), Series2Graph (0.3881) and MOMENT (FT)
+(0.3857); the nearest algorithms above us are CNN (0.3429, gap -0.0004) and
+SAND (0.3437), and we now lead LSTMAD (0.3250) by +0.0175 plus SR, TimesFM,
+IForest (0.2980) and OmniAnomaly (0.2914). Official leaderboard entries are
+batch/offline methods with full-series lookahead; our detector is strictly
+causal streaming. At the 0.2878 checkpoint a per-series comparison beat
+Sub-PCA on 155/350 series, KShapeAD on 167/350 and MatrixProfile on 162/350.
+The capped collective view (Section 4.6 of `docs/BENCHMARK.md`) lifted raw
+VUS-PR by +0.0438 (+14.7%) and improved all four raw and all four percentile
+metrics simultaneously.
 
 ## Notes
 

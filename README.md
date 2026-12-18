@@ -55,15 +55,16 @@ returns synchronously:
   period inference (24h / 7d / 1h from timestamps, or causal autocorrelation
   lag discovery when timestamps carry no cycle), fast+long dual residual
   windows, first-difference shift z, contextual window-mean/shape/linear-trend
-  channels, causal subsequence-neighbour distance, and a multi-scale causal
-  fuzzy-ART prototype-novelty ensemble; capped warmup ramp; ~0.19 ms/point on
+  channels, causal subsequence-neighbour distance, causal window-subspace
+  residual, multi-scale causal fuzzy-ART prototype-novelty ensemble and a
+  gated capped collective scoring view; capped warmup ramp; ~0.17 ms/point on
   NAB including all channels
 - **Causal score calibration** — percentile output in `[0, 1]` with tie-break,
   persisted in state; raised official NAB Standard score from 1.67 (raw score)
   to 54.39 (percentile), 58.65 (context channels), 64.65 (single-scale
   prototype novelty), 67.16 (multi-scale ensemble), 67.55 (neighbour + trend
-  channels), 67.60 (stabilised context window history) and **67.72** (causal
-  window-subspace residual channel)
+  channels), 67.60 (stabilised context window history), 67.72 (causal
+  window-subspace residual channel) and **67.76** (capped collective view)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -81,14 +82,14 @@ returns synchronously:
 
 | Resource | Result |
 |----------|--------|
-| NAB official (Standard / Low FP / Low FN) | **67.72 / 61.42 / 72.09** (RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2) |
-| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2246 / 0.6089 / 0.2845 / 0.2642 / 0.9407 |
-| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1774 / 0.5762 / 0.2612 / 0.2194 / 0.9321 |
-| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.2987 / 0.8085** (leader Sub-PCA 0.4234; 16th of 33 entries; causal percentile VUS-PR 0.2343) |
-| Unit tests | 376 tests across 3 packages (core 343, node 18, web 15), zero module mocks of SUT |
-| Coverage (core) | 99.47% stmts / 98.09% branch / 100% funcs / 99.69% lines |
+| NAB official (Standard / Low FP / Low FN) | **67.76 / 61.50 / 72.12** (RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2) |
+| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2335 / 0.6221 / 0.2944 / 0.2669 / 0.9392 |
+| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1831 / 0.5910 / 0.2699 / 0.2193 / 0.9312 |
+| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.3425 / 0.8293** (leader Sub-PCA 0.4234; 13th of 33 entries; causal percentile VUS-PR 0.2496) |
+| Unit tests | 384 tests across 3 packages (core 351, node 18, web 15), zero module mocks of SUT |
+| Coverage (core) | 99.47% stmts / 98.13% branch / 100% funcs / 99.70% lines |
 | Browser tests | 10 tests in real headless Chromium |
-| Performance | ~0.172 ms/point (NAB, all channels); ~0.045 ms/point CPU on TSB-AD-U direct scan (246 s wall, 4 shards) |
+| Performance | ~0.172 ms/point (NAB, all channels); ~0.044 ms/point CPU on TSB-AD-U direct scan (239 s wall, 4 shards) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md) and

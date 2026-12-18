@@ -12,6 +12,11 @@
  *   6. Subsequence neighbour distance: nearest z-normalised past window.
  *   7. Subspace residual: energy outside the dominant causal window
  *      covariance eigenspace, standardised against past residuals.
+ *   8. Capped collective view: a second scoring view clips heavy-tailed
+ *      channel evidence at `cap` and rescales the collective channels
+ *      (`windowMean`, `subspace`), taking over only when it exceeds the
+ *      linear view by `margin`; protects sharp onset ranking while letting
+ *      sustained regime shifts outrank isolated noise spikes.
  *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
@@ -91,6 +96,59 @@ export interface RobustWeights {
   subspace: number
 }
 
+/** Tunable configuration of the capped collective scoring view. */
+export interface CappedViewConfig {
+  /** Upper bound applied to `saturateZ(z)` of standard channels in the capped view. */
+  cap: number
+  /** Relative margin the capped view must exceed over the linear view. */
+  margin: number
+  /** Multiplier applied to `weights.windowMean` inside the capped view. */
+  windowMeanScale: number
+  /** Multiplier applied to `weights.subspace` inside the capped view. */
+  subspaceScale: number
+}
+
+export type CappedViewConfigInput = Partial<CappedViewConfig>
+
+/**
+ * Default capped-view calibration.
+ *
+ * The linear view preserves sharp onset spikes through uncapped log evidence.
+ * The capped view clips heavy-tailed channel evidence and raises the collective
+ * channels (`windowMean`, `subspace`) so sustained regime shifts can outrank
+ * isolated noise spikes. With `margin = 0.3`, the capped view replaces the
+ * linear view only when it is at least 30% larger.
+ */
+export const DEFAULT_CAPPED_VIEW_CONFIG: CappedViewConfig = {
+  cap: 4,
+  margin: 0.3,
+  windowMeanScale: 5,
+  subspaceScale: 20,
+}
+
+/** Validate and merge a partial capped-view configuration. */
+export function normalizeCappedViewConfig(input?: CappedViewConfigInput | null): CappedViewConfig {
+  const merged: CappedViewConfig = {
+    cap: input?.cap ?? DEFAULT_CAPPED_VIEW_CONFIG.cap,
+    margin: input?.margin ?? DEFAULT_CAPPED_VIEW_CONFIG.margin,
+    windowMeanScale: input?.windowMeanScale ?? DEFAULT_CAPPED_VIEW_CONFIG.windowMeanScale,
+    subspaceScale: input?.subspaceScale ?? DEFAULT_CAPPED_VIEW_CONFIG.subspaceScale,
+  }
+  if (typeof merged.cap !== 'number' || !Number.isFinite(merged.cap) || merged.cap <= 0) {
+    throw new RangeError('robust.cappedView.cap must be a positive finite number')
+  }
+  if (typeof merged.margin !== 'number' || !Number.isFinite(merged.margin) || merged.margin < 0) {
+    throw new RangeError('robust.cappedView.margin must be a non-negative finite number')
+  }
+  if (typeof merged.windowMeanScale !== 'number' || !Number.isFinite(merged.windowMeanScale) || merged.windowMeanScale < 0) {
+    throw new RangeError('robust.cappedView.windowMeanScale must be a non-negative finite number')
+  }
+  if (typeof merged.subspaceScale !== 'number' || !Number.isFinite(merged.subspaceScale) || merged.subspaceScale < 0) {
+    throw new RangeError('robust.cappedView.subspaceScale must be a non-negative finite number')
+  }
+  return merged
+}
+
 export interface RobustConfig {
   /** Window for point and residual statistics. */
   windowSize: number
@@ -116,11 +174,13 @@ export interface RobustConfig {
   autoPeriod: AutoPeriodConfig
   /** Configuration of the causal window-subspace residual channel. */
   subspace: SubspaceConfig
+  /** Configuration of the capped collective scoring view. */
+  cappedView: CappedViewConfig
 }
 
 export type RobustConfigInput = Omit<
   Partial<RobustConfig>,
-  'weights' | 'context' | 'novelty' | 'neighbor' | 'autoPeriod' | 'subspace'
+  'weights' | 'context' | 'novelty' | 'neighbor' | 'autoPeriod' | 'subspace' | 'cappedView'
 > & {
   weights?: Partial<RobustWeights>
   context?: ContextConfigInput
@@ -132,6 +192,8 @@ export type RobustConfigInput = Omit<
   autoPeriod?: AutoPeriodConfigInput
   /** Configuration of the causal window-subspace residual channel. */
   subspace?: SubspaceConfigInput
+  /** Configuration of the capped collective scoring view. */
+  cappedView?: CappedViewConfigInput
 }
 
 export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
@@ -147,6 +209,7 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   neighbor: normalizeNeighborConfig(),
   autoPeriod: normalizeAutoPeriodConfig(),
   subspace: normalizeSubspaceConfig(),
+  cappedView: normalizeCappedViewConfig(),
 }
 
 export interface RobustSignal {
@@ -252,6 +315,7 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     neighbor: normalizeNeighborConfig(config?.neighbor),
     autoPeriod: normalizeAutoPeriodConfig(config?.autoPeriod),
     subspace: normalizeSubspaceConfig(config?.subspace),
+    cappedView: normalizeCappedViewConfig(config?.cappedView),
   }
   if (typeof merged.timeAligned !== 'boolean') {
     throw new TypeError('robust.timeAligned must be a boolean')
@@ -448,24 +512,39 @@ export class RobustResidualDetector {
     this.count++
 
     const w = this.config.weights
+    const view = this.config.cappedView
     // Cap the cold-start ramp at minHistory: once the rolling windows are
     // populated the score is already calibrated causally by the percentile
     // history, and a full-season ramp (e.g. 288 or 2016 samples) would bias
     // early observations against later ones inside the calibration window.
     const warmup = this.period > 0 ? Math.min(this.period, this.config.minHistory) : this.config.minHistory
     const ramp = Math.min(1, this.count / warmup)
-    const score =
-      ramp *
-      (w.point * saturateZ(pointZ) +
-        w.seasonal * saturateZ(seasonalZ) +
-        w.diff * saturateZ(diffZ) +
-        w.seasonalDiff * saturateZ(seasonalDiffZ) +
-        w.windowMean * saturateZ(contextSignal.windowMeanZ) +
-        w.shape * saturateZ(contextSignal.shapeZ) +
-        w.novelty * noveltyScore +
-        w.neighbor * saturateZ(neighborDistance) +
-        w.trend * saturateZ(contextSignal.trendZ) +
-        w.subspace * Math.log1p(Math.max(0, subspaceZ - 1)))
+    const linearTotal =
+      w.point * saturateZ(pointZ) +
+      w.seasonal * saturateZ(seasonalZ) +
+      w.diff * saturateZ(diffZ) +
+      w.seasonalDiff * saturateZ(seasonalDiffZ) +
+      w.windowMean * saturateZ(contextSignal.windowMeanZ) +
+      w.shape * saturateZ(contextSignal.shapeZ) +
+      w.novelty * noveltyScore +
+      w.neighbor * saturateZ(neighborDistance) +
+      w.trend * saturateZ(contextSignal.trendZ) +
+      w.subspace * Math.log1p(Math.max(0, subspaceZ - 1))
+    const cappedSignal = (z: number): number => Math.min(saturateZ(z), view.cap)
+    const cappedTotal =
+      w.point * cappedSignal(pointZ) +
+      w.seasonal * cappedSignal(seasonalZ) +
+      w.diff * cappedSignal(diffZ) +
+      w.seasonalDiff * cappedSignal(seasonalDiffZ) +
+      w.windowMean * view.windowMeanScale * cappedSignal(contextSignal.windowMeanZ) +
+      w.shape * cappedSignal(contextSignal.shapeZ) +
+      w.novelty * noveltyScore +
+      w.neighbor * cappedSignal(neighborDistance) +
+      w.trend * cappedSignal(contextSignal.trendZ) +
+      w.subspace * view.subspaceScale * Math.log1p(Math.max(0, subspaceZ - 1))
+    // The capped view takes over only when it clears the linear view by the
+    // configured margin; otherwise the linear evidence is preserved exactly.
+    const score = ramp * Math.max(linearTotal, cappedTotal - view.margin * linearTotal)
     const grade = gradeFromScore(score)
     this.calibrationWindow.push(score)
     const rank = this.calibrationWindow.rankPercentile(score)
