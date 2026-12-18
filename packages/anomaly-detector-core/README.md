@@ -12,7 +12,7 @@
 `@agentix-e/anomaly-detector-core` is the engine powering the anomaly-detector
 ecosystem. It provides:
 
-- **Streaming anomaly detection** via RRCF (`TrcfDetector`) — sub-millisecond per point
+- **Streaming anomaly detection** via RRCF (`TrcfDetector`) and the causal robust residual detector with point/seasonal/diff/context/window-mean/shape/trend/neighbor/prototype-novelty/window-subspace channels — sub-millisecond per point
 - **Multi-model forecasting** via anofox-forecast (40+ models: ARIMA, ETS, Theta, TBATS, GARCH, VAR)
 - **Auto model selection** based on data characteristics (trend, seasonality, intermittency)
 - **Three calibration modes**: Forecast-Guided, Anomaly-Guided, Joint Confidence
@@ -139,7 +139,7 @@ const { level } = classifyByLevels(result.jointConfidence, [
 
 ```
 @agentix-e/anomaly-detector-core          → createDetector, types
-@agentix-e/anomaly-detector-core/detect   → TrcfDetector, DimensionAttributor, DriftDetector
+@agentix-e/anomaly-detector-core/detect   → TrcfDetector, RobustResidualDetector, DimensionAttributor, DriftDetector
 @agentix-e/anomaly-detector-core/forecast → AnofoxForecaster, AutoModelSelector
 @agentix-e/anomaly-detector-core/calibrate → 3 calibrator implementations
 @agentix-e/anomaly-detector-core/utils    → classifyByLevels, suppressFlapping

@@ -8,12 +8,12 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 358 tests (core 325, node 18, web 15); core 99.63 / 98.07 / 100 / 99.84; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 376 tests (core 343, node 18, web 15); core 99.47 / 98.09 / 100 / 99.69; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
-| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 67.60 / 61.18 / 72.01 |
-| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.2943 / VUS-ROC 0.8055 (previous commit 0.2878 / 0.8018; baseline 0.2476 / 0.7673; leader Sub-PCA 0.4234; 17th of 33 entries); percentile VUS-PR 0.2308 / VUS-ROC 0.7913 |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: NAB improved 67.55 -> 67.60 / 61.09 -> 61.18 / 71.98 -> 72.01 and raw AP 0.2236 -> 0.2238; TSB-AD-U raw VUS-PR 0.2878 -> 0.2943 (+0.0065), raw AUC-PR 0.2543 -> 0.2606 (+0.0063), raw VUS-ROC 0.8018 -> 0.8055, percentile VUS-PR 0.2267 -> 0.2308 |
+| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 67.72 / 61.42 / 72.09 |
+| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.2987 / VUS-ROC 0.8085 (previous commit 0.2943 / 0.8055; baseline 0.2476 / 0.7673; leader Sub-PCA 0.4234; 16th of 33 entries); percentile VUS-PR 0.2343 / VUS-ROC 0.7942 |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: NAB improved 67.60 -> 67.72 / 61.18 -> 61.42 / 72.01 -> 72.09 and raw AP 0.2238 -> 0.2246; TSB-AD-U raw VUS-PR 0.2943 -> 0.2987 (+0.0044), raw AUC-PR 0.2606 -> 0.2641 (+0.0035), raw VUS-ROC 0.8055 -> 0.8085, percentile VUS-PR 0.2308 -> 0.2343 |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -40,8 +40,8 @@ real production code paths; browser WASM loading is verified through a real
 3. Non-finite input returns neutral signal and does not mutate state.
 4. On synthetic level shift/seasonal injection, injected point score is an
    order of magnitude above the pre-injection median z (unit-tested).
-5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2238
-   (calibrated percentile AP 0.1767).
+5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2246
+   (calibrated percentile AP 0.1774).
 6. Average detection latency on NAB scan <= 1 ms/point; current ~0.187 ms/point
    through `createDetector()` and ~0.035 ms/point CPU on the TSB-AD-U direct
    scan.
@@ -150,12 +150,13 @@ real production code paths; browser WASM loading is verified through a real
 **Criteria**
 1. All unit checks above pass with real channels (no mocks); new tests
    `test/unit/detect/neighbor.test.ts` (10 tests), updated context/detector
-   tests total core 325 tests in the current suite.
+   tests total core 343 tests in the current suite.
 2. NAB ablation: 67.16 -> 67.55 Standard, 60.25 -> 61.09 Low FP, 71.72 ->
    71.98 Low FN; raw AP 0.2206 -> 0.2236, calibrated AP 0.1758 -> 0.1766.
 3. Full TSB-AD-U: raw VUS-PR 0.2476 -> 0.2827 (+0.0351), VUS-ROC 0.7673 ->
    0.8136; percentile VUS-PR 0.2245, VUS-ROC 0.7958 (18th at that checkpoint;
-   17th at the current 0.2943 / 0.8055 checkpoint).
+   17th at the 0.2943 / 0.8055 checkpoint; 16th at the current 0.2987 / 0.8085
+   checkpoint).
 4. Rejected configurations recorded (trend=0.1 NAB 62.88; neighbor>=0.45
    hurts TSB sample). Default `neighbor=0.4, trend=0.05` selects the Pareto
    point; documented in `docs/BENCHMARK.md` §4.2.
@@ -237,6 +238,55 @@ real production code paths; browser WASM loading is verified through a real
 **Existing tests**: `test/unit/detect/context.test.ts` (16 tests), plus the
 full per-dimension coverage gate.
 
+## 1.6 Causal window-subspace residual channel (`SubspaceResidualChannel`)
+
+**Scientific check**
+- Causal prefix normalisation: samples before 8 use running mean/std;
+  samples from 8 use running median/IQR/1.349; at `warmupSize=512` the centre
+  and scale freeze and never change again. Degenerate IQR falls back to the
+  prefix standard deviation (then 1 when the prefix is constant) and
+  overflowing warmups stay finite.
+- Subspace residual: every `stride=8` samples a 128-sample window produces an
+  embedding; over a rolling ring of 512 embeddings the top 8 Gram-matrix
+  eigenvectors are computed by Householder tridiagonalisation plus implicit QL
+  (verified on diagonal, repeated-eigenvalue, dense and tiny off-diagonal
+  matrices; eigen-equation, orthonormality and reconstruction checks pass).
+  Residual energy outside the subspace is non-negative, finite, and scored as
+  a robust z-score against the previous 512 residuals with
+  `max(IQR/1.349, 0.2*sd, 1e-9)` scale, capped at `1e6`; before
+  `minEmbeddings=32` the channel returns zero.
+- State: `getState()`/`setState()` round-trips through JSON and reproduces
+  every future score bit-exactly; legacy/missing/malformed/truncated states
+  restore safely; non-finite inputs return the held value without mutation;
+  `reset()` clears every buffer. Detector integration exposes
+  `signal.subspaceZ`, validates `weights.subspace` and `subspace.*`, persists
+  state, keeps legacy detector states valid, and weight 0 removes its score
+  contribution.
+
+**Criteria**
+1. All checks above pass with real channels (no mocks) in
+   `test/unit/detect/subspace.test.ts` (18 tests); subspace module coverage
+   98.68% stmts / 98.26% branch / 100% funcs / 98.96% lines.
+2. Defaults: `weights.subspace=0.01`, `subspace={windowLength:128, stride:8,
+   history:512, rebuild:128, components:8, warmupSize:512, minEmbeddings:32}`.
+   All fields validated; every buffer bounded and serialisable.
+3. NAB ablation: 67.60 -> 67.72 Standard, 61.18 -> 61.42 Low FP, 72.01 ->
+   72.09 Low FN; raw AP 0.2238 -> 0.2246; calibrated AP 0.1767 -> 0.1774;
+   false positives 143 -> 140.
+4. Sample B: raw VUS-PR 0.3335 -> 0.3393, percentile 0.2398 -> 0.2448.
+5. Full TSB-AD-U (350 series): raw VUS-PR 0.2943 -> 0.2987 (+0.0044),
+   VUS-ROC 0.8055 -> 0.8085, AUC-PR 0.2606 -> 0.2641, AUC-ROC 0.7520 ->
+   0.7548; percentile VUS-PR 0.2308 -> 0.2343, VUS-ROC 0.7913 -> 0.7942,
+   AUC-PR 0.1967 -> 0.1984, AUC-ROC 0.7355 -> 0.7383; `--verify 3` confirms
+   exact official VUS agreement.
+6. Rejected variants recorded in `docs/BENCHMARK.md` §4.5: neighbour sweeps,
+   auto-period calibration/scale variants, fixed-warmup non-causal PCA
+   (TSB 0.3007 but failed NAB gate), fixed-warmup Mahalanobis prototypes,
+   and alternative causal online grids/weights.
+
+**Existing tests**: `test/unit/detect/subspace.test.ts` (18 tests),
+`test/unit/detect/robust.test.ts`, `test/unit/detect/trcf-extra.test.ts`.
+
 ## 2. Incremental / streaming semantics and state persistence
 
 **Scientific check**
@@ -312,7 +362,7 @@ timeAligned gaps/backwards, config validation).
    restored-stream equivalence and prefix invariance.
 3. Tie-break preserves ordering inside equal percentile buckets
    (`eps < 1/W`), tested via `rankPercentile` and percentile range assertions.
-4. NAB Standard >= 60 with the calibrated percentile (current 67.60) and
+4. NAB Standard >= 60 with the calibrated percentile (current 67.72) and
    all three profiles reported.
 5. Configurable `calibrationWindow` (integer >= 16, default 8192), validated
    and persisted in state.

@@ -16,7 +16,8 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 
 | Detector (ours) | Standard | Reward Low FP | Reward Low FN |
 |-----------------|---------:|--------------:|--------------:|
-| `anomaly-detector` (current: robust + context + multi-scale prototype novelty + neighbour/trend, `context.windowHistory=8192`) | **67.60** | **61.18** | **72.01** |
+| `anomaly-detector` (current: robust + context + multi-scale prototype novelty + neighbour/trend + causal subspace residual, `context.windowHistory=8192`) | **67.72** | **61.42** | **72.09** |
+| Previous iteration (context `windowHistory=8192`, no subspace channel) | 67.60 | 61.18 | 72.01 |
 | Previous iteration (neighbour/trend, `windowHistory=4096`) | 67.55 | 61.09 | 71.98 |
 | Previous iteration (multi-scale prototype novelty ensemble) | 67.16 | 60.25 | 71.72 |
 | Previous iteration (single-scale prototype novelty) | 64.65 | 54.98 | 70.56 |
@@ -24,18 +25,21 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 | Previous iteration (causal percentile only) | 54.39 | 47.05 | 59.62 |
 | Original released baseline (z capped at 1e6, raw score) | 1.67 | — | 2.22 |
 
-Best threshold raw score: all three profiles select tp=239, fp=143 at
+Best threshold raw score: all three profiles select tp=238, fp=140 at
 threshold=0.999723. The jump from 1.67 to 54.39 came from **causal percentile
 calibration** (Section 4); context channels added +4.26 Standard, the causal
 single-scale prototype-novelty channel added +6.00 Standard, the multi-scale
 fuzzy-ART ensemble added a further +2.51 Standard / +5.27 Low FP, the
 subsequence-neighbour plus linear-trend channels added +0.39 Standard /
 +0.84 Low FP / +0.26 Low FN while raising raw AP from 0.2206 to 0.2236 and
-calibrated AP from 0.1758 to 0.1766, and lengthening the context window-mean
+calibrated AP from 0.1758 to 0.1766, lengthening the context window-mean
 history from 4096 to 8192 samples added +0.05 Standard / +0.09 Low FP /
 +0.03 Low FN with raw AP 0.2236 -> 0.2238 and calibrated AP 0.1766 -> 0.1767
-while cutting one false positive (fp 144 -> 143). All channels use past
-observations only.
+while cutting one false positive (fp 144 -> 143), and the causal
+window-subspace residual channel added +0.12 Standard / +0.24 Low FP /
++0.08 Low FN with raw AP 0.2238 -> 0.2246 and calibrated AP 0.1767 -> 0.1774
+while cutting three false positives (fp 143 -> 140, tp 239 -> 238). All
+channels use past observations only.
 
 ### NAB published leaderboard (for context)
 
@@ -45,7 +49,7 @@ observations only.
 | ARTime (markNZed/ARTimeNAB.jl) | 74.9 | 65.1 | 80.4 |
 | Numenta HTM (NuPIC) | 70.5-69.7 | 62.6-61.7 | 75.2-74.2 |
 | CAD OSE (smirmik/CAD) | 69.9 | 67.0 | 73.2 |
-| **anomaly-detector (ours)** | **67.60** | **61.18** | **72.01** |
+| **anomaly-detector (ours)** | **67.72** | **61.42** | **72.09** |
 | earthgecko Skyline | 58.2 | 46.2 | 63.9 |
 | KNN CAD | 58.0 | 43.4 | 64.8 |
 | Relative Entropy | 54.6 | 47.6 | 58.8 |
@@ -61,9 +65,9 @@ observations only.
 We rank **4th of 15** published rows on all three profiles (Standard, Low
 FP, Low FN), above Skyline, KNN CAD, Relative Entropy, RCF, Twitter ADVec,
 Windowed Gaussian, Etsy Skyline, Bayesian Changepoint and EXPoSE. Gap to the
-best published entry (ARTime): -7.30 Standard (-9.7% relative), -3.92 Low
-FP, -8.39 Low FN. Gap to the best reproducible open-source entry (CAD OSE):
--2.30 Standard, -5.82 Low FP, -1.19 Low FN.
+best published entry (ARTime): -7.18 Standard (-9.6% relative), -3.68 Low
+FP, -8.31 Low FN. Gap to the best reproducible open-source entry (CAD OSE):
+-2.18 Standard, -5.58 Low FP, -1.11 Low FN.
 
 Comparability caveat: reading `ARTime.jl` and `AdaptiveResonanceCompact.jl`
 shows that ARTime's reference detector normalizes each series with the
@@ -83,8 +87,8 @@ detector's unbounded `score`; `cal` is the cross-series calibrated
 
 | Detector | n | AP | AUC | F1best | RF1 | PA-F1 |
 |----------|--:|-----:|------:|-------:|------:|------:|
-| **anomaly-detector (raw `score`)** | 52 | **0.2238** | **0.6069** | **0.2833** | **0.2637** | 0.9413 |
-| anomaly-detector (calibrated `percentile`) | 52 | 0.1767 | 0.5742 | 0.2602 | 0.2181 | 0.9317 |
+| **anomaly-detector (raw `score`)** | 52 | **0.2246** | **0.6089** | **0.2845** | **0.2642** | 0.9407 |
+| anomaly-detector (calibrated `percentile`) | 52 | 0.1774 | 0.5762 | 0.2612 | 0.2194 | 0.9321 |
 | Random Cut Forest | 52 | 0.2099 | 0.6047 | 0.2644 | 0.2488 | **0.9575** |
 | Numenta HTM | 52 | 0.1881 | 0.5189 | 0.2671 | 0.2808 | 0.9287 |
 | Windowed Gaussian | 52 | 0.1724 | — | — | — | — |
@@ -119,15 +123,17 @@ metric sweep only run for RCF/Numenta). Interpret with care:
 | Prototype-novelty channel (causal fuzzy ART) | 64.65 | 0.2198 | 0.6083 | 0.2789 | 0.2618 | 0.9424 |
 | Multi-scale prototype-novelty ensemble | 67.16 | 0.2206 | 0.6066 | 0.2788 | 0.2630 | 0.9428 |
 | Subsequence-neighbour + trend residual channels | 67.55 | 0.2236 | 0.6070 | 0.2835 | 0.2637 | 0.9413 |
-| Context window-mean history 4096 -> 8192 | **67.60** | **0.2238** | **0.6069** | **0.2833** | **0.2637** | 0.9413 |
+| Context window-mean history 4096 -> 8192 | 67.60 | 0.2238 | 0.6069 | 0.2833 | 0.2637 | 0.9413 |
+| Causal window-subspace residual channel (`subspace=0.01`) | **67.72** | **0.2246** | **0.6089** | **0.2845** | **0.2642** | 0.9407 |
 
 `*` raw unbounded score passed into NAB sweep — demonstrates the score
 calibration issue rather than model quality. Calibrated-percentile AP moved
 from 0.1592 (percentile only) to 0.1632 (context) to 0.1625 (single-scale
 prototype novelty), to 0.1758 with the multi-scale ensemble, and to 0.1766
-with the neighbour/trend channels and to 0.1767 after the context history
-window was doubled, while the official reward rose by +13.21 Standard from
-the percentile-only baseline (54.39 -> 67.60).
+with the neighbour/trend channels, to 0.1767 after the context history
+window was doubled, and to 0.1774 with the causal subspace-residual channel,
+while the official reward rose by +13.33 Standard from the percentile-only
+baseline (54.39 -> 67.72).
 
 ## 4. Calibration experiments
 
@@ -354,6 +360,71 @@ and were not merged:
 | Novelty shaping (`x^2`, threshold/subtract gating) | sample B 0.3321-0.3373; NAB <=66.89 (offline) | NAB gate failed |
 | Context `shapeStride=16` / `trendWindow=32` individually | sample B 0.3367 / 0.3357; NAB 64.03 / 66.66 | NAB gate failed |
 
+### 4.5 Causal window-subspace residual channel
+
+Every `stride=8` samples the channel embeds the trailing `windowLength=128`
+causally normalised samples into R^128 (`SubspaceResidualChannel`). Over a
+bounded ring of the most recent `history=512` embeddings it maintains the
+dominant `components=8` eigenvectors of the window covariance (`rebuild=128`
+embeddings between refreshes). A new embedding `x` is scored by the energy of
+its residual outside that subspace: `r = ||b||^2 - sum_c (b . v_c)^2`, where
+`b = x - mu` and `mu` is the ring mean. The residual is standardised against
+the causal rolling distribution of the previous 512 residuals using
+`scale = max(IQR / 1.349, 0.2 * sd, 1e-9)` and `z = max(0, (r - median) /
+scale)` (capped at `1e6`); before `minEmbeddings=32` embeddings, the output is
+held at zero. The detector adds `weights.subspace * log1p(max(0, z - 1))`
+(`weights.subspace=0.01`), so ordinary in-subspace windows contribute exactly
+zero and only excess residual energy enters the score.
+
+Normalisation is strictly causal. While fewer than `warmupSize=512` samples
+have arrived, each sample is normalised by the prefix statistics observed up
+to that point (mean/std below 8 samples, median/IQR/1.349 from 8 samples).
+Once 512 samples are observed the centre and scale are frozen; a degenerate
+IQR falls back to the prefix standard deviation (and to 1 for a constant
+prefix). The symmetric
+eigenproblem (Gram matrix of mean-centred embeddings) is solved in pure
+TypeScript by Householder tridiagonalisation plus implicit QL rotations with
+no external linear-algebra dependency. All buffers are bounded:
+`history * stride + windowLength = 4,224` stream samples, 512 residuals,
+`8 x 128` basis entries and a `128 x 128` eigensolver workspace (~128 KiB),
+all serialised in detector state and tested for exact round-trip. The
+TypeScript channel matches the independent Python reference point-wise; after
+the eigenvalue tie-order and degenerate-IQR fixes the only observed
+difference was zero on sample B.
+
+Selection and cross-benchmark confirmation (NAB official protocol; fixed
+81-series sample B; full 350-series TSB-AD-U split with raw and percentile
+fields):
+
+| Experiment | Sample B raw VUS-PR | Sample B pct VUS-PR | NAB Standard / Low FP / Low FN | TSB raw VUS-PR | Decision |
+|------------|--------------------:|--------------------:|-------------------------------:|---------------:|----------|
+| Previous commit | 0.3335 | 0.2398 | 67.60 / 61.18 / 72.01 | 0.2943 | reference |
+| `weights.subspace=0.005` | 0.3372 | — | 67.72 / 61.42 / 72.09 | 0.2967 | below selected |
+| **`weights.subspace=0.01`** | **0.3393** | **0.2448** | **67.72 / 61.42 / 72.09** | **0.2987** | **accepted** |
+| `weights.subspace=0.012` | — | — | — | 0.2971 | non-monotone |
+| `weights.subspace=0.015` | — | — | — | 0.2982 | below selected |
+| `weights.subspace=0.02` | — | — | — | 0.2992 | higher TSB, lower sample B gate margin |
+
+Full TSB-AD-U metrics for the accepted configuration: raw VUS-PR 0.2987,
+VUS-ROC 0.8085, AUC-PR 0.2641, AUC-ROC 0.7548; percentile VUS-PR 0.2343,
+VUS-ROC 0.7942, AUC-PR 0.1984, AUC-ROC 0.7383. The same default improves NAB
+on all three profiles (67.72 / 61.42 / 72.09), raw AP (0.2238 -> 0.2246),
+calibrated AP (0.1767 -> 0.1774) and cuts three false positives. Config
+defaults: `weights.subspace=0.01`, `subspace={windowLength:128, stride:8,
+history:512, rebuild:128, components:8, warmupSize:512, minEmbeddings:32}`;
+every field is validated, serialised, and restored.
+
+Rejected/negative variants screened before accepting this channel:
+
+| Variant | Key result | Reason rejected |
+|---------|------------|-----------------|
+| Neighbour parameter grid (`windowLength 16-48`, `stride 1/2/8`, `librarySize 64-1024`, weight 0.2-0.8) | all <= 0.3335; `librarySize=512/1024` only 0.3347/0.3348 | no gain over reference |
+| Auto-period disabled | sample B 0.3124 | confirms net contribution of causal period inference |
+| Auto-period calibration `updateInterval=512/1024` and seasonal scale variants | sample B 0.3261-0.3371, pct 0.2405 | below reference / failed NAB gate |
+| Fixed-warmup PCA (non-fully-causal frozen prefix) | TSB best 0.3007 at `log2` transform, weight 0.01; AP 0.2676, AUC 0.7574 | failed joint NAB gate: no NAB improvement |
+| Fixed-warmup causal Mahalanobis prototypes (`L=16/32/64`, `tailmaha`) | standalone 0.1921; best fusion 0.2765 | no independent signal |
+| Causal online grid `L64 k4 h512` vs `L128 k8 h512` | standalone t1 0.2873; selected config won on sample B and NAB | selected `L128 k8 h512` |
+
 ## 5. TSB-AD-U results
 
 Corpus: official TSB-AD-U evaluation split (`TSB-AD-U-Eva.csv`, 350 series,
@@ -367,19 +438,21 @@ computed with the vectorized exact implementation in
 
 | Metric | Baseline raw score (multi-scale novelty) | Previous commit raw score | Current raw score | Current percentile |
 |--------|-----------------------------------------:|--------------------------:|------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.2878 | **0.2943** | 0.2308 |
-| VUS-ROC | 0.7673 | 0.8018 | **0.8055** | 0.7913 |
-| AUC-PR | 0.2167 | 0.2543 | **0.2606** | 0.1967 |
-| AUC-ROC | 0.7082 | 0.7488 | **0.7520** | 0.7355 |
+| VUS-PR | 0.2476 | 0.2943 | **0.2987** | 0.2343 |
+| VUS-ROC | 0.7673 | 0.8055 | **0.8085** | 0.7942 |
+| AUC-PR | 0.2167 | 0.2606 | **0.2641** | 0.1984 |
+| AUC-ROC | 0.7082 | 0.7520 | **0.7548** | 0.7383 |
 
 The raw `score` is the primary ranking output (within-series ordering
 preserved); `percentile` is the causal cross-series calibration output. The
 neighbour/trend channels lifted raw VUS-PR from 0.2476 to 0.2827; adding
 causal autocorrelation period inference raised it to 0.2878 (+0.0051); and
-the context window-mean history increase (4096 -> 8192) raised it further to
-**0.2943** (+0.0065) while improving every raw and percentile metric
-simultaneously (previous percentile VUS-PR 0.2267, VUS-ROC 0.7882, AUC-PR
-0.1925, AUC-ROC 0.7327). An intermediate run with `neighbor=0.4, trend=0`
+the context window-mean history increase (4096 -> 8192) raised it to
+0.2943 (+0.0065), and the causal window-subspace residual channel raised it
+further to **0.2987** (+0.0044) while improving all four raw and all four
+percentile metrics simultaneously (previous percentile VUS-PR 0.2308,
+VUS-ROC 0.7913, AUC-PR 0.1967, AUC-ROC 0.7355; new percentile 0.2343 /
+0.7942 / 0.1984 / 0.7383). An intermediate run with `neighbor=0.4, trend=0`
 already reached VUS-PR 0.2759 / VUS-ROC 0.8102.
 
 ### TSB-AD-U leaderboard context
@@ -404,37 +477,42 @@ Averaging the 32 official algorithm columns in the pinned TSB-AD repository
 | 13 | LSTMAD | 0.3250 | deep LSTM |
 | 14 | SR | 0.3238 | spectral residual |
 | 15 | TimesFM | 0.3003 | pretrained foundation model |
-| 16 | IForest | 0.2980 | batch isolation forest |
-| 17 | **anomaly-detector (ours)** | **0.2943** | **strictly causal streaming** |
+| 16 | **anomaly-detector (ours)** | **0.2987** | **strictly causal streaming** |
+| 17 | IForest | 0.2980 | batch isolation forest |
 | 18 | OmniAnomaly | 0.2914 | deep stochastic RNN |
 
-Our raw-score VUS-PR places **17th of 33** entries on this split (16 official
-algorithms above, starting with IForest at 0.2980; we now edge out OmniAnomaly
-at 0.2914, and remain above Lag-Llama, Chronos and TimesNet), up from 25th/33
-for the 0.2476 baseline. The gap to the leader (Sub-PCA) is -0.1291 (-30.5%
-relative); to KShapeAD -0.1065; to MatrixProfile -0.0553; to IForest -0.0037.
-A per-series comparison at the 0.2878 checkpoint beat Sub-PCA on 155/350
+Our raw-score VUS-PR places **16th of 33** entries on this split (15 official
+algorithms above, nearest TimesFM at 0.3003; we now edge past IForest at
+0.2980 by +0.0007 and remain above OmniAnomaly at 0.2914, Lag-Llama, Chronos
+and TimesNet), up from 17th at the 0.2943 checkpoint and 25th/33 for the
+0.2476 baseline. The gap to the leader (Sub-PCA) is -0.1247 (-29.5% relative);
+to KShapeAD -0.1021; to MatrixProfile -0.0509; to TimesFM -0.0016. A
+per-series comparison at the 0.2878 checkpoint beat Sub-PCA on 155/350
 series, KShapeAD on 167/350 and MatrixProfile on 162/350; the largest deficits
 are on long periodic human-activity and facility series
 (OPPORTUNITY/Exathlon/SVDB/UCR), where offline whole-series window
 standardisation and clustering capture regime structure that our causal
 streaming detector currently misses. Next-step replication plans for Sub-PCA
-(causal PCA subspace residual; causal online covariance prototypes were
-screened offline and did not improve sample-B VUS-PR and were not merged),
-KShapeAD/SAND and POLY are tracked in `docs/RESEARCH.md`.
+(beyond the accepted causal online subspace-residual channel: phase-aligned
+window PCA, prototype-tail weighting and more components), KShapeAD/SAND and
+POLY are tracked in `docs/RESEARCH.md`.
 
 ## 6. Performance
 
 - Full NAB scan through `createDetector()` (RRCF + robust/context/novelty +
-  neighbour + percentile): 68.3 s for 365,558 points on a single core =
-  **~0.187 ms/point**.
+  neighbour + subspace + percentile): 62.7 s for 365,558 points on a single
+  core = **~0.172 ms/point**.
 - Full TSB-AD-U direct `RobustResidualDetector` scan: 18,160,361 points in
-  196.0 s wall clock (4 shards, 127.7-196.0 s per shard; ~0.035 ms/point CPU)
-  with causal autocorrelation period inference enabled.
+  246.0 s wall clock (4 shards, 166.3-246.4 s per shard; ~0.045 ms/point on
+  the largest shard) with causal autocorrelation period inference and the
+  causal subspace channel enabled.
 - Detection-only hot path (`detect()`): no forecast model is loaded.
 - Neighbour memory is bounded at `librarySize * windowLength` doubles (default
   256 × 64 = 128 KiB) and fully serializable; the context window-mean ring and
-  order-statistic buffers are bounded by `windowHistory` (default 8192).
+  order-statistic buffers are bounded by `windowHistory` (default 8192); the
+  subspace channel keeps a 4,224-sample stream ring, 512 residuals, a
+  `8 x 128` basis and a `128 x 128` eigensolver workspace (~128 KiB), all
+  fully serializable.
 
 ## 7. Threats to validity
 

@@ -10,6 +10,8 @@
  *   4. Context channels: window-mean, local shape and linear-trend residual.
  *   5. Prototype novelty: causal multi-scale fuzzy-ART confidence.
  *   6. Subsequence neighbour distance: nearest z-normalised past window.
+ *   7. Subspace residual: energy outside the dominant causal window
+ *      covariance eigenspace, standardised against past residuals.
  *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
@@ -26,6 +28,13 @@
  */
 
 import { RollingWindow } from './rolling-window.js'
+import {
+  SubspaceResidualChannel,
+  normalizeSubspaceConfig,
+  type SubspaceConfig,
+  type SubspaceConfigInput,
+  type SubspaceState,
+} from './subspace.js'
 import {
   ContextChannels,
   normalizeContextConfig,
@@ -78,6 +87,8 @@ export interface RobustWeights {
   neighbor: number
   /** Weight of the local linear-trend residual channel. */
   trend: number
+  /** Weight of the causal window-subspace residual channel. */
+  subspace: number
 }
 
 export interface RobustConfig {
@@ -103,11 +114,13 @@ export interface RobustConfig {
   neighbor: NeighborConfig
   /** Configuration of causal autocorrelation-based period inference. */
   autoPeriod: AutoPeriodConfig
+  /** Configuration of the causal window-subspace residual channel. */
+  subspace: SubspaceConfig
 }
 
 export type RobustConfigInput = Omit<
   Partial<RobustConfig>,
-  'weights' | 'context' | 'novelty' | 'neighbor' | 'autoPeriod'
+  'weights' | 'context' | 'novelty' | 'neighbor' | 'autoPeriod' | 'subspace'
 > & {
   weights?: Partial<RobustWeights>
   context?: ContextConfigInput
@@ -117,6 +130,8 @@ export type RobustConfigInput = Omit<
   neighbor?: NeighborConfigInput
   /** Configuration of causal autocorrelation-based period inference. */
   autoPeriod?: AutoPeriodConfigInput
+  /** Configuration of the causal window-subspace residual channel. */
+  subspace?: SubspaceConfigInput
 }
 
 export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
@@ -124,13 +139,14 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   seasonalPeriod: 0,
   seasonalCycles: 7,
   minHistory: 16,
-  weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0, windowMean: 0.1, shape: 0.2, novelty: 5, neighbor: 0.4, trend: 0.05 },
+  weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0, windowMean: 0.1, shape: 0.2, novelty: 5, neighbor: 0.4, trend: 0.05, subspace: 0.01 },
   timeAligned: false,
   calibrationWindow: 8192,
   context: normalizeContextConfig(),
   novelty: normalizeNoveltyEnsembleConfig(),
   neighbor: normalizeNeighborConfig(),
   autoPeriod: normalizeAutoPeriodConfig(),
+  subspace: normalizeSubspaceConfig(),
 }
 
 export interface RobustSignal {
@@ -154,6 +170,8 @@ export interface RobustSignal {
   novelty: number
   /** Nearest-neighbour distance of the current subsequence shape. */
   neighborDistance: number
+  /** Causal window-subspace residual robust z-score in [0, 1e6]. */
+  subspaceZ: number
   /** Inferred seasonal period in samples, or 0 when unavailable. */
   period: number
 }
@@ -180,6 +198,7 @@ interface RobustState {
   novelty?: NoveltyEnsembleState | NoveltyState
   neighbor?: NeighborState
   autoPeriod?: AutoPeriodState
+  subspace?: SubspaceState
 }
 
 function median(values: number[]): number {
@@ -232,6 +251,7 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     novelty: normalizeNoveltyEnsembleConfig(config?.novelty),
     neighbor: normalizeNeighborConfig(config?.neighbor),
     autoPeriod: normalizeAutoPeriodConfig(config?.autoPeriod),
+    subspace: normalizeSubspaceConfig(config?.subspace),
   }
   if (typeof merged.timeAligned !== 'boolean') {
     throw new TypeError('robust.timeAligned must be a boolean')
@@ -269,6 +289,7 @@ export class RobustResidualDetector {
   private novelty: PrototypeNoveltyEnsemble
   private neighbor: ShapeNeighborChannel
   private autoPeriod: AutoPeriodEstimator
+  private subspaceChannel: SubspaceResidualChannel
   private timestampPeriod = false
   private phases: number[][] = []
   private count = 0
@@ -291,6 +312,7 @@ export class RobustResidualDetector {
     this.novelty = new PrototypeNoveltyEnsemble(this.config.novelty)
     this.neighbor = new ShapeNeighborChannel(this.config.neighbor)
     this.autoPeriod = new AutoPeriodEstimator(this.config.autoPeriod)
+    this.subspaceChannel = new SubspaceResidualChannel(this.config.subspace)
     this.period = this.config.seasonalPeriod
     if (this.period > 0) this.phases = Array.from({ length: this.period }, () => [])
   }
@@ -419,6 +441,7 @@ export class RobustResidualDetector {
     const contextSignal = this.context.update(value)
     const noveltyScore = this.novelty.update(value)
     const neighborDistance = this.neighbor.update(value)
+    const subspaceZ = this.subspaceChannel.update(value)
     this.pointWindow.push(value)
     this.lastValue = value
     if (Number.isFinite(timestamp)) this.lastTimestamp = timestamp
@@ -441,7 +464,8 @@ export class RobustResidualDetector {
         w.shape * saturateZ(contextSignal.shapeZ) +
         w.novelty * noveltyScore +
         w.neighbor * saturateZ(neighborDistance) +
-        w.trend * saturateZ(contextSignal.trendZ))
+        w.trend * saturateZ(contextSignal.trendZ) +
+        w.subspace * Math.log1p(Math.max(0, subspaceZ - 1)))
     const grade = gradeFromScore(score)
     this.calibrationWindow.push(score)
     const rank = this.calibrationWindow.rankPercentile(score)
@@ -462,6 +486,7 @@ export class RobustResidualDetector {
       trendZ: clampFinite(contextSignal.trendZ),
       novelty: Number.isFinite(noveltyScore) && noveltyScore > 0 ? Math.min(1, noveltyScore) : 0,
       neighborDistance: clampFinite(neighborDistance),
+      subspaceZ: clampFinite(subspaceZ),
       period: this.period,
     }
   }
@@ -477,6 +502,7 @@ export class RobustResidualDetector {
     this.novelty.reset()
     this.neighbor.reset()
     this.autoPeriod.reset()
+    this.subspaceChannel.reset()
     this.timestampPeriod = false
     this.phases = this.period > 0
       ? Array.from({ length: this.period }, () => [])
@@ -515,6 +541,7 @@ export class RobustResidualDetector {
       novelty: this.novelty.getState(),
       neighbor: this.neighbor.getState(),
       autoPeriod: this.autoPeriod.getState(),
+      subspace: this.subspaceChannel.getState(),
     }
   }
 
@@ -555,6 +582,8 @@ export class RobustResidualDetector {
     this.neighbor.setState(state.neighbor)
     this.autoPeriod = new AutoPeriodEstimator(this.config.autoPeriod)
     this.autoPeriod.setState(state.autoPeriod)
+    this.subspaceChannel = new SubspaceResidualChannel(this.config.subspace)
+    this.subspaceChannel.setState(state.subspace)
     this.timestampPeriod =
       this.config.seasonalPeriod === 0 && this.cycleMs > 0 && this.period > 0
     this.phases = state.phases ? state.phases.map((p) => [...p]) : []
@@ -598,6 +627,7 @@ function emptySignal(period: number): RobustSignal {
     trendZ: 0,
     novelty: 0,
     neighborDistance: 0,
+    subspaceZ: 0,
     period,
   }
 }

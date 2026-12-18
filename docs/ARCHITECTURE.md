@@ -43,6 +43,7 @@ core/src/
 │   ├── rolling-window.ts  RollingWindow (exact order statistics)
 │   ├── context.ts         ContextChannels (window-mean z, shape novelty, trend z)
 │   ├── neighbor.ts        ShapeNeighborChannel (causal subsequence KNN)
+│   ├── subspace.ts        SubspaceResidualChannel (causal window-subspace residual)
 │   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
 │   ├── trcf-detector.ts   RRCF + robust fusion + attribution + drift wiring
@@ -91,6 +92,13 @@ core/src/
      `stride=4` samples a z-normalised window of length 64 is compared with
      up to 256 causal prototypes stored in a flat ring buffer; emits the
      nearest-neighbour Euclidean distance (weight `0.4`);
+   - **window-subspace residual channel** (`SubspaceResidualChannel`): every
+     8 samples a causally normalised 128-length window is embedded; the
+     dominant 8 eigenvectors of the rolling 512-embedding covariance are
+     refreshed every 128 embeddings (Householder tridiagonalisation + implicit
+     QL), and the residual energy outside that subspace is robustly
+     standardised against the past 512 residuals; detector weight `0.01`
+     applied to `log1p(max(0, z - 1))`;
    - **prototype-novelty ensemble** (`PrototypeNoveltyEnsemble`): weighted
      average of two causal fuzzy-ART memories (scale A `step=8`,
      `warmupWindows=100`, `chomp=0.04`, weight 4; scale B `step=12`,
@@ -146,16 +154,16 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 358 tests across 3 packages (core 325, node 18, web 15), no module
+- **Unit**: 376 tests across 3 packages (core 343, node 18, web 15), no module
   mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.63% stmts / 98.07% branch / 100% funcs / 99.84% lines;
+- **Coverage**: core 99.47% stmts / 98.09% branch / 100% funcs / 99.69% lines;
   node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per
   dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (67.60 / 61.18 / 72.01) and
-  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.2943, VUS-ROC 0.8055,
-  rank 17/33)
+- **Benchmark**: NAB harness in `benchmarks/nab/` (67.72 / 61.42 / 72.09) and
+  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.2987, VUS-ROC 0.8085,
+  rank 16/33)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

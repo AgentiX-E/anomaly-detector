@@ -131,7 +131,7 @@ describe('RobustResidualDetector', () => {
     const det = new RobustResidualDetector({ seasonalPeriod: 4 })
     const before = det.sampleCount
     const sig = det.update(Number.NaN, 0)
-    expect(sig).toEqual({ score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, windowMeanZ: 0, shapeZ: 0, trendZ: 0, novelty: 0, neighborDistance: 0, period: 4 })
+    expect(sig).toEqual({ score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, windowMeanZ: 0, shapeZ: 0, trendZ: 0, novelty: 0, neighborDistance: 0, subspaceZ: 0, period: 4 })
     expect(det.sampleCount).toBe(before)
     expect(det.seasonalPeriod).toBe(4)
   })

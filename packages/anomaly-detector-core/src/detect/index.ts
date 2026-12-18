@@ -28,6 +28,12 @@ export type {
   AutoPeriodState,
 } from './period.js'
 export {
+  SubspaceResidualChannel,
+  normalizeSubspaceConfig,
+  symmetricEigen,
+} from './subspace.js'
+export type { SubspaceConfig, SubspaceConfigInput, SubspaceState } from './subspace.js'
+export {
   PrototypeNoveltyChannel,
   PrototypeNoveltyEnsemble,
   normalizeNoveltyConfig,
