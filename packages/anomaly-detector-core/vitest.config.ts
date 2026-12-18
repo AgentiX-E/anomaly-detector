@@ -6,8 +6,8 @@ export default defineConfig({
     exclude: ['test/browser/**'],
     coverage: {
       provider: 'v8',
-      include: ['src/detect/**/*.ts', 'src/calibrate/**/*.ts', 'src/utils/**/*.ts', 'src/visualize/**/*.ts', 'src/forecast/auto-select.ts'],
-      exclude: ['src/**/index.ts'],
+      include: ['src/**/*.ts'],
+      exclude: ['src/**/index.ts', 'src/types.ts'],
       thresholds: {
         statements: 95,
         branches: 95,

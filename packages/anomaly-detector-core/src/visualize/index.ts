@@ -1,18 +1,15 @@
 /**
  * Framework-agnostic chart data format.
  *
- * Instead of adapter-per-framework (toEChartsOption, toChartJSConfig, etc.),
- * we define ONE unified data format that any charting library can consume.
+ * Defines ONE unified data model (series, annotations, axes, metadata) that
+ * any charting library can consume without framework-specific adapters.
  *
- * Mapping to specific frameworks is trivial — the caller just reads
- * ChartData fields and maps them to their library's API.
+ * @module visualize
  */
 
 import type { AnalyzedPoint, DataPoint } from '../types.js'
 
-// ── Unified Chart Types ──
-
-/** A single data pair — the universal atom of all charting libraries. */
+/** A single data pair — the universal atom of charting libraries. */
 export interface ChartPoint {
   t: number
   v: number
@@ -66,18 +63,16 @@ export interface SparklineData {
   lastUpdatedAt: number
 }
 
-// ── Builders ──
-
 function defaultAnomalyColors() {
   return { p0: '#DC2626', p1: '#F59E0B', p2: '#3B82F6' }
 }
 
+function finitePoints(points: DataPoint[]): DataPoint[] {
+  return points.filter((p) => p && Number.isFinite(p.value) && Number.isFinite(p.timestamp))
+}
+
 /**
  * Build ChartData from an AnalyzedPoint and its context.
- *
- * Produces a universal format that can be rendered by any chart library.
- * The caller maps ChartData fields to their framework's API — no
- * framework-specific adapter methods needed.
  */
 export function buildChartData(
   point: AnalyzedPoint,
@@ -88,72 +83,113 @@ export function buildChartData(
   const predictedColor = '#91CC75'
   const bandColor = 'rgba(145, 204, 117, 0.15)'
   const colors = defaultAnomalyColors()
+  const safeContext = finitePoints(context)
 
-  const interval = context.length > 1
-    ? context[context.length - 1]!.timestamp - context[context.length - 2]!.timestamp
-    : 60_000
+  let interval = 60_000
+  if (safeContext.length > 1) {
+    const delta = safeContext[safeContext.length - 1]!.timestamp - safeContext[safeContext.length - 2]!.timestamp
+    if (delta > 0 && Number.isFinite(delta)) interval = delta
+  }
+  const lastTs = safeContext.length > 0 ? safeContext[safeContext.length - 1]!.timestamp : point.analyzedAt
 
   const series: ChartSeries[] = []
-
-  if (context.length > 0) {
+  if (safeContext.length > 0) {
     series.push({
-      id: 'actual', label: 'Actual', type: 'line',
-      data: context.map(p => ({ t: p.timestamp, v: p.value })),
+      id: 'actual',
+      label: 'Actual',
+      type: 'line',
+      data: safeContext.map((p) => ({ t: p.timestamp, v: p.value })),
       color: actualColor,
     })
   }
 
-  if (point.predicted.length > 0) {
-    const lastTs = context.length > 0 ? context[context.length - 1]!.timestamp : Date.now()
+  const predicted = Array.isArray(point.predicted) ? point.predicted : []
+  const predictedFinite = predicted
+    .map((v, i) => ({ v, i }))
+    .filter(({ v }) => Number.isFinite(v))
+  if (predictedFinite.length > 0) {
     series.push({
-      id: 'predicted', label: 'Predicted', type: 'line',
-      data: point.predicted.map((v, i) => ({ t: lastTs + (i + 1) * interval, v })),
-      color: predictedColor, dashPattern: [5, 5],
+      id: 'predicted',
+      label: 'Predicted',
+      type: 'line',
+      data: predictedFinite.map(({ v, i }) => ({ t: lastTs + (i + 1) * interval, v })),
+      color: predictedColor,
+      dashPattern: [5, 5],
     })
 
-    if (point.q10.length > 0 && point.q90.length > 0) {
+    const q10 = Array.isArray(point.q10) ? point.q10 : []
+    const q90 = Array.isArray(point.q90) ? point.q90 : []
+    const hasBand = q10.length === predicted.length && q90.length === predicted.length &&
+      predictedFinite.every(({ i }) =>
+        Number.isFinite(q10[i]) && Number.isFinite(q90[i]))
+    if (hasBand) {
       series.push({
-        id: 'q10', label: 'Lower (q10)', type: 'band',
-        data: point.q10.map((v, i) => ({ t: lastTs + (i + 1) * interval, v })),
-        color: bandColor, fillOpacity: 0.15, companionId: 'q90',
+        id: 'q10',
+        label: 'Lower (q10)',
+        type: 'band',
+        data: predictedFinite.map(({ i }) => ({ t: lastTs + (i + 1) * interval, v: q10[i]! })),
+        color: bandColor,
+        fillOpacity: 0.15,
+        companionId: 'q90',
       })
       series.push({
-        id: 'q90', label: 'Upper (q90)', type: 'band',
-        data: point.q90.map((v, i) => ({ t: lastTs + (i + 1) * interval, v })),
-        color: bandColor, fillOpacity: 0.15, companionId: 'q10',
+        id: 'q90',
+        label: 'Upper (q90)',
+        type: 'band',
+        data: predictedFinite.map(({ i }) => ({ t: lastTs + (i + 1) * interval, v: q90[i]! })),
+        color: bandColor,
+        fillOpacity: 0.15,
+        companionId: 'q10',
       })
     }
   }
 
   const annotations: ChartAnnotation[] = []
   if (point.isAnomaly) {
-    const sevColor = point.jointConfidence > 0.9 ? colors.p0
-      : point.jointConfidence > 0.8 ? colors.p1 : colors.p2
-    const lastVal = context.length > 0 ? context[context.length - 1]!.value : 0
+    const sevColor = point.jointConfidence > 0.9
+      ? colors.p0
+      : point.jointConfidence > 0.8
+        ? colors.p1
+        : colors.p2
+    const lastVal = safeContext.length > 0 ? safeContext[safeContext.length - 1]!.value : 0
     annotations.push({
-      timestamp: point.analyzedAt, value: lastVal,
+      timestamp: point.analyzedAt,
+      value: lastVal,
       label: 'Anomaly (' + (point.jointConfidence * 100).toFixed(0) + '%)',
       description: point.attribution
-        .filter(a => Math.abs(a.contribution) > 0.1)
-        .map(a => a.dimension + ': ' + (a.contribution * 100).toFixed(0) + '%')
+        .filter((a) => Math.abs(a.contribution) > 0.1)
+        .map((a) => a.dimension + ': ' + (a.contribution * 100).toFixed(0) + '%')
         .join(', '),
-      color: sevColor, severity: point.jointConfidence,
+      color: sevColor,
+      severity: point.jointConfidence,
     })
   }
 
-  const yValues = context.map(p => p.value).concat(point.predicted)
+  const yValues = safeContext.map((p) => p.value)
+  for (const v of predictedFinite) yValues.push(v.v)
+  if (yValues.length === 0) yValues.push(0)
   const yMin = Math.min(...yValues)
   const yMax = Math.max(...yValues)
   const yPad = (yMax - yMin) * 0.1 || 1
 
   return {
     title: opts?.metricName,
-    series, annotations,
+    series,
+    annotations,
     axes: {
       x: { type: 'time' },
-      y: { label: opts?.unit ? (opts.metricName ?? 'Value') + ' (' + opts.unit + ')' : (opts?.metricName ?? 'Value'), min: yMin - yPad, max: yMax + yPad },
+      y: {
+        label: opts?.unit
+          ? (opts?.metricName ?? 'Value') + ' (' + opts.unit + ')'
+          : (opts?.metricName ?? 'Value'),
+        min: yMin - yPad,
+        max: yMax + yPad,
+      },
     },
-    metadata: { forecasterUsed: point.forecasterUsed, calibrationMode: point.calibrationMode },
+    metadata: {
+      forecasterUsed: point.forecasterUsed,
+      calibrationMode: point.calibrationMode,
+    },
   }
 }
 
@@ -165,17 +201,26 @@ export function buildSparkline(
   context: DataPoint[],
   metricName = 'Metric'
 ): SparklineData {
-  const recent = context.slice(-Math.min(context.length, 60))
-  const points = recent.map(p => ({ t: p.timestamp, v: p.value }))
+  const safeContext = finitePoints(context)
+  const recent = safeContext.slice(-Math.min(safeContext.length, 60))
+  const points = recent.map((p) => ({ t: p.timestamp, v: p.value }))
   const first = recent[0]?.value ?? 0
-  const change = first > 0 ? ((context.length > 0 ? (context[context.length - 1]?.value ?? 0) : 0 - first) / first) * 100 : 0
+  const last = recent[recent.length - 1]?.value ?? 0
+  // Relative change; a zero baseline has no meaningful percentage change.
+  const change = first !== 0 ? ((last - first) / Math.abs(first)) * 100 : 0
+  const absChange = Math.abs(change)
 
   return {
     name: metricName,
-    currentValue: context.length > 0 ? (context[context.length - 1]?.value ?? 0) : 0,
-    status: point.jointConfidence > 0.9 ? 'critical' : point.jointConfidence > 0.8 ? 'warning' : 'normal',
-    trend: Math.abs(change) < 1 ? 'flat' : change > 0 ? 'up' : 'down',
+    currentValue: last,
+    status: point.jointConfidence > 0.9
+      ? 'critical'
+      : point.jointConfidence > 0.8
+        ? 'warning'
+        : 'normal',
+    trend: absChange < 1 ? 'flat' : change > 0 ? 'up' : 'down',
     trendPercent: Math.round(change * 10) / 10,
-    points, lastUpdatedAt: point.analyzedAt,
+    points,
+    lastUpdatedAt: Number.isFinite(point.analyzedAt) ? point.analyzedAt : Date.now(),
   }
 }

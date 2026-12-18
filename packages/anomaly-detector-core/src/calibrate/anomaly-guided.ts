@@ -1,24 +1,45 @@
 /**
- * AnomalyGuidedCalibrator — marks contamination windows and refits.
+ * AnomalyGuidedCalibrator — marks contamination windows and penalises confidence.
  *
- * When sustained anomalies are detected, marks the window as contaminated
- * so that the forecast baseline is recalculated on clean data only.
+ * When `contaminationThreshold` consecutive anomalies are observed, the window
+ * is marked as contaminated (the forecast baseline may be polluted). While
+ * contaminated, confidence is discounted by 30%. A single normal observation
+ * clears the contamination state.
+ *
+ * @module calibrate/anomaly-guided
  */
-import type { ICalibrator, DetectionResult, ForecastResult, DataPoint, CalibrationResult, CalibrationMode } from '../types.js'
-import { clamp } from './forecast-guided.js'
+
+import type {
+  ICalibrator,
+  DetectionResult,
+  ForecastResult,
+  DataPoint,
+  CalibrationResult,
+  CalibrationMode,
+} from '../types.js'
+import { clamp, evaluateResidual } from './forecast-guided.js'
+
+export interface AnomalyGuidedOptions {
+  /** Consecutive anomalies required to mark the window contaminated (default 3). */
+  contaminationThreshold?: number
+}
 
 export class AnomalyGuidedCalibrator implements ICalibrator {
   readonly mode: CalibrationMode = 'anomaly-guided'
   private contaminated = false
   private consecutiveAnomalies = 0
-  private readonly threshold = 3 // consecutive anomalies to trigger contamination
+  private readonly threshold: number
+
+  constructor(options?: AnomalyGuidedOptions) {
+    const threshold = options?.contaminationThreshold ?? 3
+    if (!Number.isInteger(threshold) || threshold < 1) {
+      throw new RangeError('contaminationThreshold must be an integer >= 1')
+    }
+    this.threshold = threshold
+  }
 
   calibrate(detection: DetectionResult, forecast: ForecastResult, currentPoint: DataPoint): CalibrationResult {
-    const spread = (forecast.q90[0] ?? 0) - (forecast.q10[0] ?? 0)
-    const predicted = forecast.predicted[0] ?? currentPoint.value
-    const residual = spread > 1e-10
-      ? Math.abs(currentPoint.value - predicted) / (spread / 2)
-      : Math.abs(currentPoint.value - predicted)
+    const evaluation = evaluateResidual(forecast, currentPoint)
 
     if (detection.isAnomaly) {
       this.consecutiveAnomalies++
@@ -31,16 +52,33 @@ export class AnomalyGuidedCalibrator implements ICalibrator {
       this.contaminated = true
     }
 
-    // When contaminated, reduce confidence because baseline may be polluted
     const contaminationPenalty = this.contaminated ? 0.3 : 0
     const jointConfidence = clamp(detection.confidence - contaminationPenalty, 0, 1)
 
     return {
       mode: 'anomaly-guided',
-      residual,
+      residual: evaluation.residual,
       jointConfidence,
-      intervalBreached: residual > 1,
+      intervalBreached: evaluation.intervalBreached,
       isContaminated: this.contaminated,
+    }
+  }
+
+  reset(): void {
+    this.contaminated = false
+    this.consecutiveAnomalies = 0
+  }
+
+  getCalibrationParams(): Record<string, number> {
+    return { consecutiveAnomalies: this.consecutiveAnomalies, contaminated: this.contaminated ? 1 : 0 }
+  }
+
+  setCalibrationParams(params: Record<string, number>): void {
+    if (typeof params.consecutiveAnomalies === 'number') {
+      this.consecutiveAnomalies = Math.max(0, Math.floor(params.consecutiveAnomalies))
+    }
+    if (typeof params.contaminated === 'number') {
+      this.contaminated = params.contaminated > 0
     }
   }
 }

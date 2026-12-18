@@ -1,61 +1,66 @@
 /**
  * BrowserAnofoxForecaster — browser-native IForecaster.
  *
- * Uses native ES module import from @sipemu/anofox-forecast which
- * relies on fetch() for WASM loading. This is the correct path for
- * browsers — no createRequire(), no readFile(), no Node APIs.
+ * Uses a native ES module import of @sipemu/anofox-forecast which loads the
+ * WASM binary via fetch(). No Node.js APIs are referenced.
  *
- * Singleton WASM init ensures multiple instances share the runtime.
+ * @module forecast/browser-adapter
  */
+
 import type { DataPoint, ForecastResult, ForecasterType, IForecaster } from '../types.js'
-import { AutoModelSelector } from './auto-select.js'
+import { AutoModelSelector, type AutoModelSelectorOptions } from './auto-select.js'
+import { normalizeForecastArray, validateForecastInput } from './validation.js'
+import { predictWithFallback } from './predict.js'
 
-// Module-level init state
-let _wasmInitPromise: Promise<Record<string, unknown>> | null = null
-let _wasmMod: Record<string, unknown> | null = null
+/** Loader that resolves an initialized anofox WASM module. */
+export type WasmModuleLoader = () => Promise<Record<string, unknown>>
 
-async function getWasmMod(): Promise<Record<string, unknown>> {
-  if (_wasmMod) return _wasmMod
-  if (!_wasmInitPromise) {
-    _wasmInitPromise = (async () => {
-      const mod = await import('@sipemu/anofox-forecast') as Record<string, unknown>
-      await (mod.default as () => Promise<void>)()
-      _wasmMod = mod
-      return mod
-    })()
-  }
-  return _wasmInitPromise
+async function defaultWasmLoader(): Promise<Record<string, unknown>> {
+  const mod = await import('@sipemu/anofox-forecast') as unknown as Record<string, unknown>
+  await (mod.default as () => Promise<void>)()
+  return mod
 }
 
 export class BrowserAnofoxForecaster implements IForecaster {
   private selector: AutoModelSelector
   private _modelName = 'AutoForecaster'
+  private wasmModule: Promise<Record<string, unknown>> | null = null
+  private readonly loadModule: WasmModuleLoader
   readonly type: ForecasterType = 'anofox'
-  get modelName(): string { return this._modelName }
 
-  constructor(enableAutoSelect = true) {
-    this.selector = new AutoModelSelector(enableAutoSelect)
+  constructor(enableAutoSelect = true, selectorOptions?: AutoModelSelectorOptions, loadModule: WasmModuleLoader = defaultWasmLoader) {
+    this.selector = new AutoModelSelector(enableAutoSelect, selectorOptions)
+    this.loadModule = loadModule
   }
 
-  async forecast(context: DataPoint[], horizon: number): Promise<ForecastResult> {
-    const mod = await getWasmMod()
-    const values = new Float64Array(context.map(p => p.value))
-    const ts = new (mod.TimeSeries as new (d: Float64Array) => unknown)(values)
-    const modelType = this.selector.select(context)
-    const M = mod as Record<string, new () => Record<string, unknown>>
-    const Mc = M[modelType] ?? (mod.AutoForecaster as new () => Record<string, unknown>)
-    const model = new Mc()
-    ;(model.fit as (t: unknown) => void)(ts)
+  private getWasmModule(): Promise<Record<string, unknown>> {
+    if (!this.wasmModule) this.wasmModule = this.loadModule()
+    return this.wasmModule
+  }
 
-    let predicted: number[]; let lower: number[]; let upper: number[]
-    if (typeof model.predictWithIntervals === 'function') {
-      const raw = (model.predictWithIntervals as (h: number, c: number) => { values: Float64Array; lower: Float64Array; upper: Float64Array }).call(model, horizon, 0.90)
-      predicted = Array.from(raw.values); lower = Array.from(raw.lower); upper = Array.from(raw.upper)
-    } else {
-      const raw = (model.predict as (h: number) => Float64Array).call(model, horizon)
-      predicted = Array.from(raw); lower = []; upper = []
+  get modelName(): string { return this._modelName }
+
+  async forecast(context: DataPoint[], horizon: number): Promise<ForecastResult> {
+    const { values } = validateForecastInput(context, horizon)
+    const mod = await this.getWasmModule()
+    const requestedModel = this.selector.select(context)
+    const models = mod as Record<string, new () => Record<string, unknown>>
+    const TimeSeriesCtor = mod.TimeSeries as new (d: Float64Array) => unknown
+    const output = predictWithFallback(values, requestedModel, {
+      models,
+      autoForecaster: mod.AutoForecaster as (new () => Record<string, unknown>) | undefined,
+      horizon,
+      normalize: normalizeForecastArray,
+      createTimeSeries: (seriesValues) => new TimeSeriesCtor(seriesValues),
+    })
+    this._modelName = output.modelName
+    return {
+      predicted: output.predicted,
+      q10: output.lower,
+      q90: output.upper,
+      horizon,
+      modelName: this._modelName,
+      predictedAt: Date.now(),
     }
-    this._modelName = modelType
-    return { predicted, q10: lower, q90: upper, horizon, modelName: modelType, predictedAt: Date.now() }
   }
 }

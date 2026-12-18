@@ -5,11 +5,19 @@
 ```
 DataPoint + Context
   │
-  ├──→ IDetector ──→ DetectionResult { isAnomaly, grade, attribution, drift }
+  ├──→ IDetector ──→ DetectionResult
+  │        ├─ RRCF (trcf-ts) + RobustResidualDetector (causal robust signals)
+  │        ├─ Causal percentile calibration (score -> percentile [0,1])
+  │        ├─ Attribution (leave-one-out Shapley)
+  │        └─ Drift (ADWIN / KSWIN)
   │
-  ├──→ IForecaster ──→ ForecastResult { predicted, q10, q90 }
+  ├──→ IForecaster ──→ ForecastResult { predicted, q10, q90, modelName }
+  │        ├─ Node: anofox WASM + optional TimesFM 2.x
+  │        └─ Browser: browser anofox WASM + optional TimesFM Web
   │
-  └──→ ICalibrator ──→ AnalyzedPoint { jointConfidence, residual, ... }
+  └──→ ICalibrator ──→ AnalyzedPoint
+           ├─ ForecastGuided | AnomalyGuided | JointConfidence
+           └─ fields: score, grade, scorePercentile, jointConfidence, residual, ...
 ```
 
 All three components are DI tokens — replaceable via `createDetector(config)`.
@@ -17,37 +25,106 @@ All three components are DI tokens — replaceable via `createDetector(config)`.
 ## Runtime Detection
 
 `createDetector()` auto-detects the runtime and selects the correct forecaster:
-- **Browser** → `BrowserAnofoxForecaster` — fetches WASM via `import('@sipemu/anofox-forecast')` + `init()`
-- **Node.js** → `AnofoxForecaster` — loads WASM via `createRequire()` + `readFile()`
+- **Browser** → `BrowserAnofoxForecaster` — fetches WASM via
+  `import('@sipemu/anofox-forecast')` + `init()`; injectable `loadModule`
+- **Node.js** → `AnofoxForecaster` — loads WASM via `createRequire()` +
+  `readFile()`; injectable `loadModule`
 
-Detect/calibrate/utils are pure JS with zero platform dependencies — tested in real Chromium.
+Detection, calibration, and utilities are pure JS with zero platform
+dependencies — tested in real Chromium.
 
 ## Modules
 
 ```
 core/src/
-├── detect/          TrcfDetector + Attribution + Drift
-├── forecast/        AnofoxForecaster (Node) + BrowserAnofoxForecaster + AutoSelect
-├── calibrate/       ForecastGuided | AnomalyGuided | JointConfidence
-├── visualize/       Framework-agnostic ChartData + SparklineData
-├── utils/           classifyByLevels() + suppressFlapping()
-├── engine.ts        createDetector() factory — DI wiring
-└── types.ts         All interfaces (IDetector, IForecaster, ICalibrator, IAnomalyDetector)
+├── detect/
+│   ├── robust.ts          RollingWindow (exact order statistics),
+│   │                      RobustResidualDetector (point/seasonal/diff z,
+│   │                      dual residual windows, percentile calibration)
+│   ├── trcf-detector.ts   RRCF + robust fusion + attribution + drift wiring
+│   ├── attribution.ts     DimensionAttributor (leave-one-out Shapley)
+│   └── drift.ts           ADWIN + KSWIN detectors
+├── forecast/
+│   ├── anofox-adapter.ts  Node WASM adapter + fallback chain
+│   ├── browser-adapter.ts Browser WASM adapter + loadModule DI
+│   ├── predict.ts         predictWithFallback()
+│   ├── validation.ts      validateForecastInput / normalizeForecastArray
+│   └── auto-select.ts     AutoModelSelector
+├── calibrate/
+│   ├── forecast-guided.ts Forecast residual + interval-breach fusion
+│   ├── anomaly-guided.ts  Contamination-window detection
+│   └── joint.ts           Weighted joint confidence + hit-rate tracker
+├── visualize/             Framework-agnostic ChartData + SparklineData
+├── utils/                 classifyByLevels() + suppressFlapping()
+├── engine.ts              createDetector() factory — DI wiring, AbortSignal,
+│                          hooks, warmup, versioned state
+└── types.ts               All interfaces (IDetector, IForecaster, ICalibrator,
+                           IAnomalyDetector, DetectionResult, AnalyzedPoint)
 ```
+
+## Detection signals and scoring
+
+1. **RRCF** (`@beshu-tech/trcf-ts`) — multivariate correlation detection and
+   raw baseline score.
+2. **RobustResidualDetector** — causal, distribution-free statistics:
+   - point deviation: `|x - median| / (IQR / 1.349)` over exact order statistics;
+   - seasonal residual: same-phase median over previous cycles with period
+     inferred online from timestamp deltas (24h, 7d, 1h candidates); fast and
+     8x-subsampled long residual windows combined by `max`;
+   - difference deviation: robust z of first differences;
+   - optional time-aligned seasonal phase stepping (`timeAligned`);
+   - warmup ramp `min(1, count / (period || minHistory))`;
+   - `score = ramp * sum(w_i * log1p(z_i))` with no hard cap;
+   - `grade = 1 - exp(-score)`;
+   - `percentile` = causal average percentile rank over the last
+     `calibrationWindow` (default 8192) raw scores, tie-broken with `grade`
+     inside same-percentile buckets, always in `[0, 1]`.
+3. **Adaptive threshold** on `grade`: `max(0.5, quantile(1 - anomalyRate))`
+   of recent grade history (0.8 during cold start).
+
+State (`TrcfDetector.getState()` / `Engine.getState()`) serializes all
+detector windows (including calibration history) and calibration parameters
+with schema version checks and backward-compatible fallbacks.
+
+## Forecasting and fallback
+
+`predictWithFallback()` tries models in order
+`AutoForecaster -> AutoARIMA -> Theta -> Naive`; short series (<10 points)
+and constant series (empty AutoETS output) fall through to `NaiveForecaster`.
+Intervals with mismatched length are cleared to `[]`; if every model fails the
+last error is thrown. `validateForecastInput()` rejects malformed inputs and
+normalizes timestamps.
+
+TimesFM 2.x adapters (`@agentix-e/timesfm-node` / `@agentix-e/timesfm-web`)
+support `executionProvider` selection (`webgpu` -> `['webgpu','wasm']`,
+`wasm` -> `['wasm']`, `webgl` -> `['webgl','wasm']`), `modelPath`/`modelUrl`
+aliases, `loadModule` DI seam, and lazy initialization. `createNodeDetector` /
+`createWebDetector` inject the TimesFM adapter through `forecaster.adapter`
+unless the caller supplies one.
 
 ## Calibration Modes
 
 | Mode | Strategy | Best for |
 |------|----------|----------|
-| `forecast-guided` (default) | Measures deviation from prediction interval | Trending metrics (CPU, memory) |
-| `anomaly-guided` | Marks contamination windows, refits on clean data | Sparse spike anomalies |
-| `joint` | Bayesian fusion: grade + spread + hitRate + drift | Production auto-decision |
+| `forecast-guided` (default) | Measures deviation from prediction interval; evidence `1 - exp(-residual/3)` fused by probability OR with hit-rate history | Trending metrics (CPU, memory) |
+| `anomaly-guided` | Marks contamination windows after `contaminationThreshold` consecutive anomalies, refits on clean data | Sparse spike anomalies |
+| `joint` | Weighted fusion: grade + spread + hitRate + drift | Production auto-decision |
 
-All modes output a single `jointConfidence` [0, 1] — the library's only boundary output
-for caller decision-making.
+All modes output a single `jointConfidence` [0, 1] — the library's boundary
+output for caller decision-making. In addition, `DetectionResult.percentile`
+and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Node**: 88 tests across 3 packages, zero mocks
-- **Browser**: 10 tests in real Chromium (Playwright), covering detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: statements 98.21%, branches 80.53%, functions 100% (detect + calibrate + utils)
+- **Unit**: 283 tests across 3 packages, no module mocking of the code under
+  test (DI seams only)
+- **Browser**: 10 tests in real headless Chromium (Playwright) covering
+  detect + calibrate + utils + TimesFM Web adapter
+- **Coverage**: core 99.53% stmts / 97.32% branch / 100% funcs / 99.89% lines;
+  node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per
+  dimension per package)
+- **Benchmark**: NAB harness in `benchmarks/nab/`; official scores 54.39 /
+  47.05 / 59.62 (Standard / Low FP / Low FN)
+
+See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
+`docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

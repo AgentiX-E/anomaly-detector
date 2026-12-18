@@ -1,7 +1,7 @@
 {
   "name": "anomaly-detector-monorepo",
   "private": true,
-  "description": "Embedded time-series anomaly detection engine — dual-runtime (Node.js + Browser), RRCF streaming, 40+ forecasting models, TimesFM foundation model, Shapley attribution",
+  "description": "Embedded time-series anomaly detection engine \u2014 dual-runtime (Node.js + Browser), RRCF streaming, 40+ forecasting models, TimesFM foundation model, Shapley attribution",
   "scripts": {
     "build": "pnpm -r build",
     "dev": "pnpm -r dev",
@@ -28,9 +28,6 @@
     "pnpm": ">=10.0.0"
   },
   "packageManager": "pnpm@10.0.0",
-  "dependencies": {
-    "@agentix-e/timesfm-core": "1.0.0"
-  },
   "keywords": [
     "anomaly-detection",
     "time-series",
@@ -44,5 +41,11 @@
     "nodejs",
     "aiops",
     "monitoring"
-  ]
+  ],
+  "pnpm": {
+    "overrides": {
+      "vite": "^7.3.8",
+      "esbuild": "^0.28.2"
+    }
+  }
 }

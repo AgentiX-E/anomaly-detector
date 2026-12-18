@@ -46,6 +46,8 @@ export interface AnalyzedPoint {
   grade: number
   /** Raw TRCF anomaly score. */
   score: number
+  /** Causal percentile rank of `score` over recent history in [0, 1]. */
+  scorePercentile: number
   /** Current adaptive detection threshold. */
   threshold: number
   /** TRCF confidence [0, 1]. */
@@ -103,6 +105,8 @@ export interface DetectionResult {
   isAnomaly: boolean
   grade: number
   score: number
+  /** Causal percentile rank of `score` over recent history in [0, 1]. */
+  percentile: number
   threshold: number
   confidence: number
   attribution: DimensionAttribution[]
@@ -229,6 +233,12 @@ export interface ICalibrator {
   ): CalibrationResult
   /** Current calibration mode. */
   readonly mode: CalibrationMode
+  /** Reset dynamic calibration state (optional). */
+  reset?(): void
+  /** Export dynamic calibration parameters (optional). */
+  getCalibrationParams?(): Record<string, number>
+  /** Restore dynamic calibration parameters (optional). */
+  setCalibrationParams?(params: Record<string, number>): void
 }
 
 /**
@@ -290,6 +300,23 @@ export interface DetectorConfig {
       anomalyRate?: number
       numberOfTrees?: number
       normalize?: boolean
+      /** Enable causal robust seasonal/point residual signals (default true). */
+      robust?: boolean
+      /** Robust detector tuning (window size, seasonal period, signal weights). */
+      robustConfig?: {
+        windowSize?: number
+        seasonalPeriod?: number
+        seasonalCycles?: number
+        minHistory?: number
+        timeAligned?: boolean
+        calibrationWindow?: number
+        weights?: {
+          point?: number
+          seasonal?: number
+          diff?: number
+          seasonalDiff?: number
+        }
+      }
     }
     attribution?: {
       enabled?: boolean
@@ -298,19 +325,39 @@ export interface DetectorConfig {
     drift?: {
       enabled?: boolean
       detector?: 'adwin' | 'kswin'
+      /** Forwarded to DriftDetector: minWindowSize, delta, alpha, windowSize, maxWindowSize. */
+      config?: {
+        minWindowSize?: number
+        delta?: number
+        alpha?: number
+        windowSize?: number
+        maxWindowSize?: number
+      }
     }
   }
   forecaster?: {
     type?: 'anofox' | 'timesfm' | 'custom'
+    /**
+     * Inject a custom IForecaster (used by platform adapters and tests).
+     * When present it takes precedence over lazy runtime adapters.
+     */
+    adapter?: IForecaster
     anofox?: {
       autoSelect?: boolean
       forceModel?: string
       seasonalPeriod?: number
     }
     timesfm?: {
+      /** ONNX model file path (Node) or URL (Browser). */
+      modelPath?: string
+      /** Alias for modelPath (Browser). */
+      modelUrl?: string
       model?: string
       contextWindow?: number
       horizon?: number
+      executionProvider?: string
+      /** Pre-built model instance (DI seam for tests / custom hosts). */
+      modelInstance?: { forecast(horizon: number, inputs: Float32Array[]): Promise<unknown> }
       useContinuousQuantileHead?: boolean
     }
   }
@@ -336,7 +383,7 @@ export interface DetectorHooks {
   onAnomaly?: (result: AnalyzedPoint) => void
   /** Fired when concept drift is detected. */
   onDrift?: (info: DriftInfo) => void
-  /** Fired on errors (caught, does not propagate). */
+  /** Fired on analysis errors; the original error is rethrown after the hook runs. */
   onError?: (error: Error, context: Record<string, unknown>) => void
   /** Fired when WASM initialization completes. */
   onWasmReady?: (duration: number) => void

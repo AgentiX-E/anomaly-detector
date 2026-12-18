@@ -1,39 +1,36 @@
 /**
- * DimensionAttribution — leave-one-out Shapley approximation.
+ * DimensionAttribution — leave-one-out Shapley-style attribution.
  *
- * For multivariate anomaly detection, identifies which dimension(s)
- * contributed most to an elevated anomaly score by masking each
- * dimension individually and measuring the score delta.
+ * For multivariate anomaly detection, identifies which dimension(s) contributed
+ * most to an anomaly score by masking each dimension with its historical mean
+ * and measuring the score delta:
  *
- * Algorithm:
- *   1. Run detection with all dimensions → baselineScore
+ *   1. baselineScore = scoreFn(inputArray)
  *   2. For each dimension i:
- *      a. Mask dimension i (replace with its historical mean)
- *      b. Re-run detection → maskedScore_i
- *      c. contribution_i = baselineScore - maskedScore_i
- *   3. Normalize contributions to [-1, 1]
+ *        masked[i] = historicalMean_i
+ *        delta_i = baselineScore - scoreFn(masked)
+ *   3. Normalize deltas by the sum of absolute deltas.
+ *
+ * The caller must pass a stateless scoreFn; passing a stateful streaming
+ * detector would corrupt its state.
  *
  * @module detect/attribution
  */
 
 import type { DataPoint, DimensionAttribution } from '../types.js'
 
-/** Score function type — executes detection and returns the score. */
+/** Score function type — evaluates a candidate input vector without side effects. */
 type ScoreFn = (inputArray: number[], timestamp: number) => number
 
-/**
- * DimensionAttributor computes per-dimension anomaly contributions
- * using the leave-one-out Shapley approximation.
- */
 export class DimensionAttributor {
   /**
-   * Compute dimension contributions.
+   * Compute per-dimension contributions.
    *
    * @param point - Current data point with dimensions
-   * @param context - Historical context (used to compute dimension means)
-   * @param inputArray - Current input values (ordered by dimensionNames)
+   * @param context - Historical context used to compute dimension means
+   * @param inputArray - Current input values (ordered by dimension names)
    * @param baselineScore - Score with all dimensions present
-   * @param scoreFn - Function that takes (inputArray, timestamp) and returns score
+   * @param scoreFn - Stateless scoring function for masked inputs
    */
   compute(
     point: DataPoint,
@@ -46,66 +43,56 @@ export class DimensionAttributor {
     if (!dims) return []
 
     const names = Object.keys(dims)
-    if (names.length <= 1) {
-      return names.map((name) => ({
-        dimension: name,
-        contribution: baselineScore > 0 ? 1 : 0,
-        confidence: 1,
-      }))
+    if (names.length === 0) return []
+    const base = Number.isFinite(baselineScore) ? baselineScore : 0
+
+    if (names.length === 1) {
+      return [{
+        dimension: names[0]!,
+        contribution: base > 0 ? 1 : 0,
+        confidence: base > 0 ? 1 : 0,
+      }]
     }
 
-    // Compute historical means for each dimension
     const means = this.computeMeans(names, context)
-
-    // Leave-one-out: mask each dimension and compute score delta
-    const contributions: number[] = []
+    const deltas: number[] = []
     for (let i = 0; i < names.length; i++) {
       const masked = [...inputArray]
       masked[i] = means[i] ?? 0
       const maskedScore = scoreFn(masked, point.timestamp)
-      contributions.push(baselineScore - maskedScore)
+      const delta = base - (Number.isFinite(maskedScore) ? maskedScore : 0)
+      deltas.push(delta)
     }
 
-    // Normalize
-    const absSum = contributions.reduce((s, c) => s + Math.abs(c), 0)
-    const normalized = absSum > 0
-      ? contributions.map((c) => c / absSum)
-      : contributions.map(() => 0)
-
-    return names.map((name, i) => ({
-      dimension: name,
-      contribution: clamp(normalized[i] ?? 0, -1, 1),
-      confidence: Math.min(baselineScore / (Math.abs(means[i] ?? 1) + 1), 1),
-    }))
+    const absSum = deltas.reduce((sum, delta) => sum + Math.abs(delta), 0)
+    return names.map((name, i) => {
+      const delta = deltas[i] ?? 0
+      const contribution = absSum > 0 ? clamp(delta / absSum, -1, 1) : 0
+      const confidence = base > 0
+        ? clamp(Math.abs(delta) / base, 0, 1)
+        : 0
+      return { dimension: name, contribution, confidence }
+    })
   }
 
-  /**
-   * Compute per-dimension historical means from context.
-   */
-  private computeMeans(
-    names: string[],
-    context: DataPoint[]
-  ): number[] {
+  /** Compute per-dimension historical means from context, ignoring invalid values. */
+  private computeMeans(names: string[], context: DataPoint[]): number[] {
     if (context.length === 0) return names.map(() => 0)
-
     const sums = new Array<number>(names.length).fill(0)
-    let count = 0
+    const counts = new Array<number>(names.length).fill(0)
 
     for (const dp of context) {
       if (!dp.dimensions) continue
-      count++
       for (let i = 0; i < names.length; i++) {
-        const name = names[i]!
-        const val = dp.dimensions[name]
+        const val = dp.dimensions[names[i]!]
         if (typeof val === 'number' && Number.isFinite(val)) {
           sums[i] = (sums[i] ?? 0) + val
+          counts[i] = (counts[i] ?? 0) + 1
         }
       }
     }
 
-    return count > 0
-      ? sums.map((s) => s / count)
-      : names.map(() => 0)
+    return sums.map((sum, i) => (counts[i] ? sum / counts[i] : 0))
   }
 }
 

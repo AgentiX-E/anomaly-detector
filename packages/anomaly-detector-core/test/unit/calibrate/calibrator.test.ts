@@ -122,9 +122,10 @@ describe('JointConfidenceCalibrator', () => {
   it('grade dominates with narrow spread', () => {
     const cal = new JointConfidenceCalibrator({ grade: 0.4, spread: 0.3, hitRate: 0.2, drift: 0.1 })
     const detection: DetectionResult = { isAnomaly: true, grade: 0.9, score: 5, threshold: 2, confidence: 0.95, attribution: [], driftDetected: false, detectedAt: Date.now() }
-    const forecast = fakeForecast([50], [49.5], [50.5])  // Very narrow spread
+    const forecast = fakeForecast([50], [49.5], [50.5])  // Point matches prediction exactly
     const r = cal.calibrate(detection, forecast, { value: 50, timestamp: Date.now() })
-    expect(r.jointConfidence).toBeGreaterThan(0.5)
+    // Narrow spread alone is no evidence; only the grade term contributes.
+    expect(r.jointConfidence).toBeCloseTo(0.4 * 0.9 + 0.2 * 0.5, 6)
   })
 
   it('drift penalty reduces confidence', () => {

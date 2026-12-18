@@ -38,22 +38,57 @@ for (const point of stream) {
 }
 ```
 
+For high-throughput detection-only streams, `detector.detect(point, [])`
+returns synchronously:
+
+- `score` — unbounded robust anomaly signal (best for within-series ranking).
+- `grade` — saturating severity `1 - exp(-score)` used by adaptive thresholds.
+- `percentile` — **causal percentile rank** of `score` over the recent
+  `calibrationWindow` (default 8192) scores, in `[0, 1]`; comparable across
+  series and suitable for global thresholding.
+- `threshold`, `confidence`, `isAnomaly`, `attribution`, `driftDetected`.
+
 ## Capabilities
 
-- **Streaming anomaly detection** — RRCF via trcf-ts, < 1ms per point
+- **Streaming anomaly detection** — RRCF (`trcf-ts`) + causal robust residual
+  detector: rolling median/IQR point z, seasonal phase residual with online
+  period inference (24h / 7d / 1h from timestamps), fast+long dual residual
+  windows, first-difference shift z, warmup ramp; 0.15 ms/point on NAB
+- **Causal score calibration** — percentile output in `[0, 1]` with tie-break,
+  persisted in state; raised official NAB Standard score from 1.67 to 54.39
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
-- **40+ forecasting models** — ARIMA, ETS, Theta, TBATS, GARCH, VAR via anofox-forecast
-- **Three calibration modes** — Forecast-Guided, Anomaly-Guided, Joint Confidence
-- **Framework-agnostic charts** — `ChartData` output compatible with any visualization library
-- **TimesFM (optional)** — Google Research's foundation model for zero-shot forecasting
+- **Forecasting with fallback** — 40+ models via anofox-forecast with
+  deterministic fallback chain (`AutoForecaster -> AutoARIMA -> Theta ->
+  Naive`); input validation and interval degradation
+- **Three calibration modes** — Forecast-Guided, Anomaly-Guided, Joint
+  Confidence
+- **Framework-agnostic charts** — `ChartData` output compatible with any
+  visualization library
+- **TimesFM 2.x (optional)** — Google Research's foundation model for
+  zero-shot forecasting (Node + Browser adapters, lazy loading, DI seams)
 - **State persistence** — versioned serialization for hot-reload
+
+## Benchmark & verification
+
+| Resource | Result |
+|----------|--------|
+| NAB official (Standard / Low FP / Low FN) | **54.39 / 47.05 / 59.62** (RCF reference: 51.7 / 38.4 / 59.7) |
+| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2113 / 0.5994 / 0.2673 / 0.2556 / 0.9369 |
+| Unit tests | 283 tests, zero module mocks of SUT |
+| Coverage (core) | 99.53% stmts / 97.32% branch / 100% funcs / 99.89% lines |
+| Browser tests | 10 tests in real headless Chromium |
+| Performance | 0.15 ms/point (NAB, detection only) |
+
+See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables and
+[`benchmarks/nab/`](benchmarks/nab/README.md) for exact reproduction steps.
 
 ## Philosophy
 
 **The library outputs confidence — you decide.** No hardcoded alert levels.
-No opinionated notification pipelines. Just a `jointConfidence` number and
-rich diagnostic data (attribution, drift, predictions, residuals).
+No opinionated notification pipelines. Just a `jointConfidence` number (and a
+calibrated `percentile` for streaming thresholds) plus rich diagnostic data
+(attribution, drift, predictions, residuals).
 
 ## Project Structure
 
@@ -62,8 +97,8 @@ anomaly-detector/
 ├── packages/
 │   ├── anomaly-detector-core/    # Core analysis engine
 │   │   ├── src/
-│   │   │   ├── detect/           # TrcfDetector + Attribution + Drift
-│   │   │   ├── forecast/         # AnofoxForecaster + AutoModelSelector
+│   │   │   ├── detect/           # TrcfDetector, RobustResidualDetector, Attribution, Drift
+│   │   │   ├── forecast/         # AnofoxForecaster + Browser adapter + AutoModelSelector
 │   │   │   ├── calibrate/        # 3 calibration modes
 │   │   │   ├── visualize/        # Framework-agnostic ChartData
 │   │   │   ├── utils/            # classifyByLevels + suppressFlapping
@@ -72,20 +107,28 @@ anomaly-detector/
 │   │   └── test/
 │   ├── anomaly-detector-node/    # TimesFM Node.js adapter
 │   └── anomaly-detector-web/     # TimesFM Browser adapter
+├── benchmarks/
+│   └── nab/                      # Reproducible NAB runner + evaluator
 ├── docs/
 │   ├── ARCHITECTURE.md
+│   ├── ACCEPTANCE.md             # Per-feature scientific checks & gate criteria
+│   ├── BENCHMARK.md              # NAB results, leaderboard & experiments
+│   ├── RESEARCH.md               # Literature, competitor analysis, SOTA roadmap
 │   └── index.html                # GitHub Pages landing
 └── .github/workflows/
-    ├── _quality.yml              # Reusable lint + typecheck + test
+    ├── _quality.yml              # Reusable lint + typecheck + test + browser
     ├── ci.yml                    # CI + GitHub Pages
     └── release.yml               # npm publish (OIDC)
 ```
 
-## Documentation & Reports
+## Documentation
 
 | Resource | Link |
 |----------|------|
 | Architecture | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Research & SOTA roadmap | [docs/RESEARCH.md](docs/RESEARCH.md) |
+| Benchmark report | [docs/BENCHMARK.md](docs/BENCHMARK.md) |
+| Acceptance criteria | [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) |
 | Coverage Report | [agentix-e.github.io/anomaly-detector/coverage/](https://agentix-e.github.io/anomaly-detector/coverage/) |
 | GitHub Pages | [agentix-e.github.io/anomaly-detector/](https://agentix-e.github.io/anomaly-detector/) |
 
@@ -96,7 +139,8 @@ pnpm install
 pnpm -r lint          # ESLint across all packages
 pnpm -r typecheck     # TypeScript type checking
 pnpm -r test          # Run all tests
-pnpm -r test:coverage # Tests with coverage reports
+pnpm -r test:coverage # Tests with coverage reports (>=95% per dimension)
+pnpm -r build         # Build all packages
 ```
 
 ## License

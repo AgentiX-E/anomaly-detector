@@ -1,8 +1,11 @@
 /**
- * TrcfDetector — wraps @beshu-tech/trcf-ts with attribution and drift detection.
+ * TrcfDetector — streaming anomaly detector combining Random Cut Forest with
+ * robust seasonal/point residual signals.
  *
- * Supports both univariate and multivariate scenarios. Multivariate mode is
- * auto-detected when DataPoint.dimensions is present AND non-empty.
+ * The RRCF component (@beshu-tech/trcf-ts) provides multivariate correlation
+ * detection; the robust residual detector adds contextual and seasonal
+ * sensitivity with causal, distribution-free statistics. Attribution for
+ * multivariate points is computed without mutating detector state.
  *
  * @module detect/trcf-detector
  */
@@ -19,7 +22,15 @@ import type {
   IDetector,
 } from '../types.js'
 import { DimensionAttributor } from './attribution.js'
-import { DriftDetector } from './drift.js'
+import { DriftDetector, type DriftConfig } from './drift.js'
+import {
+  RollingWindow,
+  RobustResidualDetector,
+  gradeFromScore,
+  saturateZ,
+  type RobustConfigInput,
+  type RobustSignal,
+} from './robust.js'
 
 export interface TrcfDetectorConfig {
   windowSize: number
@@ -29,6 +40,11 @@ export interface TrcfDetectorConfig {
   attributionEnabled: boolean
   driftEnabled: boolean
   driftDetector: 'adwin' | 'kswin'
+  driftConfig?: Partial<DriftConfig>
+  /** Enable the robust seasonal/point residual signals (default true). */
+  robust: boolean
+  /** Robust detector tuning. */
+  robustConfig?: RobustConfigInput
 }
 
 const DEFAULT_CONFIG: TrcfDetectorConfig = {
@@ -39,6 +55,35 @@ const DEFAULT_CONFIG: TrcfDetectorConfig = {
   attributionEnabled: true,
   driftEnabled: true,
   driftDetector: 'adwin',
+  robust: true,
+}
+
+interface SerializedState {
+  version?: number
+  config: Partial<TrcfDetectorConfig>
+  isMultivariate?: boolean
+  dimensionNames?: string[]
+  trcfState?: unknown
+  driftState?: unknown
+  robustState?: unknown
+  robustStates?: Record<string, unknown>
+  scoreHistory?: number[]
+  lastProcessedTimestamp?: number | null
+}
+
+function validateConfig(config: TrcfDetectorConfig): void {
+  if (!Number.isInteger(config.windowSize) || config.windowSize < 4) {
+    throw new RangeError('windowSize must be an integer >= 4')
+  }
+  if (!Number.isFinite(config.anomalyRate) || config.anomalyRate <= 0 || config.anomalyRate >= 1) {
+    throw new RangeError('anomalyRate must be in (0, 1)')
+  }
+  if (!Number.isInteger(config.numberOfTrees) || config.numberOfTrees < 1) {
+    throw new RangeError('numberOfTrees must be a positive integer')
+  }
+  if (config.driftDetector !== 'adwin' && config.driftDetector !== 'kswin') {
+    throw new RangeError('driftDetector must be "adwin" or "kswin"')
+  }
 }
 
 export class TrcfDetector implements IDetector {
@@ -48,72 +93,87 @@ export class TrcfDetector implements IDetector {
   private driftDetector: DriftDetector | null
   private dimensionNames: string[] = []
   private isMultivariate = false
+  private robustDetector: RobustResidualDetector
+  private robustByDimension = new Map<string, RobustResidualDetector>()
+  private scoreHistory = new RollingWindow(512)
+  private lastProcessedTimestamp: number | null = null
+  private recentDimensionPoints: DataPoint[] = []
 
   constructor(config?: Partial<TrcfDetectorConfig>) {
     this.config = { ...DEFAULT_CONFIG, ...config }
-    const trcfConfig = {
-      anomalyRate: this.config.anomalyRate,
-      windowSize: this.config.windowSize,
-      numberOfTrees: this.config.numberOfTrees,
-      normalize: this.config.normalize,
-    }
-    this.detector = createTimeSeriesDetector(trcfConfig)
+    validateConfig(this.config)
+    this.detector = createTimeSeriesDetector(this.trcfOptions())
     this.attributor = this.config.attributionEnabled ? new DimensionAttributor() : null
     this.driftDetector = this.config.driftEnabled
-      ? new DriftDetector(this.config.driftDetector)
+      ? new DriftDetector(this.config.driftDetector, this.config.driftConfig)
       : null
+    this.robustDetector = new RobustResidualDetector(this.config.robustConfig)
   }
 
-  detect(point: DataPoint, _context: DataPoint[]): DetectionResult {
-    this.ensureDetectorType(point)
-    const inputArray = this.toInputArray(point)
-    const raw = this.detector.detect(inputArray, point.timestamp)
-
-    let driftDetected = false
-    let driftDetails = undefined
-    if (this.driftDetector) {
-      const driftResult = this.driftDetector.update(point.value)
-      driftDetected = driftResult.detected
-      driftDetails = driftResult.detected ? driftResult.info : undefined
-    }
-
-    // Compute attribution for multivariate only
-    const attribution = this.computeAttribution(point, inputArray, raw.score)
-
-    return {
-      isAnomaly: raw.isAnomaly,
-      grade: raw.grade,
-      score: raw.score,
-      threshold: raw.threshold,
-      confidence: raw.confidence,
-      attribution,
-      driftDetected,
-      driftDetails,
-      detectedAt: Date.now(),
-    }
+  detect(point: DataPoint, context: DataPoint[] = []): DetectionResult {
+    this.ingestContext(point, context)
+    return this.processPoint(point)
   }
 
   getState(): Uint8Array {
-    const state = {
+    const robustStates: Record<string, unknown> = {}
+    for (const [name, det] of this.robustByDimension) robustStates[name] = det.getState()
+    const state: SerializedState = {
+      version: 2,
       config: this.config,
       isMultivariate: this.isMultivariate,
       dimensionNames: this.dimensionNames,
       trcfState: this.detector.getState(),
       driftState: this.driftDetector?.getState() ?? null,
+      robustState: this.robustDetector.getState(),
+      robustStates,
+      scoreHistory: this.scoreHistory.values(),
+      lastProcessedTimestamp: this.lastProcessedTimestamp,
     }
     return new TextEncoder().encode(JSON.stringify(state))
   }
 
   setState(state: Uint8Array): void {
-    const parsed = JSON.parse(new TextDecoder().decode(state))
-    this.config = { ...DEFAULT_CONFIG, ...parsed.config }
+    let parsed: SerializedState
+    try {
+      parsed = JSON.parse(new TextDecoder().decode(state)) as SerializedState
+    } catch {
+      throw new Error('Invalid detector state: expected JSON-encoded Uint8Array')
+    }
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('Invalid detector state: expected an object')
+    }
+    if (parsed.version !== undefined && parsed.version !== 2 && parsed.version !== 1) {
+      throw new Error(`Unsupported detector state version: ${parsed.version}`)
+    }
+    this.config = { ...DEFAULT_CONFIG, ...(parsed.config ?? {}) }
+    validateConfig(this.config)
     this.isMultivariate = parsed.isMultivariate ?? false
-    this.dimensionNames = parsed.dimensionNames ?? []
+    this.dimensionNames = Array.isArray(parsed.dimensionNames) ? parsed.dimensionNames : []
     this.attributor = this.config.attributionEnabled ? new DimensionAttributor() : null
     this.recreateDetector()
     this.driftDetector = this.config.driftEnabled
-      ? (parsed.driftState ? DriftDetector.fromState(parsed.driftState) : new DriftDetector(this.config.driftDetector))
+      ? (parsed.driftState ? DriftDetector.fromState(parsed.driftState as Record<string, unknown>) : new DriftDetector(this.config.driftDetector, this.config.driftConfig))
       : null
+    this.robustDetector = new RobustResidualDetector(this.config.robustConfig)
+    if (parsed.robustState) {
+      this.robustDetector.setState(parsed.robustState as ReturnType<RobustResidualDetector['getState']>)
+    }
+    this.robustByDimension.clear()
+    if (this.isMultivariate && parsed.robustStates) {
+      for (const name of this.dimensionNames) {
+        const dimState = parsed.robustStates[name]
+        if (dimState) {
+          const det = new RobustResidualDetector(this.config.robustConfig)
+          det.setState(dimState as ReturnType<RobustResidualDetector['getState']>)
+          this.robustByDimension.set(name, det)
+        }
+      }
+    }
+    this.scoreHistory.reset()
+    for (const score of parsed.scoreHistory ?? []) this.scoreHistory.push(score)
+    this.lastProcessedTimestamp = parsed.lastProcessedTimestamp ?? null
+    this.recentDimensionPoints = []
   }
 
   reset(): void {
@@ -122,19 +182,53 @@ export class TrcfDetector implements IDetector {
     this.recreateDetector()
     this.driftDetector?.reset()
     this.attributor = this.config.attributionEnabled ? new DimensionAttributor() : null
+    this.robustDetector = new RobustResidualDetector(this.config.robustConfig)
+    this.robustByDimension.clear()
+    this.scoreHistory.reset()
+    this.lastProcessedTimestamp = null
+    this.recentDimensionPoints = []
   }
 
-  private recreateDetector(): void {
-    const tc = {
+  private trcfOptions() {
+    return {
       anomalyRate: this.config.anomalyRate,
       windowSize: this.config.windowSize,
       numberOfTrees: this.config.numberOfTrees,
       normalize: this.config.normalize,
     }
+  }
+
+  private recreateDetector(): void {
     if (this.isMultivariate && this.dimensionNames.length > 0) {
-      this.detector = createMultiVariateDetector({ ...tc, dimensions: this.dimensionNames.length } as any)
+      this.detector = createMultiVariateDetector(this.trcfOptions())
     } else {
-      this.detector = createTimeSeriesDetector(tc)
+      this.detector = createTimeSeriesDetector(this.trcfOptions())
+    }
+  }
+
+  /**
+   * Warm the detector from historical context, skipping points already
+   * processed or at/after the timestamp of the current point.
+   */
+  private ingestContext(point: DataPoint, context: DataPoint[]): void {
+    if (!Array.isArray(context) || context.length === 0) return
+    const targetTs = Number.isFinite(point.timestamp) ? point.timestamp : Infinity
+    const fresh: DataPoint[] = []
+    for (let i = context.length - 1; i >= 0; i--) {
+      const candidate = context[i]!
+      if (!candidate || !Number.isFinite(candidate.value) || !Number.isFinite(candidate.timestamp)) continue
+      if (candidate.timestamp >= targetTs) continue
+      if (this.lastProcessedTimestamp !== null && candidate.timestamp <= this.lastProcessedTimestamp) {
+        // Context is normally sorted ascending; stop scanning once history is reached.
+        if (i === context.length - 1 || context[i + 1]!.timestamp >= candidate.timestamp) break
+        continue
+      }
+      fresh.push(candidate)
+    }
+    fresh.reverse()
+    for (const historical of fresh) {
+      this.ensureDetectorType(historical)
+      this.processPoint(historical, false)
     }
   }
 
@@ -145,6 +239,10 @@ export class TrcfDetector implements IDetector {
       this.dimensionNames = Object.keys(dims)
       this.isMultivariate = true
       this.recreateDetector()
+      this.robustByDimension.clear()
+      for (const name of this.dimensionNames) {
+        this.robustByDimension.set(name, new RobustResidualDetector(this.config.robustConfig))
+      }
     }
   }
 
@@ -156,18 +254,167 @@ export class TrcfDetector implements IDetector {
     })
   }
 
+  private processPoint(point: DataPoint, emit = true): DetectionResult {
+    this.ensureDetectorType(point)
+    const inputArray = this.toInputArray(point)
+    const raw = this.detector.detect(inputArray, point.timestamp)
+
+    let driftResult: { detected: boolean; info?: import('../types.js').DriftInfo } = { detected: false }
+    if (this.driftDetector) {
+      driftResult = this.driftDetector.update(point.value, point.timestamp)
+    }
+
+    let robustSignal: RobustSignal = { score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, period: 0 }
+    let attribution: DimensionAttribution[] = []
+
+    if (this.config.robust) {
+      if (this.isMultivariate) {
+        robustSignal = this.processMultivariateRobust(point)
+        attribution = this.computeAttribution(point, inputArray)
+      } else {
+        robustSignal = this.robustDetector.update(point.value, point.timestamp)
+      }
+    } else if (this.isMultivariate) {
+      attribution = this.computeAttribution(point, inputArray)
+    }
+
+    if (this.isMultivariate) {
+      this.recentDimensionPoints.push(point)
+      if (this.recentDimensionPoints.length > 64) this.recentDimensionPoints.shift()
+    }
+
+    this.lastProcessedTimestamp = Number.isFinite(point.timestamp)
+      ? Math.max(this.lastProcessedTimestamp ?? -Infinity, point.timestamp)
+      : this.lastProcessedTimestamp
+
+    // Adaptive threshold on the robust grade. Before enough history exists,
+    // require a high grade to avoid cold-start false positives.
+    const threshold = this.scoreHistory.size >= 32
+      ? Math.max(0.5, this.scoreHistory.quantile(1 - this.config.anomalyRate))
+      : 0.8
+    const grade = this.config.robust ? robustSignal.grade : raw.grade
+    const isAnomaly = this.config.robust
+      ? (grade > threshold && grade > 0) || (this.isMultivariate && raw.isAnomaly)
+      : raw.isAnomaly
+    const confidence = this.config.robust
+      ? Math.max(grade, grade > threshold ? 1 : 0, raw.confidence * 0.5)
+      : raw.confidence
+
+    if (this.config.robust) this.scoreHistory.push(grade)
+
+    const percentile = this.config.robust ? robustSignal.percentile : raw.grade
+    if (!emit) return {
+      isAnomaly,
+      grade,
+      score: this.config.robust ? robustSignal.score : raw.score,
+      percentile,
+      threshold,
+      confidence: Math.min(1, confidence),
+      attribution: [],
+      driftDetected: driftResult.detected,
+      driftDetails: driftResult.detected ? driftResult.info : undefined,
+      detectedAt: Number.isFinite(point.timestamp) ? point.timestamp : Date.now(),
+    }
+
+    return {
+      isAnomaly,
+      grade,
+      score: this.config.robust ? robustSignal.score : raw.score,
+      percentile,
+      threshold,
+      confidence: Math.min(1, confidence),
+      attribution,
+      driftDetected: driftResult.detected,
+      driftDetails: driftResult.detected ? driftResult.info : undefined,
+      detectedAt: Date.now(),
+      metadata: this.config.robust
+        ? {
+            trcfScore: raw.score,
+            trcfGrade: raw.grade,
+            robustScore: robustSignal.score,
+            pointZ: robustSignal.pointZ,
+            seasonalZ: robustSignal.seasonalZ,
+            diffZ: robustSignal.diffZ,
+            seasonalDiffZ: robustSignal.seasonalDiffZ,
+            seasonalPeriod: robustSignal.period,
+          }
+        : undefined,
+    }
+  }
+
+  private processMultivariateRobust(point: DataPoint): RobustSignal {
+    let maxScore = 0
+    let maxGrade = 0
+    let maxPercentile = 0
+    let maxPointZ = 0
+    let maxSeasonalZ = 0
+    let maxDiffZ = 0
+    let maxSeasonalDiffZ = 0
+    let period = 0
+    const scores: number[] = []
+    for (const name of this.dimensionNames) {
+      const value = point.dimensions?.[name]
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue
+      let det = this.robustByDimension.get(name)
+      if (!det) {
+        det = new RobustResidualDetector(this.config.robustConfig)
+        this.robustByDimension.set(name, det)
+      }
+      const signal = det.update(value, point.timestamp)
+      scores.push(signal.score)
+      if (signal.score > maxScore) {
+        maxScore = signal.score
+        maxGrade = signal.grade
+      }
+      maxPercentile = Math.max(maxPercentile, signal.percentile)
+      maxPointZ = Math.max(maxPointZ, signal.pointZ)
+      maxSeasonalZ = Math.max(maxSeasonalZ, signal.seasonalZ)
+      maxDiffZ = Math.max(maxDiffZ, signal.diffZ)
+      maxSeasonalDiffZ = Math.max(maxSeasonalDiffZ, signal.seasonalDiffZ)
+      period = Math.max(period, signal.period)
+    }
+    if (scores.length === 0) {
+      return { score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, period }
+    }
+    const meanScore = scores.reduce((a, b) => a + b, 0) / scores.length
+    const combined = 0.75 * maxScore + 0.25 * meanScore
+    return {
+      score: combined,
+      grade: Math.max(maxGrade, gradeFromScore(combined)),
+      percentile: maxPercentile,
+      pointZ: maxPointZ,
+      seasonalZ: maxSeasonalZ,
+      diffZ: maxDiffZ,
+      seasonalDiffZ: maxSeasonalDiffZ,
+      period,
+    }
+  }
+
   private computeAttribution(
     point: DataPoint,
-    inputArray: number[],
-    baselineScore: number
+    inputArray: number[]
   ): DimensionAttribution[] {
     if (!this.attributor || !this.isMultivariate) return []
+    const context = this.recentDimensionPoints.slice(0, -1)
+    // Stateless score over rolling robust deviations; masking a dimension
+    // therefore cannot mutate the RRCF forest or any online statistics.
+    const scoreFn = (values: number[]): number => {
+      let score = 0
+      for (let i = 0; i < this.dimensionNames.length; i++) {
+        const name = this.dimensionNames[i]!
+        const det = this.robustByDimension.get(name)
+        if (!det) continue
+        score += saturateZ(det.deviationZ(values[i] ?? 0))
+      }
+      return score
+    }
+    const baseline = scoreFn(inputArray)
     return this.attributor.compute(
       point,
-      [] as DataPoint[],
+      context,
       inputArray,
-      baselineScore,
-      (arr, ts) => this.detector.detect(arr, ts).score
+      baseline,
+      (arr) => scoreFn(arr)
     )
   }
 }

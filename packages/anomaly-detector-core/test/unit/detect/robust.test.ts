@@ -1,0 +1,342 @@
+/**
+ * RobustResidualDetector — exact order statistics, seasonal residual signals,
+ * phase alignment, config validation, and state persistence.
+ */
+import { describe, it, expect } from 'vitest'
+import {
+  RollingWindow,
+  RobustResidualDetector,
+  inferSeasonalPeriod,
+  saturateZ,
+  gradeFromScore,
+} from '../../../src/detect/robust.js'
+
+describe('RollingWindow', () => {
+  it('validates capacity', () => {
+    expect(() => new RollingWindow(0)).toThrow(RangeError)
+    expect(() => new RollingWindow(2.5)).toThrow(RangeError)
+  })
+
+  it('returns neutral values when empty', () => {
+    const w = new RollingWindow(4)
+    expect(w.size).toBe(0)
+    expect(w.quantile(0.5)).toBe(0)
+    expect(w.median()).toBe(0)
+    expect(w.robustScale()).toBe(0)
+    expect(w.values()).toEqual([])
+  })
+
+  it('ignores non-finite pushes and supports eviction', () => {
+    const w = new RollingWindow(3)
+    w.push(1)
+    w.push(Number.NaN)
+    w.push(Number.POSITIVE_INFINITY)
+    w.push(3)
+    w.push(2)
+    expect(w.size).toBe(3)
+    expect(w.values()).toEqual([1, 3, 2])
+    w.push(10)
+    expect(w.values()).toEqual([3, 2, 10])
+    expect(w.median()).toBe(3)
+  })
+
+  it('computes exact interpolated quantiles', () => {
+    const w = new RollingWindow(5)
+    for (const v of [10, 20, 30, 40, 50]) w.push(v)
+    expect(w.quantile(0)).toBe(10)
+    expect(w.quantile(1)).toBe(50)
+    expect(w.quantile(0.1)).toBe(14)
+    expect(w.quantile(0.25)).toBe(20)
+    expect(w.quantile(0.5)).toBe(30)
+    expect(w.quantile(0.9)).toBe(46)
+    expect(w.quantile(0.5)).toBe(w.median())
+  })
+
+  it('computes average percentile ranks including ties', () => {
+    const w = new RollingWindow(4)
+    expect(w.rankPercentile(1)).toBe(0)
+    for (const v of [1, 2, 2, 3]) w.push(v)
+    expect(w.rankPercentile(0)).toBe(0)
+    expect(w.rankPercentile(1)).toBe(0.25)
+    expect(w.rankPercentile(2)).toBe(0.625)
+    expect(w.rankPercentile(3)).toBe(1)
+    expect(w.rankPercentile(4)).toBe(1)
+  })
+
+  it('falls back to 10-90 spread when IQR collapses', () => {
+    const w = new RollingWindow(10)
+    for (let i = 0; i < 8; i++) w.push(5)
+    w.push(1)
+    w.push(9)
+    const scale = w.robustScale()
+    expect(scale).toBeGreaterThan(0)
+    // q25=q75=5 → IQR=0, q10=5, q90=5 → scale near floor but >0
+    expect(Number.isFinite(scale)).toBe(true)
+  })
+
+  it('serializes and restores', () => {
+    const w = new RollingWindow(4)
+    for (const v of [4, 2, 8, 1]) w.push(v)
+    const json = w.toJSON()
+    expect(json.capacity).toBe(4)
+    const restored = RollingWindow.fromJSON(json)
+    expect(restored.values()).toEqual(w.values())
+    expect(restored.median()).toBe(w.median())
+    restored.reset()
+    expect(restored.size).toBe(0)
+  })
+})
+
+describe('inferSeasonalPeriod', () => {
+  it('returns 0 for invalid deltas', () => {
+    expect(inferSeasonalPeriod(0)).toBe(0)
+    expect(inferSeasonalPeriod(-1)).toBe(0)
+    expect(inferSeasonalPeriod(Number.NaN)).toBe(0)
+  })
+
+  it('infers daily seasonality for 5-minute, hourly and 30-minute data', () => {
+    expect(inferSeasonalPeriod(5 * 60_000)).toBe(288)
+    expect(inferSeasonalPeriod(60 * 60_000)).toBe(24)
+    expect(inferSeasonalPeriod(30 * 60_000)).toBe(48)
+  })
+
+  it('falls back to hourly seasonality for very fine sampling', () => {
+    expect(inferSeasonalPeriod(60_000)).toBe(60)
+  })
+
+  it('uses weekly seasonality for bi-daily sampling and returns 0 when too coarse', () => {
+    expect(inferSeasonalPeriod(86_400_000 * 2)).toBe(4)
+    expect(inferSeasonalPeriod(86_400_000 * 7)).toBe(0)
+  })
+})
+
+describe('RobustResidualDetector', () => {
+  it('validates configuration', () => {
+    expect(() => new RobustResidualDetector({ windowSize: 4 })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ seasonalCycles: 0 })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ minHistory: 0 })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ seasonalPeriod: -1 })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ weights: { point: Number.NaN } })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ weights: { seasonal: -2 } })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ timeAligned: 'yes' as never })).toThrow(TypeError)
+    expect(() => new RobustResidualDetector({ calibrationWindow: 8 })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ calibrationWindow: 32.5 })).toThrow(RangeError)
+  })
+
+  it('returns neutral signal for non-finite values without mutating state', () => {
+    const det = new RobustResidualDetector({ seasonalPeriod: 4 })
+    const before = det.sampleCount
+    const sig = det.update(Number.NaN, 0)
+    expect(sig).toEqual({ score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, period: 4 })
+    expect(det.sampleCount).toBe(before)
+    expect(det.seasonalPeriod).toBe(4)
+  })
+
+  it('computes a point z-score once history is available', () => {
+    const det = new RobustResidualDetector({ windowSize: 64, minHistory: 8, seasonalPeriod: 0 })
+    for (let i = 0; i < 30; i++) det.update(i % 2 === 0 ? 10 : 11, i)
+    const sig = det.update(100, 31)
+    expect(sig.pointZ).toBeGreaterThan(10)
+    expect(sig.score).toBeGreaterThan(0)
+    expect(sig.grade).toBeGreaterThan(0)
+    expect(sig.grade).toBeLessThan(1)
+    expect(det.deviationZ(100)).toBeGreaterThan(10)
+    expect(det.deviationZ(Number.NaN)).toBe(0)
+  })
+
+  it('detects seasonal residuals using explicit period and timestamp phases', () => {
+    const det = new RobustResidualDetector({ windowSize: 128, minHistory: 4, seasonalPeriod: 4 })
+    // Repeat a clear seasonal cycle several times.
+    const base = [10, 30, 20, 5]
+    for (let c = 0; c < 12; c++) {
+      for (let p = 0; p < 4; p++) det.update(base[p]! + (c % 2) * 0.1, c * 4 + p)
+    }
+    expect(det.seasonalPeriod).toBe(4)
+    const sig = det.update(100, 100)
+    expect(sig.seasonalZ).toBeGreaterThan(10)
+    expect(sig.score).toBeGreaterThan(0.5)
+    expect(sig.period).toBe(4)
+    // Subsequent low value is normal
+    const normal = det.update(30, 101)
+    expect(normal.score).toBeLessThan(sig.score)
+  })
+
+  it('infers period online from timestamps and ramps during warmup', () => {
+    const det = new RobustResidualDetector({ windowSize: 64, minHistory: 4 })
+    let lastScore = 0
+    for (let i = 0; i < 600; i++) {
+      const sig = det.update(50 + Math.sin((i / 288) * Math.PI * 2) * 5, i * 5 * 60_000)
+      lastScore = sig.score
+      if (i === 1) expect(sig.period).toBe(288)
+      if (i === 0) expect(sig.score).toBeCloseTo(0, 6)
+    }
+    expect(lastScore).toBeGreaterThanOrEqual(0)
+    expect(det.seasonalPeriod).toBe(288)
+  })
+
+  it('supports time-aligned phases across gaps and backward timestamps', () => {
+    const det = new RobustResidualDetector({
+      windowSize: 64,
+      minHistory: 4,
+      seasonalPeriod: 24,
+      timeAligned: true,
+    })
+    let t = 0
+    for (let i = 0; i < 80; i++) {
+      const sig = det.update(20 + Math.sin((i % 24) / 24 * Math.PI * 2) * 10, t)
+      expect(sig.period).toBe(24)
+      t += i === 30 ? 3 * 3_600_000 : 3_600_000
+      if (i === 50) t -= 3_600_000 // backward timestamp branch
+    }
+    const sig = det.update(500, t + 3_600_000)
+    expect(sig.score).toBeGreaterThan(0)
+  })
+
+  it('round-trips state including long-horizon residuals', () => {
+    const det = new RobustResidualDetector({ windowSize: 32, minHistory: 4, seasonalPeriod: 4 })
+    for (let i = 0; i < 100; i++) det.update(10 + (i % 4), i)
+    const state = det.getState()
+    expect(state.phaseClock).toBeTypeOf('number')
+
+    const restored = new RobustResidualDetector({ windowSize: 32, minHistory: 4 })
+    restored.setState(state)
+    expect(restored.sampleCount).toBe(det.sampleCount)
+    expect(restored.seasonalPeriod).toBe(4)
+    const a = det.update(50, 101)
+    const b = restored.update(50, 101)
+    expect(b.score).toBeCloseTo(a.score, 8)
+
+    // Legacy state without long-horizon window
+    const legacy = { ...state, longResidualWindow: undefined }
+    const legacyDet = new RobustResidualDetector({ windowSize: 32, minHistory: 4 })
+    legacyDet.setState(legacy)
+    expect(legacyDet.sampleCount).toBe(100)
+
+    // Mismatched phase array is rebuilt
+    const mismatch = { ...state, phases: [] }
+    const mismatchDet = new RobustResidualDetector({ windowSize: 32, minHistory: 4 })
+    mismatchDet.setState(mismatch)
+    expect(mismatchDet.sampleCount).toBe(100)
+  })
+
+  it('rejects unsupported state versions', () => {
+    const det = new RobustResidualDetector()
+    expect(() => det.setState({ version: 2 } as never)).toThrow(/Unsupported/)
+  })
+
+  it('resets all internal buffers', () => {
+    const det = new RobustResidualDetector({ seasonalPeriod: 4 })
+    for (let i = 0; i < 50; i++) det.update(10 + (i % 4), i)
+    det.reset()
+    expect(det.sampleCount).toBe(0)
+    expect(det.seasonalPeriod).toBe(4)
+    expect(det.update(10, 1000).score).toBeLessThan(0.1)
+  })
+
+  it('resets inferred period tracking when configured without explicit period', () => {
+    const det = new RobustResidualDetector()
+    for (let i = 0; i < 100; i++) det.update(10, i * 5 * 60_000)
+    expect(det.seasonalPeriod).toBe(288)
+    det.reset()
+    expect(det.sampleCount).toBe(0)
+    // period remains inferred but buffers were cleared
+    expect(det.seasonalPeriod).toBe(288)
+  })
+
+  it('saturateZ and gradeFromScore clamp safely', () => {
+    expect(saturateZ(Number.NaN)).toBe(0)
+    expect(saturateZ(-5)).toBe(0)
+    expect(saturateZ(0)).toBe(0)
+    expect(saturateZ(1e12)).toBeCloseTo(Math.log1p(1e12), 6)
+    expect(gradeFromScore(Number.NaN)).toBe(0)
+    expect(gradeFromScore(-1)).toBe(0)
+    expect(gradeFromScore(1)).toBeCloseTo(1 - Math.exp(-1), 6)
+  })
+})
+
+describe('RobustResidualDetector — additional branches', () => {
+  it('bounds the recent-delta buffer when no cycle can be inferred', () => {
+    const det = new RobustResidualDetector({ windowSize: 32, minHistory: 4 })
+    for (let i = 0; i < 50; i++) det.update(10, i) // 1ms deltas → no supported cycle
+    expect(det.seasonalPeriod).toBe(0)
+    const state = det.getState()
+    expect(state.timestamps!.length).toBeLessThanOrEqual(32)
+  })
+
+  it('uses time-aligned phases with inferred cycle and gaps', () => {
+    const det = new RobustResidualDetector({ windowSize: 64, minHistory: 4, timeAligned: true })
+    let t = 0
+    for (let i = 0; i < 400; i++) {
+      det.update(10 + Math.sin((i % 288) / 288 * Math.PI * 2) * 3, t)
+      t += i === 200 ? 60 * 60_000 : 5 * 60_000
+    }
+    expect(det.seasonalPeriod).toBe(288)
+    const sig = det.update(500, t)
+    expect(sig.score).toBeGreaterThan(0)
+  })
+
+  it('resets a fresh detector with no inferred period', () => {
+    const det = new RobustResidualDetector()
+    det.reset()
+    expect(det.sampleCount).toBe(0)
+    expect(det.seasonalPeriod).toBe(0)
+  })
+
+  it('calibrates scores causally into a bounded percentile', () => {
+    const det = new RobustResidualDetector({ windowSize: 64, minHistory: 8, seasonalPeriod: 0, calibrationWindow: 64 })
+    const percentiles: number[] = []
+    for (let i = 0; i < 40; i++) percentiles.push(det.update(i % 2 === 0 ? 10 : 11, i).percentile)
+    for (const p of percentiles) {
+      expect(p).toBeGreaterThanOrEqual(0)
+      expect(p).toBeLessThanOrEqual(1)
+    }
+    const spike = det.update(1000, 40)
+    expect(spike.percentile).toBeGreaterThan(0.95)
+    expect(spike.percentile).toBeLessThanOrEqual(1)
+    // A second plateau point has a smaller innovation but remains high-rank.
+    const plateau = det.update(1000.5, 41)
+    expect(plateau.percentile).toBeGreaterThan(0.9)
+    expect(plateau.percentile).toBeLessThanOrEqual(1)
+  })
+
+  it('persists and restores the calibration history and tolerates legacy state', () => {
+    const det = new RobustResidualDetector({ windowSize: 32, minHistory: 4, calibrationWindow: 32 })
+    for (let i = 0; i < 20; i++) det.update(i % 3, i)
+    const restored = new RobustResidualDetector({ windowSize: 32, minHistory: 4, calibrationWindow: 32 })
+    restored.setState(det.getState())
+    expect(restored.getState().calibrationWindow).toEqual(det.getState().calibrationWindow)
+    const a = det.update(99, 20)
+    const b = restored.update(99, 20)
+    expect(b.percentile).toBeCloseTo(a.percentile, 12)
+
+    const legacy = new RobustResidualDetector()
+    const state = det.getState() as Record<string, unknown>
+    delete state.calibrationWindow
+    legacy.setState(state as never)
+    expect(legacy.getState().calibrationWindow).toEqual([])
+    expect(() => legacy.update(1, 1)).not.toThrow()
+  })
+
+  it('restores minimal legacy state with all optional fields missing', () => {
+    const det = new RobustResidualDetector()
+    det.setState({ version: 1, config: { windowSize: 16, seasonalPeriod: 0, seasonalCycles: 2, minHistory: 2, weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0 }, timeAligned: false }, count: 3, lastValue: null, lastTimestamp: null, timestamps: [], pointWindow: [], diffWindow: [], residualWindow: [1, 2, 3, 4, 5, 6, 7, 8], seasonalDiffWindow: [], phases: [], period: 0 } as never)
+    expect(det.sampleCount).toBe(3)
+    expect(det.getState().longResidualWindow).toEqual([1])
+
+    // Completely minimal state exercises all default fallbacks.
+    const minimal = new RobustResidualDetector()
+    minimal.setState({
+      version: 1,
+      config: {
+        windowSize: 16,
+        seasonalPeriod: 0,
+        seasonalCycles: 2,
+        minHistory: 2,
+        weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0 },
+        timeAligned: false,
+      },
+    } as never)
+    expect(minimal.sampleCount).toBe(0)
+    expect(minimal.getState().period).toBe(0)
+  })
+})

@@ -1,0 +1,582 @@
+/**
+ * RobustResidualDetector — streaming robust anomaly scoring.
+ *
+ * Combines three causal, distribution-free signals:
+ *   1. Point deviation: robust z-score against a rolling median / IQR scale.
+ *   2. Seasonal residual: deviation from the median of the same phase in
+ *      previous cycles (seasonal-naive reference), normalised by the robust
+ *      scale of recent residuals.
+ *   3. First-difference deviation: robust z-score of level shifts.
+ *
+ * All statistics are computed causally from past observations only. Media are
+ * kept in sorted arrays so quantile queries are exact and O(1); insertion and
+ * eviction are O(W) memory moves with W bounded by windowSize.
+ *
+ * The seasonal period is inferred online from timestamp deltas (24h, 7d, or
+ * 1h cycles) unless an explicit period is provided. This avoids hard-coded
+ * series lengths and adapts automatically to 5-minute, hourly, and daily data.
+ *
+ * @module detect/robust
+ */
+
+/** Residual statistics are sampled every N points to extend their horizon. */
+const RESIDUAL_SAMPLE_STRIDE = 8
+
+/** Rolling window with exact order statistics. */
+export class RollingWindow {
+  private readonly capacity: number
+  private readonly ring: number[]
+  private head = 0
+  private count = 0
+  private sorted: number[] = []
+
+  constructor(capacity: number) {
+    if (!Number.isInteger(capacity) || capacity < 1) {
+      throw new RangeError('RollingWindow capacity must be a positive integer')
+    }
+    this.capacity = capacity
+    this.ring = new Array<number>(capacity).fill(0)
+  }
+
+  get size(): number {
+    return this.count
+  }
+
+  push(value: number): void {
+    if (!Number.isFinite(value)) return
+    if (this.count === this.capacity) {
+      const old = this.ring[this.head]!
+      this.removeSorted(old)
+      this.ring[this.head] = value
+      this.head = (this.head + 1) % this.capacity
+    } else {
+      this.ring[(this.head + this.count) % this.capacity] = value
+      this.count++
+    }
+    this.insertSorted(value)
+  }
+
+  /** Linear-interpolated quantile for q in [0, 1]. */
+  quantile(q: number): number {
+    if (this.count === 0) return 0
+    if (q <= 0) return this.sorted[0]!
+    if (q >= 1) return this.sorted[this.count - 1]!
+    const pos = q * (this.count - 1)
+    const lo = Math.floor(pos)
+    const hi = Math.ceil(pos)
+    if (lo === hi) return this.sorted[lo]!
+    const frac = pos - lo
+    return this.sorted[lo]! * (1 - frac) + this.sorted[hi]! * frac
+  }
+
+  median(): number {
+    return this.quantile(0.5)
+  }
+
+  /**
+   * Average percentile rank of `value` within the window (1-based average
+   * rank divided by sample size), matching pandas `rank(pct=True)` semantics.
+   * Returns 0 for an empty window.
+   */
+  rankPercentile(value: number): number {
+    if (this.count === 0) return 0
+    if (value < this.sorted[0]!) return 0
+    if (value > this.sorted[this.count - 1]!) return 1
+    const lower = this.lowerBound(value)
+    const upper = this.upperBound(value)
+    const avgRank = (lower + 1 + upper) / 2
+    return avgRank / this.count
+  }
+
+  /** Robust scale: IQR / 1.349, with a small relative floor for degenerate windows. */
+  robustScale(): number {
+    if (this.count < 4) return 0
+    const iqr = this.quantile(0.75) - this.quantile(0.25)
+    let scale = iqr / 1.349
+    if (scale <= 1e-12) {
+      // Ties can collapse the IQR; fall back to the 10-90 range.
+      const spread = this.quantile(0.9) - this.quantile(0.1)
+      scale = spread / 2.563
+    }
+    const center = Math.abs(this.median())
+    return Math.max(scale, 1e-9 * Math.max(1, center))
+  }
+
+  values(): number[] {
+    const out: number[] = []
+    for (let i = 0; i < this.count; i++) {
+      out.push(this.ring[(this.head + i) % this.capacity]!)
+    }
+    return out
+  }
+
+  reset(): void {
+    this.head = 0
+    this.count = 0
+    this.sorted = []
+  }
+
+  toJSON(): { capacity: number; values: number[] } {
+    return { capacity: this.capacity, values: this.values() }
+  }
+
+  static fromJSON(data: { capacity: number; values: number[] }): RollingWindow {
+    const w = new RollingWindow(data.capacity)
+    for (const v of data.values) w.push(v)
+    return w
+  }
+
+  private insertSorted(value: number): void {
+    const idx = this.lowerBound(value)
+    this.sorted.splice(idx, 0, value)
+  }
+
+  private removeSorted(value: number): void {
+    const idx = this.lowerBound(value)
+    if (idx < this.sorted.length && this.sorted[idx] === value) {
+      this.sorted.splice(idx, 1)
+    }
+  }
+
+  private lowerBound(value: number): number {
+    let lo = 0
+    let hi = this.sorted.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (this.sorted[mid]! < value) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
+
+  private upperBound(value: number): number {
+    let lo = 0
+    let hi = this.sorted.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (this.sorted[mid]! <= value) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
+}
+
+/** Tunable weights for combining the robust signals. */
+export interface RobustWeights {
+  point: number
+  seasonal: number
+  diff: number
+  seasonalDiff: number
+}
+
+export interface RobustConfig {
+  /** Window for point and residual statistics. */
+  windowSize: number
+  /** Explicit seasonal period in samples; 0 = infer from timestamps. */
+  seasonalPeriod: number
+  /** Number of previous cycles kept per phase for the seasonal reference. */
+  seasonalCycles: number
+  /** Minimum samples before the point z-score is trusted. */
+  minHistory: number
+  /** Signal weights. */
+  weights: RobustWeights
+  /** Align seasonal phases by elapsed time steps instead of sample index. */
+  timeAligned: boolean
+  /** Recent score history length for causal percentile calibration. */
+  calibrationWindow: number
+}
+
+export type RobustConfigInput = Omit<Partial<RobustConfig>, 'weights'> & { weights?: Partial<RobustWeights> }
+
+export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
+  windowSize: 1024,
+  seasonalPeriod: 0,
+  seasonalCycles: 7,
+  minHistory: 16,
+  weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0 },
+  timeAligned: false,
+  calibrationWindow: 8192,
+}
+
+export interface RobustSignal {
+  /** Weighted score (unbounded, higher = more anomalous). */
+  score: number
+  /** Saturating grade in [0, 1). */
+  grade: number
+  /** Causal percentile rank of score over recent history in [0, 1]. */
+  percentile: number
+  pointZ: number
+  seasonalZ: number
+  diffZ: number
+  seasonalDiffZ: number
+  /** Inferred seasonal period in samples, or 0 when unavailable. */
+  period: number
+}
+
+interface RobustState {
+  version: 1
+  config: RobustConfig
+  count: number
+  lastValue: number | null
+  lastTimestamp: number | null
+  timestamps: number[]
+  pointWindow: number[]
+  diffWindow: number[]
+  residualWindow: number[]
+  longResidualWindow?: number[]
+  seasonalDiffWindow: number[]
+  calibrationWindow?: number[]
+  phases: number[][]
+  period: number
+  cycleMs?: number
+  deltaMs?: number
+  phaseClock?: number
+}
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = sorted.length >>> 1
+  return sorted.length % 2 === 1
+    ? sorted[mid]!
+    : (sorted[mid - 1]! + sorted[mid]!) / 2
+}
+
+function inferCycle(deltaMs: number): { period: number; cycleMs: number } {
+  if (!Number.isFinite(deltaMs) || deltaMs <= 0) return { period: 0, cycleMs: 0 }
+  const candidates = [86_400_000, 604_800_000, 3_600_000]
+  for (const cycleMs of candidates) {
+    const steps = Math.round(cycleMs / deltaMs)
+    if (steps >= 4 && steps <= 1000) return { period: steps, cycleMs }
+  }
+  return { period: 0, cycleMs: 0 }
+}
+
+/**
+ * Infer a seasonal period in samples from the sampling interval.
+ * Prefers a daily cycle, then weekly, then hourly.
+ */
+export function inferSeasonalPeriod(deltaMs: number, _sampleCount = 0): number {
+  return inferCycle(deltaMs).period
+}
+
+function sanitizeWeights(weights?: Partial<RobustWeights>): RobustWeights {
+  const merged = { ...DEFAULT_ROBUST_CONFIG.weights, ...weights }
+  for (const key of Object.keys(merged) as (keyof RobustWeights)[]) {
+    if (!Number.isFinite(merged[key]) || merged[key] < 0) {
+      throw new RangeError(`Invalid robust weight: ${key}`)
+    }
+  }
+  return merged
+}
+
+function normalizeConfig(config?: RobustConfigInput): RobustConfig {
+  const merged: RobustConfig = {
+    windowSize: config?.windowSize ?? DEFAULT_ROBUST_CONFIG.windowSize,
+    seasonalPeriod: config?.seasonalPeriod ?? DEFAULT_ROBUST_CONFIG.seasonalPeriod,
+    seasonalCycles: config?.seasonalCycles ?? DEFAULT_ROBUST_CONFIG.seasonalCycles,
+    minHistory: config?.minHistory ?? DEFAULT_ROBUST_CONFIG.minHistory,
+    weights: sanitizeWeights(config?.weights),
+    timeAligned: config?.timeAligned ?? DEFAULT_ROBUST_CONFIG.timeAligned,
+    calibrationWindow: config?.calibrationWindow ?? DEFAULT_ROBUST_CONFIG.calibrationWindow,
+  }
+  if (typeof merged.timeAligned !== 'boolean') {
+    throw new TypeError('robust.timeAligned must be a boolean')
+  }
+  if (!Number.isInteger(merged.windowSize) || merged.windowSize < 8) {
+    throw new RangeError('robust.windowSize must be an integer >= 8')
+  }
+  if (!Number.isInteger(merged.seasonalCycles) || merged.seasonalCycles < 1) {
+    throw new RangeError('robust.seasonalCycles must be an integer >= 1')
+  }
+  if (!Number.isInteger(merged.minHistory) || merged.minHistory < 1) {
+    throw new RangeError('robust.minHistory must be an integer >= 1')
+  }
+  if (!Number.isInteger(merged.seasonalPeriod) || merged.seasonalPeriod < 0) {
+    throw new RangeError('robust.seasonalPeriod must be a non-negative integer')
+  }
+  if (!Number.isInteger(merged.calibrationWindow) || merged.calibrationWindow < 16) {
+    throw new RangeError('robust.calibrationWindow must be an integer >= 16')
+  }
+  return merged
+}
+
+/**
+ * Online robust anomaly detector.
+ */
+export class RobustResidualDetector {
+  private config: RobustConfig
+  private pointWindow: RollingWindow
+  private diffWindow: RollingWindow
+  private residualWindow: RollingWindow
+  private longResidualWindow: RollingWindow
+  private seasonalDiffWindow: RollingWindow
+  private calibrationWindow: RollingWindow
+  private phases: number[][] = []
+  private count = 0
+  private lastValue: number | null = null
+  private lastTimestamp: number | null = null
+  private recentDeltaMs: number[] = []
+  private period = 0
+  private cycleMs = 0
+  private phaseClock = 0
+
+  constructor(config?: RobustConfigInput) {
+    this.config = normalizeConfig(config)
+    this.pointWindow = new RollingWindow(this.config.windowSize)
+    this.diffWindow = new RollingWindow(Math.min(this.config.windowSize, 256))
+    this.residualWindow = new RollingWindow(this.config.windowSize)
+    this.longResidualWindow = new RollingWindow(this.config.windowSize)
+    this.seasonalDiffWindow = new RollingWindow(Math.min(this.config.windowSize, 512))
+    this.calibrationWindow = new RollingWindow(this.config.calibrationWindow)
+    this.period = this.config.seasonalPeriod
+    if (this.period > 0) this.phases = Array.from({ length: this.period }, () => [])
+  }
+
+  get seasonalPeriod(): number {
+    return this.period
+  }
+
+  get sampleCount(): number {
+    return this.count
+  }
+
+  /**
+   * Stateless point deviation z-score against the current historical window.
+   * Used by attribution to score hypothetical inputs without mutating state.
+   */
+  deviationZ(value: number): number {
+    if (!Number.isFinite(value) || this.pointWindow.size < this.config.minHistory) return 0
+    const med = this.pointWindow.median()
+    const scale = this.pointWindow.robustScale()
+    return Math.abs(value - med) / scale
+  }
+
+  /**
+   * Update with one observation and return the robust signal.
+   * Non-finite values return the previous score-free neutral result (0) and
+   * do not mutate history.
+   */
+  update(value: number, timestamp: number): RobustSignal {
+    if (!Number.isFinite(value)) return emptySignal(this.period)
+
+    // Infer seasonal period from timestamps once we have a delta.
+    if (this.period === 0 && this.lastTimestamp !== null && Number.isFinite(timestamp) && timestamp > this.lastTimestamp) {
+      this.recentDeltaMs.push(timestamp - this.lastTimestamp)
+      if (this.recentDeltaMs.length > 32) this.recentDeltaMs.shift()
+      const delta = median(this.recentDeltaMs)
+      const inferred = inferCycle(delta)
+      if (inferred.period > 0) {
+        this.period = inferred.period
+        this.cycleMs = inferred.cycleMs
+        this.phases = Array.from({ length: inferred.period }, () => [])
+        // Replay already-seen values are not available here; phase history starts now.
+      }
+    }
+
+    // Point robust z against prior observations.
+    let pointZ = 0
+    if (this.pointWindow.size >= this.config.minHistory) {
+      const med = this.pointWindow.median()
+      const scale = this.pointWindow.robustScale()
+      pointZ = Math.abs(value - med) / scale
+    }
+
+    // First-difference robust z.
+    let diffZ = 0
+    if (this.lastValue !== null) {
+      const delta = value - this.lastValue
+      if (this.diffWindow.size >= this.config.minHistory) {
+        const med = this.diffWindow.median()
+        const scale = this.diffWindow.robustScale()
+        diffZ = Math.abs(delta - med) / scale
+      }
+      this.diffWindow.push(delta)
+    }
+
+    // Seasonal residual against same-phase history.
+    let seasonalZ = 0
+    let seasonalDiffZ = 0
+    if (this.period > 0) {
+      let phase: number
+      if (this.config.timeAligned) {
+        // Advance the seasonal phase by the number of nominal sampling steps
+        // elapsed since the last point. Jitter rounds to one step while gaps
+        // skip phases, keeping alignment without reindexing the whole series.
+        if (this.cycleMs > 0 && Number.isFinite(timestamp) && this.lastTimestamp !== null && timestamp > this.lastTimestamp) {
+          const stepMs = this.cycleMs / this.period
+          const steps = Math.max(1, Math.round((timestamp - this.lastTimestamp) / stepMs))
+          this.phaseClock += steps
+        } else {
+          this.phaseClock += 1
+        }
+        phase = ((this.phaseClock % this.period) + this.period) % this.period
+      } else {
+        phase = this.count % this.period
+      }
+      const history = this.phases[phase]!
+      if (history.length > 0) {
+        const baseline = median(history)
+        const residual = value - baseline
+        if (this.residualWindow.size >= this.config.minHistory) {
+          seasonalZ = Math.abs(residual - this.residualWindow.median()) / this.residualWindow.robustScale()
+        }
+        // A sampled long-horizon window complements the fast window: it spans
+        // several times the base window so sustained anomalies cannot inflate
+        // the scale quickly, while the fast window preserves onset accuracy.
+        if (this.longResidualWindow.size >= this.config.minHistory) {
+          const longZ =
+            Math.abs(residual - this.longResidualWindow.median()) / this.longResidualWindow.robustScale()
+          if (longZ > seasonalZ) seasonalZ = longZ
+        }
+        this.residualWindow.push(residual)
+        if (this.count % RESIDUAL_SAMPLE_STRIDE === 0) this.longResidualWindow.push(residual)
+
+        const prev = history[history.length - 1]!
+        const sdiff = value - prev
+        if (this.seasonalDiffWindow.size >= this.config.minHistory) {
+          const med = this.seasonalDiffWindow.median()
+          const scale = this.seasonalDiffWindow.robustScale()
+          seasonalDiffZ = Math.abs(sdiff - med) / scale
+        }
+        this.seasonalDiffWindow.push(sdiff)
+      }
+      history.push(value)
+      if (history.length > this.config.seasonalCycles) history.shift()
+    }
+
+    this.pointWindow.push(value)
+    this.lastValue = value
+    if (Number.isFinite(timestamp)) this.lastTimestamp = timestamp
+    this.count++
+
+    const w = this.config.weights
+    const warmup = this.period > 0 ? this.period : this.config.minHistory
+    const ramp = Math.min(1, this.count / warmup)
+    const score =
+      ramp *
+      (w.point * saturateZ(pointZ) +
+        w.seasonal * saturateZ(seasonalZ) +
+        w.diff * saturateZ(diffZ) +
+        w.seasonalDiff * saturateZ(seasonalDiffZ))
+    const grade = gradeFromScore(score)
+    this.calibrationWindow.push(score)
+    const rank = this.calibrationWindow.rankPercentile(score)
+    // Break ties inside the same percentile bucket (e.g. consecutive new
+    // maxima) with the bounded grade while staying inside [0, 1].
+    const eps = 1 / (2 * (this.config.calibrationWindow + 1))
+    const percentile = rank * (1 - eps) + grade * eps
+    return {
+      score,
+      grade,
+      percentile,
+      pointZ: clampFinite(pointZ),
+      seasonalZ: clampFinite(seasonalZ),
+      diffZ: clampFinite(diffZ),
+      seasonalDiffZ: clampFinite(seasonalDiffZ),
+      period: this.period,
+    }
+  }
+
+  reset(): void {
+    this.pointWindow.reset()
+    this.diffWindow.reset()
+    this.residualWindow.reset()
+    this.longResidualWindow.reset()
+    this.seasonalDiffWindow.reset()
+    this.calibrationWindow.reset()
+    this.phases = this.period > 0
+      ? Array.from({ length: this.period }, () => [])
+      : []
+    this.count = 0
+    this.lastValue = null
+    this.lastTimestamp = null
+    this.recentDeltaMs = []
+    this.cycleMs = this.period > 0 ? this.cycleMs : 0
+    this.phaseClock = this.count
+    if (this.config.seasonalPeriod > 0) {
+      this.period = this.config.seasonalPeriod
+      this.cycleMs = 0
+    }
+  }
+
+  getState(): RobustState {
+    return {
+      version: 1,
+      config: this.config,
+      count: this.count,
+      lastValue: this.lastValue,
+      lastTimestamp: this.lastTimestamp,
+      timestamps: [...this.recentDeltaMs],
+      pointWindow: this.pointWindow.toJSON().values,
+      diffWindow: this.diffWindow.toJSON().values,
+      residualWindow: this.residualWindow.toJSON().values,
+      longResidualWindow: this.longResidualWindow.toJSON().values,
+      seasonalDiffWindow: this.seasonalDiffWindow.toJSON().values,
+      calibrationWindow: this.calibrationWindow.toJSON().values,
+      phases: this.phases.map((p) => [...p]),
+      period: this.period,
+      cycleMs: this.cycleMs,
+      phaseClock: this.phaseClock,
+    }
+  }
+
+  setState(state: RobustState): void {
+    if (!state || state.version !== 1) {
+      throw new Error('Unsupported robust detector state version')
+    }
+    this.config = normalizeConfig(state.config)
+    this.pointWindow = RollingWindow.fromJSON({ capacity: this.config.windowSize, values: state.pointWindow ?? [] })
+    this.diffWindow = RollingWindow.fromJSON({
+      capacity: Math.min(this.config.windowSize, 256),
+      values: state.diffWindow ?? [],
+    })
+    this.residualWindow = RollingWindow.fromJSON({ capacity: this.config.windowSize, values: state.residualWindow ?? [] })
+    const longValues = state.longResidualWindow ??
+      (state.residualWindow ?? []).filter((_, i) => i % RESIDUAL_SAMPLE_STRIDE === 0)
+    this.longResidualWindow = RollingWindow.fromJSON({ capacity: this.config.windowSize, values: longValues })
+    this.seasonalDiffWindow = RollingWindow.fromJSON({
+      capacity: Math.min(this.config.windowSize, 512),
+      values: state.seasonalDiffWindow ?? [],
+    })
+    this.calibrationWindow = RollingWindow.fromJSON({
+      capacity: this.config.calibrationWindow,
+      values: state.calibrationWindow ?? [],
+    })
+    this.count = state.count ?? 0
+    this.lastValue = state.lastValue ?? null
+    this.lastTimestamp = state.lastTimestamp ?? null
+    this.recentDeltaMs = state.timestamps ? [...state.timestamps] : []
+    this.period = state.period ?? 0
+    this.cycleMs = state.cycleMs ?? 0
+    this.phaseClock = state.phaseClock ?? this.count
+    this.phases = state.phases ? state.phases.map((p) => [...p]) : []
+    if (this.phases.length !== this.period) {
+      this.phases = Array.from({ length: this.period }, () => [])
+    }
+  }
+}
+
+function emptySignal(period: number): RobustSignal {
+  return { score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, period }
+}
+
+/**
+ * log1p squash keeps heavy-tailed z-scores comparable across scales.
+ * No hard cap is applied: clamping creates massive ties at the top of the
+ * ranking, which destroys precision and threshold sweeps.
+ */
+export function saturateZ(z: number): number {
+  if (!Number.isFinite(z) || z <= 0) return 0
+  return Math.log1p(z)
+}
+
+/** Saturating grade: 1 - exp(-score). */
+export function gradeFromScore(score: number): number {
+  if (!Number.isFinite(score) || score <= 0) return 0
+  return -Math.expm1(-score)
+}
+
+function clampFinite(v: number): number {
+  return Number.isFinite(v) && v > 0 ? Math.min(v, 1e6) : 0
+}

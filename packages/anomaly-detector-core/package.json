@@ -1,7 +1,7 @@
 {
   "name": "@agentix-e/anomaly-detector-core",
   "version": "1.0.0",
-  "description": "Core anomaly detection engine for time-series \u2014 RRCF detection, multi-model forecasting, attribution, and drift detection. Works in Node.js and Browser.",
+  "description": "Core anomaly detection engine for time-series — RRCF detection, multi-model forecasting, attribution, and drift detection. Works in Node.js and Browser.",
   "keywords": [
     "time-series",
     "anomaly-detection",
@@ -66,8 +66,8 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts --format esm,cjs --dts --clean",
-    "dev": "tsup src/index.ts --format esm,cjs --dts --watch",
+    "build": "tsup",
+    "dev": "tsup --watch",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
@@ -84,12 +84,13 @@
   "devDependencies": {
     "@playwright/test": "^1.50.0",
     "@types/node": "^22.0.0",
+    "@vitest/browser": "^5.1.2",
+    "@vitest/browser-playwright": "^5.1.2",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9.0.0",
     "tsup": "^8.0.0",
     "typescript": "^5.7.0",
-    "vitest": "^3.0.0",
-    "@vitest/coverage-v8": "^3.0.0",
-    "@vitest/browser": "^3.0.0"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22.0.0"
