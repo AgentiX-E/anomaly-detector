@@ -16,6 +16,9 @@ describe('ContextChannels', () => {
       'shapeLength',
       'shapeHistory',
       'shapeMinHistory',
+      'trendWindow',
+      'trendScaleWindow',
+      'trendMinHistory',
     ] as const) {
       expect(() => normalizeContextConfig({ [key]: 0 })).toThrow(RangeError)
       expect(() => normalizeContextConfig({ [key]: 1.5 })).toThrow(RangeError)
@@ -40,6 +43,7 @@ describe('ContextChannels', () => {
       const signal = tracker.update(i % 2 === 0 ? 10 : 10.2)
       expect(signal.windowMeanZ).toBe(0)
       expect(signal.shapeZ).toBe(0)
+      expect(signal.trendZ).toBe(0)
     }
     let maxZ = 0
     for (let i = 0; i < 20; i++) maxZ = Math.max(maxZ, tracker.update(30).windowMeanZ)
@@ -108,7 +112,47 @@ describe('ContextChannels', () => {
     expect(state.downsampled).toEqual([])
     expect(state.shapeFeatures).toEqual([])
     expect(state.lastShapeZ).toBe(0)
-    expect(tracker.update(1)).toEqual({ windowMeanZ: 0, shapeZ: 0 })
+    expect(state.trendValues).toEqual([])
+    expect(state.trendResiduals).toEqual([])
+    expect(tracker.update(1)).toEqual({ windowMeanZ: 0, shapeZ: 0, trendZ: 0 })
+  })
+
+  it('tracks linear-trend extrapolation residuals and spikes', () => {
+    const tracker = new ContextChannels({
+      windowSize: 2,
+      shapeStride: 2,
+      shapeLength: 4,
+      trendWindow: 4,
+      trendScaleWindow: 64,
+      trendMinHistory: 4,
+    })
+    let maxRamp = 0
+    for (let i = 0; i < 40; i++) maxRamp = Math.max(maxRamp, tracker.update(i * 2).trendZ)
+    expect(maxRamp).toBeLessThan(1e-6)
+    const spike = tracker.update(500)
+    expect(spike.trendZ).toBeGreaterThan(1)
+    expect(Number.isFinite(spike.trendZ)).toBe(true)
+    const next = tracker.update(5000)
+    expect(next.trendZ).toBeGreaterThan(0)
+    expect(next.trendZ).toBeLessThanOrEqual(1e6)
+  })
+
+  it('keeps trend state bounded and restores truncated trend history', () => {
+    const tracker = new ContextChannels({ trendWindow: 4, trendScaleWindow: 8, trendMinHistory: 2 })
+    for (let i = 0; i < 30; i++) tracker.update(i)
+    const state = tracker.getState()
+    expect(state.trendValues!.length).toBe(4)
+    expect(state.trendResiduals!.length).toBeLessThanOrEqual(8)
+    tracker.setState({
+      ...state,
+      trendValues: [1, 2, Number.NaN, 4, 5, 6],
+      trendResiduals: [1, Number.NaN, 3],
+    } as never)
+    const restored = tracker.getState()
+    expect(restored.trendValues!.length).toBe(4)
+    expect(restored.trendValues!.every((v) => Number.isFinite(v))).toBe(true)
+    expect(restored.trendResiduals!.every((v) => Number.isFinite(v))).toBe(true)
+    expect(Number.isFinite(tracker.update(7).trendZ)).toBe(true)
   })
 
   it('round-trips state and reproduces subsequent signals exactly', () => {
@@ -146,6 +190,8 @@ describe('ContextChannels', () => {
       shapeSums: undefined,
       shapeSumSquares: undefined,
       lastShapeZ: Number.NaN,
+      trendValues: undefined,
+      trendResiduals: undefined,
     }
     const restored = new ContextChannels({ windowSize: 4, shapeStride: 2, shapeLength: 4, shapeMinHistory: 1 })
     restored.setState(legacy as never)

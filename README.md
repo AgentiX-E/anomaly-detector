@@ -53,13 +53,15 @@ returns synchronously:
 - **Streaming anomaly detection** — RRCF (`trcf-ts`) + causal robust residual
   detector: rolling median/IQR point z, seasonal phase residual with online
   period inference (24h / 7d / 1h from timestamps), fast+long dual residual
-  windows, first-difference shift z, contextual window-mean/shape channels and
-  a multi-scale causal fuzzy-ART prototype-novelty ensemble; capped warmup
-  ramp; ~0.17 ms/point on NAB including all channels
+  windows, first-difference shift z, contextual window-mean/shape/linear-trend
+  channels, causal subsequence-neighbour distance, and a multi-scale causal
+  fuzzy-ART prototype-novelty ensemble; capped warmup ramp; ~0.19 ms/point on
+  NAB including all channels
 - **Causal score calibration** — percentile output in `[0, 1]` with tie-break,
   persisted in state; raised official NAB Standard score from 1.67 (raw score)
   to 54.39 (percentile), 58.65 (context channels), 64.65 (single-scale
-  prototype novelty) and **67.16** (multi-scale ensemble)
+  prototype novelty), 67.16 (multi-scale ensemble) and **67.55** (neighbour +
+  trend channels)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -77,16 +79,19 @@ returns synchronously:
 
 | Resource | Result |
 |----------|--------|
-| NAB official (Standard / Low FP / Low FN) | **67.16 / 60.25 / 71.72** (RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2) |
-| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2206 / 0.6066 / 0.2788 / 0.2630 / 0.9428 |
-| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1758 / 0.5720 / 0.2582 / 0.2224 / 0.9352 |
-| Unit tests | 330 tests across 3 packages (core 297, node 18, web 15), zero module mocks of SUT |
-| Coverage (core) | 99.72% stmts / 98.15% branch / 100% funcs / 99.93% lines |
+| NAB official (Standard / Low FP / Low FN) | **67.55 / 61.09 / 71.98** (RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2) |
+| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2236 / 0.6070 / 0.2835 / 0.2637 / 0.9413 |
+| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1766 / 0.5743 / 0.2603 / 0.2178 / 0.9317 |
+| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.2827 / 0.8136** (leader Sub-PCA 0.4234; 18th of 33 entries) |
+| Unit tests | 343 tests across 3 packages (core 310, node 18, web 15), zero module mocks of SUT |
+| Coverage (core) | 99.66% stmts / 98.15% branch / 100% funcs / 99.83% lines |
 | Browser tests | 10 tests in real headless Chromium |
-| Performance | ~0.17 ms/point (NAB, 61.7 s for 365,558 points, all channels) |
+| Performance | ~0.187 ms/point (NAB, 68.3 s for 365,558 points, all channels); ~0.040 ms/point CPU on TSB-AD-U direct scan |
 
-See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables and
-[`benchmarks/nab/`](benchmarks/nab/README.md) for exact reproduction steps.
+See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
+[`benchmarks/nab/`](benchmarks/nab/README.md) and
+[`benchmarks/tsb-ad/`](benchmarks/tsb-ad/README.md) for exact reproduction
+steps.
 
 ## Philosophy
 
@@ -103,7 +108,8 @@ anomaly-detector/
 │   ├── anomaly-detector-core/    # Core analysis engine
 │   │   ├── src/
 │   │   │   ├── detect/           # TrcfDetector, RobustResidualDetector, ContextChannels,
-│   │   │   │                      # PrototypeNoveltyEnsemble, Attribution, Drift
+│   │   │   │                      # ShapeNeighborChannel, PrototypeNoveltyEnsemble,
+│   │   │   │                      # Attribution, Drift
 │   │   │   ├── forecast/         # AnofoxForecaster + Browser adapter + AutoModelSelector
 │   │   │   ├── calibrate/        # 3 calibration modes
 │   │   │   ├── visualize/        # Framework-agnostic ChartData
@@ -114,7 +120,8 @@ anomaly-detector/
 │   ├── anomaly-detector-node/    # TimesFM Node.js adapter
 │   └── anomaly-detector-web/     # TimesFM Browser adapter
 ├── benchmarks/
-│   └── nab/                      # Reproducible NAB runner + evaluator
+│   ├── nab/                      # Reproducible NAB runner + evaluator
+│   └── tsb-ad/                   # TSB-AD-U runner, vectorized VUS, evaluator
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── ACCEPTANCE.md             # Per-feature scientific checks & gate criteria

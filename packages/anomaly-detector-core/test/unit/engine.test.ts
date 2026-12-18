@@ -55,6 +55,34 @@ describe('createDetector — configuration', () => {
     expect(() => createDetector({
       detector: { trcf: { robustConfig: { weights: { point: -1 } } } },
     })).toThrow(RangeError)
+    expect(() => createDetector({
+      detector: { trcf: { robustConfig: { weights: { neighbor: Number.NaN } } } },
+    })).toThrow(RangeError)
+    expect(() => createDetector({
+      detector: { trcf: { robustConfig: { weights: { trend: -0.1 } } } },
+    })).toThrow(RangeError)
+  })
+
+  it('accepts neighbor and trend configuration and produces calibrated output', () => {
+    const detector = createDetector({
+      detector: {
+        drift: { enabled: false },
+        attribution: { enabled: false },
+        trcf: {
+          robustConfig: {
+            neighbor: { windowLength: 16, stride: 2, librarySize: 8 },
+            context: { trendWindow: 16, trendScaleWindow: 64, trendMinHistory: 8 },
+            weights: { neighbor: 0.4, trend: 0.05 },
+          },
+        },
+      },
+    })
+    for (let i = 0; i < 80; i++) {
+      const result = detector.detect({ value: Math.sin(i / 3) + (i === 70 ? 10 : 0), timestamp: i }, [])
+      expect(Number.isFinite(result.score)).toBe(true)
+      expect(result.percentile).toBeGreaterThanOrEqual(0)
+      expect(result.percentile).toBeLessThanOrEqual(1)
+    }
   })
 
   it('rejects custom forecaster without adapter', () => {

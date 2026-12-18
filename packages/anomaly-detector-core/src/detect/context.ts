@@ -2,7 +2,7 @@
  * Context signal trackers — causal multi-scale context channels that
  * complement the instantaneous robust residuals.
  *
- * Two complementary channels catch anomalies that point deviations miss:
+ * Three complementary channels catch anomalies that point deviations miss:
  *   1. Window-mean shift: robust z-score of the mean of the last K values
  *      against the historical distribution of window means. Sustained level
  *      shifts that are invisible to a single-point median/IQR test become
@@ -12,6 +12,11 @@
  *      compared against the running mean/std of past shape vectors. Novel
  *      local patterns raise the max standardized feature deviation without
  *      depending on absolute level.
+ *   3. Linear-trend extrapolation residual: the trailing `trendWindow`
+ *      samples fit a least-squares line whose next-sample extrapolation is
+ *      compared with the observation; residuals are robustly standardised
+ *      against recent history. This catches departures from a smooth local
+ *      trend that level/shape channels lag behind.
  *
  * Every statistic uses past observations only and memory is bounded by the
  * configured history sizes. All internal buffers are serializable so engine
@@ -35,6 +40,12 @@ export interface ContextConfig {
   shapeHistory: number
   /** Minimum shape vectors before the channel produces a score. */
   shapeMinHistory: number
+  /** Number of samples used for the trailing linear-trend predictor. */
+  trendWindow: number
+  /** History length of extrapolation residuals for the robust scale. */
+  trendScaleWindow: number
+  /** Minimum residuals before the trend channel produces a score. */
+  trendMinHistory: number
 }
 
 export const DEFAULT_CONTEXT_CONFIG: ContextConfig = {
@@ -44,6 +55,9 @@ export const DEFAULT_CONTEXT_CONFIG: ContextConfig = {
   shapeLength: 16,
   shapeHistory: 1024,
   shapeMinHistory: 32,
+  trendWindow: 64,
+  trendScaleWindow: 512,
+  trendMinHistory: 32,
 }
 
 export interface ContextConfigInput {
@@ -53,6 +67,9 @@ export interface ContextConfigInput {
   shapeLength?: number
   shapeHistory?: number
   shapeMinHistory?: number
+  trendWindow?: number
+  trendScaleWindow?: number
+  trendMinHistory?: number
 }
 
 export interface ContextSignal {
@@ -60,6 +77,8 @@ export interface ContextSignal {
   windowMeanZ: number
   /** Max standardized feature deviation of the recent local shape. */
   shapeZ: number
+  /** Robust z-score of the local linear-trend extrapolation residual. */
+  trendZ: number
 }
 
 export interface ContextState {
@@ -81,6 +100,14 @@ export interface ContextState {
   shapeSumSquares: number[]
   /** Last computed shape z-score (held between stride samples). */
   lastShapeZ: number
+  /** Chronological trailing values used by the linear-trend predictor. */
+  trendValues?: number[]
+  /** Rolling sum of trailing trend values (optional for legacy states). */
+  trendSum?: number
+  /** Rolling weighted sum of trailing trend values. */
+  trendWeightedSum?: number
+  /** Past trend residuals for the robust scale. */
+  trendResiduals?: number[]
 }
 
 export function normalizeContextConfig(input?: ContextConfigInput): ContextConfig {
@@ -91,6 +118,9 @@ export function normalizeContextConfig(input?: ContextConfigInput): ContextConfi
     shapeLength: input?.shapeLength ?? DEFAULT_CONTEXT_CONFIG.shapeLength,
     shapeHistory: input?.shapeHistory ?? DEFAULT_CONTEXT_CONFIG.shapeHistory,
     shapeMinHistory: input?.shapeMinHistory ?? DEFAULT_CONTEXT_CONFIG.shapeMinHistory,
+    trendWindow: input?.trendWindow ?? DEFAULT_CONTEXT_CONFIG.trendWindow,
+    trendScaleWindow: input?.trendScaleWindow ?? DEFAULT_CONTEXT_CONFIG.trendScaleWindow,
+    trendMinHistory: input?.trendMinHistory ?? DEFAULT_CONTEXT_CONFIG.trendMinHistory,
   }
   const positiveInts: (keyof ContextConfig)[] = [
     'windowSize',
@@ -99,6 +129,9 @@ export function normalizeContextConfig(input?: ContextConfigInput): ContextConfi
     'shapeLength',
     'shapeHistory',
     'shapeMinHistory',
+    'trendWindow',
+    'trendScaleWindow',
+    'trendMinHistory',
   ]
   for (const key of positiveInts) {
     const value = merged[key]
@@ -108,6 +141,12 @@ export function normalizeContextConfig(input?: ContextConfigInput): ContextConfi
   }
   if (merged.shapeLength < 4 || merged.shapeLength % 2 !== 0) {
     throw new RangeError('context.shapeLength must be an even integer >= 4')
+  }
+  if (merged.trendWindow < 2) {
+    throw new RangeError('context.trendWindow must be an integer >= 2')
+  }
+  if (merged.trendScaleWindow < 4) {
+    throw new RangeError('context.trendScaleWindow must be an integer >= 4')
   }
   return merged
 }
@@ -151,6 +190,12 @@ export class ContextChannels {
   private shapeSums: number[]
   private shapeSumSquares: number[]
   private lastShapeZ = 0
+  private trendRing: number[]
+  private trendHead = 0
+  private trendFilled = 0
+  private trendSum = 0
+  private trendWeightedSum = 0
+  private trendResiduals: RollingWindow
 
   constructor(input?: ContextConfigInput) {
     this.config = normalizeContextConfig(input)
@@ -159,6 +204,8 @@ export class ContextChannels {
     const dim = dimensionOf(this.config)
     this.shapeSums = new Array<number>(dim).fill(0)
     this.shapeSumSquares = new Array<number>(dim).fill(0)
+    this.trendRing = new Array<number>(this.config.trendWindow).fill(0)
+    this.trendResiduals = new RollingWindow(this.config.trendScaleWindow)
   }
 
   /** Current configuration (read-only copy). */
@@ -174,8 +221,43 @@ export class ContextChannels {
   update(value: number): ContextSignal {
     const windowMeanZ = this.updateWindowMean(value)
     const shapeZ = this.updateShape(value)
+    const trendZ = this.updateTrend(value)
     this.count++
-    return { windowMeanZ, shapeZ }
+    return { windowMeanZ, shapeZ, trendZ }
+  }
+
+  private updateTrend(value: number): number {
+    const { trendWindow, trendMinHistory } = this.config
+    const full = this.trendFilled === trendWindow
+    let trendZ = 0
+    if (full) {
+      const mean = this.trendSum / trendWindow
+      const meanK = (trendWindow - 1) / 2
+      const variance = (trendWindow * (trendWindow * trendWindow - 1)) / 12
+      const cov = this.trendWeightedSum - meanK * this.trendSum
+      const slope = cov / variance
+      const prediction = mean + slope * (trendWindow - meanK)
+      const residual = Math.abs(value - prediction)
+      if (this.trendResiduals.size >= trendMinHistory) {
+        const center = this.trendResiduals.median()
+        const scale = this.trendResiduals.robustScale()
+        trendZ = clampZ(Math.abs(residual - center) / scale)
+      }
+      this.trendResiduals.push(residual)
+      const oldest = this.trendRing[this.trendHead]!
+      const previousSum = this.trendSum
+      this.trendRing[this.trendHead] = value
+      this.trendHead = (this.trendHead + 1) % trendWindow
+      this.trendWeightedSum =
+        this.trendWeightedSum - (previousSum - oldest) + (trendWindow - 1) * value
+      this.trendSum = previousSum - oldest + value
+    } else {
+      this.trendRing[this.trendFilled] = value
+      this.trendSum += value
+      this.trendWeightedSum += this.trendFilled * value
+      this.trendFilled += 1
+    }
+    return trendZ
   }
 
   private updateWindowMean(value: number): number {
@@ -255,6 +337,12 @@ export class ContextChannels {
     this.shapeSums = new Array<number>(dimensionOf(this.config)).fill(0)
     this.shapeSumSquares = new Array<number>(dimensionOf(this.config)).fill(0)
     this.lastShapeZ = 0
+    this.trendRing = new Array<number>(this.config.trendWindow).fill(0)
+    this.trendHead = 0
+    this.trendFilled = 0
+    this.trendSum = 0
+    this.trendWeightedSum = 0
+    this.trendResiduals.reset()
   }
 
   getState(): ContextState {
@@ -271,6 +359,10 @@ export class ContextChannels {
       shapeSums: [...this.shapeSums],
       shapeSumSquares: [...this.shapeSumSquares],
       lastShapeZ: this.lastShapeZ,
+      trendValues: this.trendValues(),
+      trendSum: this.trendSum,
+      trendWeightedSum: this.trendWeightedSum,
+      trendResiduals: this.trendResiduals.values(),
     }
   }
 
@@ -317,6 +409,54 @@ export class ContextChannels {
       }
     }
     this.lastShapeZ = clampZ(state?.lastShapeZ ?? 0)
+    this.trendRing = new Array<number>(this.config.trendWindow).fill(0)
+    this.trendHead = 0
+    this.trendFilled = 0
+    this.trendSum = 0
+    this.trendWeightedSum = 0
+    const rawTrend = state?.trendValues
+    if (Array.isArray(rawTrend)) {
+      const clean = rawTrend
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+        .slice(-this.config.trendWindow)
+      const storedSum = state?.trendSum
+      const storedWeighted = state?.trendWeightedSum
+      const exact =
+        clean.length === rawTrend.length &&
+        typeof storedSum === 'number' &&
+        Number.isFinite(storedSum) &&
+        typeof storedWeighted === 'number' &&
+        Number.isFinite(storedWeighted)
+      for (let i = 0; i < clean.length; i++) {
+        this.trendRing[i] = clean[i]!
+        if (!exact) {
+          this.trendSum += clean[i]!
+          this.trendWeightedSum += i * clean[i]!
+        }
+      }
+      if (exact) {
+        this.trendSum = storedSum
+        this.trendWeightedSum = storedWeighted
+      }
+      this.trendFilled = clean.length
+    }
+    this.trendResiduals = RollingWindow.fromJSON({
+      capacity: this.config.trendScaleWindow,
+      values: (Array.isArray(state?.trendResiduals) ? state.trendResiduals : []).filter(
+        (v): v is number => typeof v === 'number' && Number.isFinite(v),
+      ),
+    })
+  }
+
+  private trendValues(): number[] {
+    const size = this.trendFilled
+    const out: number[] = []
+    if (size < this.config.trendWindow) {
+      for (let i = 0; i < size; i++) out.push(this.trendRing[i]!)
+      return out
+    }
+    for (let j = 0; j < size; j++) out.push(this.trendRing[(this.trendHead + j) % this.config.trendWindow]!)
+    return out
   }
 }
 

@@ -1,12 +1,15 @@
 /**
  * RobustResidualDetector — streaming robust anomaly scoring.
  *
- * Combines three causal, distribution-free signals:
+ * Combines causal, distribution-free signals:
  *   1. Point deviation: robust z-score against a rolling median / IQR scale.
  *   2. Seasonal residual: deviation from the median of the same phase in
  *      previous cycles (seasonal-naive reference), normalised by the robust
  *      scale of recent residuals.
  *   3. First-difference deviation: robust z-score of level shifts.
+ *   4. Context channels: window-mean, local shape and linear-trend residual.
+ *   5. Prototype novelty: causal multi-scale fuzzy-ART confidence.
+ *   6. Subsequence neighbour distance: nearest z-normalised past window.
  *
  * All statistics are computed causally from past observations only. Media are
  * kept in sorted arrays so quantile queries are exact and O(1); insertion and
@@ -27,6 +30,13 @@ import {
   type ContextConfigInput,
   type ContextState,
 } from './context.js'
+import {
+  ShapeNeighborChannel,
+  normalizeNeighborConfig,
+  type NeighborConfig,
+  type NeighborConfigInput,
+  type NeighborState,
+} from './neighbor.js'
 import {
   PrototypeNoveltyEnsemble,
   normalizeNoveltyEnsembleConfig,
@@ -54,6 +64,10 @@ export interface RobustWeights {
   shape: number
   /** Weight of the prototype-novelty confidence channel. */
   novelty: number
+  /** Weight of the causal subsequence-neighbour distance channel. */
+  neighbor: number
+  /** Weight of the local linear-trend residual channel. */
+  trend: number
 }
 
 export interface RobustConfig {
@@ -75,13 +89,17 @@ export interface RobustConfig {
   context: ContextConfig
   /** Configuration of the causal multi-scale prototype-novelty ensemble. */
   novelty: NoveltyEnsembleConfig
+  /** Configuration of the causal subsequence-neighbour channel. */
+  neighbor: NeighborConfig
 }
 
-export type RobustConfigInput = Omit<Partial<RobustConfig>, 'weights' | 'context' | 'novelty'> & {
+export type RobustConfigInput = Omit<Partial<RobustConfig>, 'weights' | 'context' | 'novelty' | 'neighbor'> & {
   weights?: Partial<RobustWeights>
   context?: ContextConfigInput
   /** A single channel config is accepted and wrapped as a one-scale ensemble. */
   novelty?: NoveltyConfigInput | NoveltyEnsembleConfigInput
+  /** Configuration of the causal subsequence-neighbour channel. */
+  neighbor?: NeighborConfigInput
 }
 
 export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
@@ -89,11 +107,12 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   seasonalPeriod: 0,
   seasonalCycles: 7,
   minHistory: 16,
-  weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0, windowMean: 0.1, shape: 0.2, novelty: 5 },
+  weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0, windowMean: 0.1, shape: 0.2, novelty: 5, neighbor: 0.4, trend: 0.05 },
   timeAligned: false,
   calibrationWindow: 8192,
   context: normalizeContextConfig(),
   novelty: normalizeNoveltyEnsembleConfig(),
+  neighbor: normalizeNeighborConfig(),
 }
 
 export interface RobustSignal {
@@ -111,8 +130,12 @@ export interface RobustSignal {
   windowMeanZ: number
   /** Max standardized deviation of the recent local shape pattern. */
   shapeZ: number
+  /** Robust z-score of the local linear-trend extrapolation residual. */
+  trendZ: number
   /** Causal prototype-novelty confidence in [0, 1]. */
   novelty: number
+  /** Nearest-neighbour distance of the current subsequence shape. */
+  neighborDistance: number
   /** Inferred seasonal period in samples, or 0 when unavailable. */
   period: number
 }
@@ -137,6 +160,7 @@ interface RobustState {
   phaseClock?: number
   context?: ContextState
   novelty?: NoveltyEnsembleState | NoveltyState
+  neighbor?: NeighborState
 }
 
 function median(values: number[]): number {
@@ -187,6 +211,7 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     calibrationWindow: config?.calibrationWindow ?? DEFAULT_ROBUST_CONFIG.calibrationWindow,
     context: normalizeContextConfig(config?.context),
     novelty: normalizeNoveltyEnsembleConfig(config?.novelty),
+    neighbor: normalizeNeighborConfig(config?.neighbor),
   }
   if (typeof merged.timeAligned !== 'boolean') {
     throw new TypeError('robust.timeAligned must be a boolean')
@@ -222,6 +247,7 @@ export class RobustResidualDetector {
   private calibrationWindow: RollingWindow
   private context: ContextChannels
   private novelty: PrototypeNoveltyEnsemble
+  private neighbor: ShapeNeighborChannel
   private phases: number[][] = []
   private count = 0
   private lastValue: number | null = null
@@ -241,6 +267,7 @@ export class RobustResidualDetector {
     this.calibrationWindow = new RollingWindow(this.config.calibrationWindow)
     this.context = new ContextChannels(this.config.context)
     this.novelty = new PrototypeNoveltyEnsemble(this.config.novelty)
+    this.neighbor = new ShapeNeighborChannel(this.config.neighbor)
     this.period = this.config.seasonalPeriod
     if (this.period > 0) this.phases = Array.from({ length: this.period }, () => [])
   }
@@ -359,6 +386,7 @@ export class RobustResidualDetector {
 
     const contextSignal = this.context.update(value)
     const noveltyScore = this.novelty.update(value)
+    const neighborDistance = this.neighbor.update(value)
     this.pointWindow.push(value)
     this.lastValue = value
     if (Number.isFinite(timestamp)) this.lastTimestamp = timestamp
@@ -379,7 +407,9 @@ export class RobustResidualDetector {
         w.seasonalDiff * saturateZ(seasonalDiffZ) +
         w.windowMean * saturateZ(contextSignal.windowMeanZ) +
         w.shape * saturateZ(contextSignal.shapeZ) +
-        w.novelty * noveltyScore)
+        w.novelty * noveltyScore +
+        w.neighbor * saturateZ(neighborDistance) +
+        w.trend * saturateZ(contextSignal.trendZ))
     const grade = gradeFromScore(score)
     this.calibrationWindow.push(score)
     const rank = this.calibrationWindow.rankPercentile(score)
@@ -397,7 +427,9 @@ export class RobustResidualDetector {
       seasonalDiffZ: clampFinite(seasonalDiffZ),
       windowMeanZ: clampFinite(contextSignal.windowMeanZ),
       shapeZ: clampFinite(contextSignal.shapeZ),
+      trendZ: clampFinite(contextSignal.trendZ),
       novelty: Number.isFinite(noveltyScore) && noveltyScore > 0 ? Math.min(1, noveltyScore) : 0,
+      neighborDistance: clampFinite(neighborDistance),
       period: this.period,
     }
   }
@@ -411,6 +443,7 @@ export class RobustResidualDetector {
     this.calibrationWindow.reset()
     this.context.reset()
     this.novelty.reset()
+    this.neighbor.reset()
     this.phases = this.period > 0
       ? Array.from({ length: this.period }, () => [])
       : []
@@ -446,6 +479,7 @@ export class RobustResidualDetector {
       phaseClock: this.phaseClock,
       context: this.context.getState(),
       novelty: this.novelty.getState(),
+      neighbor: this.neighbor.getState(),
     }
   }
 
@@ -482,6 +516,8 @@ export class RobustResidualDetector {
     this.context.setState(state.context)
     this.novelty = new PrototypeNoveltyEnsemble(this.config.novelty)
     this.novelty.setState(state.novelty)
+    this.neighbor = new ShapeNeighborChannel(this.config.neighbor)
+    this.neighbor.setState(state.neighbor)
     this.phases = state.phases ? state.phases.map((p) => [...p]) : []
     if (this.phases.length !== this.period) {
       this.phases = Array.from({ length: this.period }, () => [])
@@ -500,7 +536,9 @@ function emptySignal(period: number): RobustSignal {
     seasonalDiffZ: 0,
     windowMeanZ: 0,
     shapeZ: 0,
+    trendZ: 0,
     novelty: 0,
+    neighborDistance: 0,
     period,
   }
 }

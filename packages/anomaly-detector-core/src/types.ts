@@ -318,6 +318,13 @@ export interface DetectorConfig {
           windowMean?: number
           shape?: number
           novelty?: number
+          neighbor?: number
+          trend?: number
+        }
+        neighbor?: {
+          windowLength?: number
+          stride?: number
+          librarySize?: number
         }
         novelty?:
           | {
@@ -350,6 +357,9 @@ export interface DetectorConfig {
           shapeLength?: number
           shapeHistory?: number
           shapeMinHistory?: number
+          trendWindow?: number
+          trendScaleWindow?: number
+          trendMinHistory?: number
         }
       }
     }

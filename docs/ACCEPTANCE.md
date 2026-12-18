@@ -8,11 +8,12 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 330 tests (core 297, node 18, web 15); core 99.72 / 98.15 / 100 / 99.93; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 343 tests (core 310, node 18, web 15); core 99.66 / 98.15 / 100 / 99.83; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
-| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 67.16 / 60.25 / 71.72 |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: +2.51 Standard vs previous row, raw AP 0.2198 -> 0.2206 (+0.0008), calibrated AP 0.1625 -> 0.1758 (+0.0133) |
+| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 67.55 / 61.09 / 71.98 |
+| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.2827 / VUS-ROC 0.8136 (baseline 0.2476 / 0.7673; leader Sub-PCA 0.4234; 18th of 33 entries) |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: +0.39 Standard vs previous row, raw AP 0.2206 -> 0.2236 (+0.0030), calibrated AP 0.1758 -> 0.1766 (+0.0008) |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -39,34 +40,44 @@ real production code paths; browser WASM loading is verified through a real
 3. Non-finite input returns neutral signal and does not mutate state.
 4. On synthetic level shift/seasonal injection, injected point score is an
    order of magnitude above the pre-injection median z (unit-tested).
-5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2206
-   (calibrated percentile AP 0.1758).
-6. Average detection latency on NAB scan <= 1 ms/point; current ~0.17 ms/point.
+5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2236
+   (calibrated percentile AP 0.1766).
+6. Average detection latency on NAB scan <= 1 ms/point; current ~0.187 ms/point
+   through `createDetector()` and ~0.040 ms/point CPU on the TSB-AD-U direct
+   scan.
 
 **Existing tests**: `test/unit/detect/robust.test.ts`,
 `test/unit/detect/trcf-detector.test.ts`, `test/unit/detect/trcf-extra.test.ts`,
 `test/unit/detect/edge-cases.test.ts`, `test/unit/detect/final-branches.test.ts`.
 
-## 1.1 Context channels (`windowMeanZ`, `shapeZ`)
+## 1.1 Context channels (`windowMeanZ`, `shapeZ`, `trendZ`)
 
 **Scientific check**
 - Synthetic sustained mean shift must remain silent through warmup and spike
   only in `windowMeanZ`; an unprecedented alternating shape must spike
   `shapeZ` after `shapeMinHistory` observations; constant windows must not
   divide by zero.
-- State round-trip must reproduce subsequent `windowMeanZ`/`shapeZ` exactly;
-  history buffers stay bounded; legacy states (missing new fields) restore.
+- A linear ramp must produce `trendZ < 1e-6`; a spike or slope break on the
+  ramp must produce `trendZ > 1` and the following sample remains finite;
+  trend ring/residual histories stay bounded (`trendWindow`,
+  `trendScaleWindow`) and truncated/NaN state restores safely.
+- State round-trip must reproduce subsequent `windowMeanZ`/`shapeZ`/`trendZ`
+  exactly, including exact `trendSum`/`trendWeightedSum`; legacy states
+  (missing trend fields) restore.
 
 **Criteria**
-1. Warmup returns zeros; shift/shape injections produce `> 2` / `> 1` robust z.
+1. Warmup returns zeros; shift/shape/trend injections produce expected
+   robust z values; exact increment recurrence matches recomputation from the
+   restored trend ring.
 2. All z values finite and capped at `1e6`; degenerate constant windows safe.
 3. Config validation rejects every non-positive/non-integer field and
-   odd/too-short shape lengths; state round-trip exact.
+   odd/too-short shape lengths; `trendWindow >= 2`, `trendScaleWindow >= 4`;
+   state round-trip exact.
 4. NAB ablation: 54.39 -> 58.65 Standard, 47.05 -> 51.60 Low FP, 59.62 -> 62.99
    Low FN with raw AP 0.2113 -> 0.2201 and calibrated AP 0.1592 -> 0.1632
    (no regression).
 
-**Existing tests**: `test/unit/detect/context.test.ts` (14 tests).
+**Existing tests**: `test/unit/detect/context.test.ts` (16 tests).
 
 ## 1.2 Prototype-novelty ensemble (causal fuzzy ART)
 
@@ -115,6 +126,46 @@ real production code paths; browser WASM loading is verified through a real
 **Existing tests**: `test/unit/detect/novelty.test.ts` (33 tests),
 `test/unit/detect/robust.test.ts`, `test/unit/detect/trcf-extra.test.ts`.
 
+## 1.3 Subsequence-neighbour and linear-trend channels
+
+**Scientific check**
+- `ShapeNeighborChannel`: warmup returns zero until the first full window;
+  repeating a stationary pattern yields low distance while an alternating
+  novel pattern produces high distance; constant windows stay finite; the
+  prototype library respects `librarySize` with bounded ring eviction; every
+  `stride` evaluation computes a z-normalised window, so level/amplitude shifts
+  do not register as shape novelty.
+- State round-trip reproduces subsequent distances exactly; malformed,
+  non-finite or legacy states restore safely; configuration changes rebuild
+  buffers without accepting invalid values; non-finite inputs are no-ops.
+- Detector integration: `weights.neighbor` and `weights.trend` validate
+  non-negative finite values; zero weight removes the score contribution;
+  `signal.neighborDistance >= 0` and `signal.trendZ` are finite and bounded;
+  legacy detector states without `neighbor` restore cleanly; `reset` clears
+  channel state.
+- `ContextChannels.trendZ` extrapolates the trailing least-squares line
+  incrementally using `trendSum`/`trendWeightedSum`; exact state round-trip
+  including truncated history.
+
+**Criteria**
+1. All unit checks above pass with real channels (no mocks); new tests
+   `test/unit/detect/neighbor.test.ts` (10 tests), updated context/detector
+   tests total core 310 tests.
+2. NAB ablation: 67.16 -> 67.55 Standard, 60.25 -> 61.09 Low FP, 71.72 ->
+   71.98 Low FN; raw AP 0.2206 -> 0.2236, calibrated AP 0.1758 -> 0.1766.
+3. Full TSB-AD-U: raw VUS-PR 0.2476 -> 0.2827 (+0.0351), VUS-ROC 0.7673 ->
+   0.8136; percentile VUS-PR 0.2245, VUS-ROC 0.7958; 18th of 33 entries.
+4. Rejected configurations recorded (trend=0.1 NAB 62.88; neighbor>=0.45
+   hurts TSB sample). Default `neighbor=0.4, trend=0.05` selects the Pareto
+   point; documented in `docs/BENCHMARK.md` §4.2.
+5. Harness `benchmarks/tsb-ad/` streams the full 350-series list, uses official
+   `find_length_rank(values, rank=1)`, and `vus_pr.py::fast_vus` matches
+   official `get_metrics` on verified series.
+
+**Existing tests**: `test/unit/detect/neighbor.test.ts` (10 tests),
+`test/unit/detect/context.test.ts` (16 tests),
+`test/unit/detect/robust.test.ts`, `test/unit/engine.test.ts`.
+
 ## 2. Incremental / streaming semantics and state persistence
 
 **Scientific check**
@@ -126,7 +177,7 @@ real production code paths; browser WASM loading is verified through a real
   are ignored).
 - Legacy state migration: restore states missing newer fields
   (`longResidualWindow`, `calibrationWindow`, `context`, `novelty`,
-  per-dimension `robustStates`).
+  `neighbor`, per-dimension `robustStates`).
 
 **Criteria**
 1. Restored stream output matches continuous stream within `1e-12` for all
@@ -190,7 +241,7 @@ timeAligned gaps/backwards, config validation).
    restored-stream equivalence and prefix invariance.
 3. Tie-break preserves ordering inside equal percentile buckets
    (`eps < 1/W`), tested via `rankPercentile` and percentile range assertions.
-4. NAB Standard >= 60 with the calibrated percentile (current 67.16) and
+4. NAB Standard >= 60 with the calibrated percentile (current 67.55) and
    all three profiles reported.
 5. Configurable `calibrationWindow` (integer >= 16, default 8192), validated
    and persisted in state.
@@ -322,6 +373,11 @@ For any scoring or algorithm change:
 4. Do not use test sets for hyperparameter selection beyond documented NAB
    protocol; record experiments (including rejected channels such as the
    weekly residual) in `docs/BENCHMARK.md`.
+5. On TSB-AD changes, run the full 350-series split with
+   `benchmarks/tsb-ad/run.mjs` (sharding allowed) and `evaluate.py` for both
+   `--field score` and `--field percentile`, using `--verify N` to confirm
+   exact agreement with official VUS code; report all four metrics and reject
+   any regression in raw VUS-PR or VUS-ROC.
 
 ## 11. Product & repository hygiene
 

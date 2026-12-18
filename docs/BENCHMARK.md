@@ -1,9 +1,12 @@
 # Benchmark Report
 
-All results below were produced by the reproducible harness in
-[`benchmarks/nab/`](../benchmarks/nab/README.md) against the official Numenta
-Anomaly Benchmark repository (commit `ea702d75`), using the unmodified
-Numenta `Sweeper` and `config/profiles.json` cost matrices.
+All numbers below were produced by the reproducible harnesses in
+[`benchmarks/nab/`](../benchmarks/nab/README.md) and
+[`benchmarks/tsb-ad/`](../benchmarks/tsb-ad/README.md). NAB results use the
+official Numenta repository (commit `ea702d75`) and unmodified `Sweeper` /
+`config/profiles.json`; TSB-AD-U results use the official 350-series
+evaluation list, official sliding-window selection and the vectorized VUS
+implementation cross-checked against the official metrics.
 
 ## 1. Official NAB results
 
@@ -13,19 +16,21 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 
 | Detector (ours) | Standard | Reward Low FP | Reward Low FN |
 |-----------------|---------:|--------------:|--------------:|
-| `anomaly-detector` (current: robust + context + multi-scale prototype novelty) | **67.16** | **60.25** | **71.72** |
+| `anomaly-detector` (current: robust + context + multi-scale prototype novelty + neighbour/trend) | **67.55** | **61.09** | **71.98** |
+| Previous iteration (multi-scale prototype novelty ensemble) | 67.16 | 60.25 | 71.72 |
 | Previous iteration (single-scale prototype novelty) | 64.65 | 54.98 | 70.56 |
 | Previous iteration (robust + context channels) | 58.65 | 51.60 | 62.99 |
 | Previous iteration (causal percentile only) | 54.39 | 47.05 | 59.62 |
 | Original released baseline (z capped at 1e6, raw score) | 1.67 | — | 2.22 |
 
-Best threshold raw score: all three profiles select tp=248, fp=154 at
-threshold=0.999722. The jump from 1.67 to 54.39 came from **causal percentile
+Best threshold raw score: all three profiles select tp=239, fp=144 at
+threshold=0.999723. The jump from 1.67 to 54.39 came from **causal percentile
 calibration** (Section 4); context channels added +4.26 Standard, the causal
-single-scale prototype-novelty channel added +6.00 Standard, and the
-multi-scale fuzzy-ART ensemble added a further +2.51 Standard / +5.27 Low FP
-while improving raw AP (0.2198 -> 0.2206) and calibrated AP (0.1625 ->
-0.1758). All channels use past observations only.
+single-scale prototype-novelty channel added +6.00 Standard, the multi-scale
+fuzzy-ART ensemble added a further +2.51 Standard / +5.27 Low FP, and the
+subsequence-neighbour plus linear-trend channels added +0.39 Standard /
++0.84 Low FP / +0.26 Low FN while raising raw AP from 0.2206 to 0.2236 and
+calibrated AP from 0.1758 to 0.1766. All channels use past observations only.
 
 ### NAB published leaderboard (for context)
 
@@ -35,7 +40,7 @@ while improving raw AP (0.2198 -> 0.2206) and calibrated AP (0.1625 ->
 | ARTime (markNZed/ARTimeNAB.jl) | 74.9 | 65.1 | 80.4 |
 | Numenta HTM (NuPIC) | 70.5-69.7 | 62.6-61.7 | 75.2-74.2 |
 | CAD OSE (smirmik/CAD) | 69.9 | 67.0 | 73.2 |
-| **anomaly-detector (ours)** | **67.16** | **60.25** | **71.72** |
+| **anomaly-detector (ours)** | **67.55** | **61.09** | **71.98** |
 | earthgecko Skyline | 58.2 | 46.2 | 63.9 |
 | KNN CAD | 58.0 | 43.4 | 64.8 |
 | Relative Entropy | 54.6 | 47.6 | 58.8 |
@@ -51,9 +56,9 @@ while improving raw AP (0.2198 -> 0.2206) and calibrated AP (0.1625 ->
 We rank **4th of 15** published rows on all three profiles (Standard, Low
 FP, Low FN), above Skyline, KNN CAD, Relative Entropy, RCF, Twitter ADVec,
 Windowed Gaussian, Etsy Skyline, Bayesian Changepoint and EXPoSE. Gap to the
-best published entry (ARTime): -7.74 Standard (-10.3% relative), -4.85 Low
-FP, -8.68 Low FN. Gap to the best reproducible open-source entry (CAD OSE):
--2.74 Standard, -6.75 Low FP, -1.48 Low FN.
+best published entry (ARTime): -7.35 Standard (-9.8% relative), -4.01 Low
+FP, -8.42 Low FN. Gap to the best reproducible open-source entry (CAD OSE):
+-2.35 Standard, -5.91 Low FP, -1.22 Low FN.
 
 Comparability caveat: reading `ARTime.jl` and `AdaptiveResonanceCompact.jl`
 shows that ARTime's reference detector normalizes each series with the
@@ -73,8 +78,8 @@ detector's unbounded `score`; `cal` is the cross-series calibrated
 
 | Detector | n | AP | AUC | F1best | RF1 | PA-F1 |
 |----------|--:|-----:|------:|-------:|------:|------:|
-| **anomaly-detector (raw `score`)** | 52 | **0.2206** | **0.6066** | **0.2788** | **0.2630** | 0.9428 |
-| anomaly-detector (calibrated `percentile`) | 52 | 0.1758 | 0.5720 | 0.2582 | 0.2224 | 0.9352 |
+| **anomaly-detector (raw `score`)** | 52 | **0.2236** | **0.6070** | **0.2835** | **0.2637** | 0.9413 |
+| anomaly-detector (calibrated `percentile`) | 52 | 0.1766 | 0.5743 | 0.2603 | 0.2178 | 0.9317 |
 | Random Cut Forest | 52 | 0.2099 | 0.6047 | 0.2644 | 0.2488 | **0.9575** |
 | Numenta HTM | 52 | 0.1881 | 0.5189 | 0.2671 | 0.2808 | 0.9287 |
 | Windowed Gaussian | 52 | 0.1724 | — | — | — | — |
@@ -107,13 +112,15 @@ metric sweep only run for RCF/Numenta). Interpret with care:
 | Causal percentile calibration | 54.39 | 0.2113 | 0.5994 | 0.2673 | 0.2556 | 0.9369 |
 | Context channels (`windowMeanZ`, `shapeZ`) | 58.65 | 0.2201 | 0.6081 | 0.2787 | 0.2592 | 0.9406 |
 | Prototype-novelty channel (causal fuzzy ART) | 64.65 | 0.2198 | 0.6083 | 0.2789 | 0.2618 | 0.9424 |
-| Multi-scale prototype-novelty ensemble | **67.16** | **0.2206** | 0.6066 | 0.2788 | **0.2630** | **0.9428** |
+| Multi-scale prototype-novelty ensemble | 67.16 | 0.2206 | 0.6066 | 0.2788 | 0.2630 | 0.9428 |
+| Subsequence-neighbour + trend residual channels | **67.55** | **0.2236** | **0.6070** | **0.2835** | **0.2637** | 0.9413 |
 
 `*` raw unbounded score passed into NAB sweep — demonstrates the score
 calibration issue rather than model quality. Calibrated-percentile AP moved
 from 0.1592 (percentile only) to 0.1632 (context) to 0.1625 (single-scale
-prototype novelty) and then to 0.1758 with the multi-scale ensemble, while
-the official reward rose by +12.77 Standard from the percentile-only baseline.
+prototype novelty), to 0.1758 with the multi-scale ensemble, and to 0.1766
+with the neighbour/trend channels, while the official reward rose by +13.16
+Standard from the percentile-only baseline.
 
 ## 4. Calibration experiments
 
@@ -150,7 +157,46 @@ ties.
 | + Context channels (`windowMean=0.1`, `shape=0.2`) | 58.65 | 51.60 | 62.99 | accepted |
 | + Weekly residual channel (`weekly=0.5`) | 57.67 | 49.27 | 63.54 | **rejected** (introduced false positives on bursty series; reverted) |
 | + Prototype novelty (`weight=6`, warmup 100) | 64.65 | 54.98 | 70.56 | accepted (superseded) |
-| + Multi-scale novelty ensemble (`weights 4:1`, detector weight 5) | **67.16** | **60.25** | **71.72** | **accepted** |
+| + Multi-scale novelty ensemble (`weights 4:1`, detector weight 5) | 67.16 | 60.25 | 71.72 | accepted (superseded) |
+| + Subsequence-neighbour (`0.4`) + trend residual (`0.05`) | **67.55** | **61.09** | **71.98** | **accepted** |
+
+### 4.2 Subsequence-neighbour and trend channels
+
+Two additional causal channels were screened on NAB and a fixed 82-series
+TSB-AD-U sample before the full TSB-AD-U run:
+
+- `ShapeNeighborChannel`: every `stride=4` samples a z-normalised window of
+  `windowLength=64` is compared against up to `librarySize=256` past windows
+  in a flat ring buffer; the nearest Euclidean distance is passed through
+  `log1p` with weight `weights.neighbor`.
+- `ContextChannels.trendZ`: least-squares extrapolation of the trailing
+  `trendWindow=64` samples, residual robustly standardised against the last
+  `trendScaleWindow=512` residuals after `trendMinHistory=32` points; weighted
+  by `weights.trend`.
+
+Selection table (official NAB protocol and fixed 82-series TSB-AD-U sample;
+sample VUS-PR means are only used for relative screening):
+
+| `weights.neighbor` | `weights.trend` | NAB Standard | NAB Low FP | NAB Low FN | TSB sample B VUS-PR |
+|-------------------:|----------------:|-------------:|-----------:|-----------:|--------------------:|
+| 0 | 0 | 67.16 | 60.25 | 71.72 | 0.2440 |
+| 0.4 | 0 | 67.37 | 60.90 | 71.86 | 0.2918 |
+| 0.4 | 0.03 | 67.70 | 61.37 | 72.08 | 0.3005 |
+| **0.4** | **0.05** | **67.55** | **61.09** | **71.98** | **0.3103** |
+| 0.4 | 0.08 | 64.77 | 57.83 | 69.98 | — |
+| 0.4 | 0.10 | 62.88 | 56.35 | 67.50 | 0.3088 |
+| 0.45 | 0.03 | 67.83 | 61.64 | 72.17 | 0.2834 |
+| 0.45 | 0.05 | 67.69 | 61.36 | 72.07 | 0.2829 |
+| 0.5 | 0.05 | 67.77 | 61.52 | 72.13 | — |
+
+Weight `trend=0.1` produced a sharp NAB degradation (false-positive
+amplification on bursty series) while TSB sample stayed high, whereas
+`neighbor` above 0.4 hurt TSB sample; `neighbor=0.4, trend=0.05` is the
+Pareto point that improves every NAB profile and the TSB sample, and was
+confirmed on the full TSB-AD-U benchmark below (+0.0351 VUS-PR vs the
+multi-scale novelty baseline). Both channels are configurable through
+`robustConfig.weights`, `robustConfig.neighbor` and `robustConfig.context`
+and their serialized state round-trips exactly.
 
 Single-scale prototype-novelty configuration sweep (official NAB, full 58
 series; historical baseline before the ensemble):
@@ -209,23 +255,94 @@ and states are accepted and restored as a one-scale ensemble. The TypeScript
 implementation matches the Python reference prototype bit-exactly on all 58
 NAB series (max absolute difference 0.0).
 
-## 5. Performance
+## 5. TSB-AD-U results
 
-- Full NAB scan: 61.7 s for 365,558 points on a single core = **~0.17 ms/point**
-  including all robust/context/novelty channels and the 8192-sample
-  calibration window.
+Corpus: official TSB-AD-U evaluation split (`TSB-AD-U-Eva.csv`, 350 series,
+18,160,361 points). Every series is streamed once through a fresh
+`RobustResidualDetector` in causal order with all channels enabled; no future
+points or labels are used. The official evaluation window
+`find_length_rank(values, rank=1)` is used per series, and VUS-PR/VUS-ROC are
+computed with the vectorized exact implementation in
+`benchmarks/tsb-ad/vus_pr.py`, verified against official
+`get_metrics`/`RangeAUC_volume_opt` on sample series (`--verify 3`).
+
+| Metric | Baseline raw score (multi-scale novelty) | Current raw score | Current percentile |
+|--------|-----------------------------------------:|------------------:|-------------------:|
+| VUS-PR | 0.2476 | **0.2827** | 0.2245 |
+| VUS-ROC | 0.7673 | **0.8136** | 0.7958 |
+| AUC-PR | 0.2167 | **0.2408** | 0.1853 |
+| AUC-ROC | 0.7082 | **0.7605** | 0.7412 |
+
+The raw `score` is the primary ranking output (within-series ordering
+preserved); `percentile` is the causal cross-series calibration output. The
+neighbour/trend channels lift raw VUS-PR by +0.0351 (+14.2% relative) and
+VUS-ROC by +0.0463 over the previous commit; an intermediate run with
+`neighbor=0.4, trend=0` already reached VUS-PR 0.2759 / VUS-ROC 0.8102.
+
+### TSB-AD-U leaderboard context
+
+Averaging the 32 official algorithm columns in the pinned TSB-AD repository
+(`benchmark_exp/benchmark_eval_results/uni_mergedTable_VUS-PR.csv`):
+
+| Rank | Algorithm | Mean VUS-PR | Access pattern |
+|-----:|-----------|------------:|----------------|
+| 1 | Sub-PCA | 0.4234 | batch, whole-series window PCA |
+| 2 | KShapeAD | 0.4008 | batch, k-Shape clustering |
+| 3 | POLY | 0.3898 | batch, polynomial approximation |
+| 4 | Series2Graph | 0.3881 | batch, graph of subsequences |
+| 5 | MOMENT (FT) | 0.3857 | pretrained transformer, fine-tuned |
+| 6 | MOMENT (ZS) | 0.3790 | pretrained transformer, zero-shot |
+| 7 | KMeansAD | 0.3664 | batch, k-means subsequences |
+| 8 | USAD | 0.3612 | deep autoencoder |
+| 9 | Sub-KNN | 0.3501 | batch, subsequence kNN |
+| 10 | MatrixProfile | 0.3496 | batch, matrix profile |
+| 11 | SAND | 0.3437 | batch/online clustering |
+| 12 | CNN | 0.3429 | deep convolutional network |
+| 13 | LSTMAD | 0.3250 | deep LSTM |
+| 14 | SR | 0.3238 | spectral residual |
+| 15 | TimesFM | 0.3003 | pretrained foundation model |
+| 16 | IForest | 0.2980 | batch isolation forest |
+| 17 | OmniAnomaly | 0.2914 | deep stochastic RNN |
+| 18 | **anomaly-detector (ours)** | **0.2827** | **strictly causal streaming** |
+
+Our raw-score VUS-PR would place **18th of 33** entries on this split (up from
+25th/33 for the previous commit's 0.2476), with 17 official algorithms above.
+The gap to the leader (Sub-PCA) is -0.1407 (-33.2% relative); to KShapeAD
+-0.1181; to MatrixProfile -0.0669. Per-series comparison shows we beat Sub-PCA
+on 152/350 series, KShapeAD on 165/350 and MatrixProfile on 163/350; the
+largest deficits are on long periodic human-activity and facility series
+(OPPORTUNITY/Exathlon/SVDB/UCR), where offline whole-series window
+standardisation and clustering capture regime structure that our causal
+streaming detector currently misses. Next-step replication plans for Sub-PCA
+(causal PCA subspace residual), KShapeAD/SAND and POLY are tracked in
+`docs/RESEARCH.md`.
+
+## 6. Performance
+
+- Full NAB scan through `createDetector()` (RRCF + robust/context/novelty +
+  neighbour + percentile): 68.3 s for 365,558 points on a single core =
+  **~0.187 ms/point**.
+- Full TSB-AD-U direct `RobustResidualDetector` scan: 18,160,361 points in
+  207.6 s wall clock (4 shards, 143-208 s per shard; ~0.040 ms/point CPU).
 - Detection-only hot path (`detect()`): no forecast model is loaded.
+- Neighbour memory is bounded at `librarySize * windowLength` doubles (default
+  256 × 64 = 128 KiB) and fully serializable.
 
-## 6. Threats to validity
+## 7. Threats to validity
 
 - NAB has only 52 anomaly-bearing series and reward windows are approximate;
   a single threshold is selected per profile over the entire corpus.
 - NAB rewards early detection relative to a window's left edge; our labels
   analysis shows injected events often start near the middle of the labeled
   window, so the reward is partly structural.
-- The top leaderboard entries (ARTime) use non-causal full-series min/max
+- The top NAB leaderboard entries (ARTime) use non-causal full-series min/max
   normalization; our numbers are strictly online and use past observations
   only, so leaderboard rank comparisons are not fully apples-to-apples.
+- TSB-AD-U official leaderboard entries are mostly batch/offline algorithms
+  with full-series lookahead and per-algorithm tuning; our strict streaming
+  protocol is deliberately causal, so raw VUS-PR gap reflects both model
+  capacity and information access. We still report the full 350-series mean
+  without subsetting.
 - Results do not cover multivariate datasets (SMD, SMAP/MSL, SWaT) or the
-  VUS-PR measure; see `docs/RESEARCH.md` for the expansion roadmap and
+  TSB-AD-M split yet; see `docs/RESEARCH.md` for the expansion roadmap and
   `docs/ACCEPTANCE.md` for the acceptance gates.

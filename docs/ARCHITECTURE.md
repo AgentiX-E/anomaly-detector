@@ -41,7 +41,8 @@ core/src/
 │   ├── robust.ts          RobustResidualDetector (point/seasonal/diff z,
 │   │                      dual residual windows, percentile calibration)
 │   ├── rolling-window.ts  RollingWindow (exact order statistics)
-│   ├── context.ts         ContextChannels (window-mean z, shape novelty)
+│   ├── context.ts         ContextChannels (window-mean z, shape novelty, trend z)
+│   ├── neighbor.ts        ShapeNeighborChannel (causal subsequence KNN)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
 │   ├── trcf-detector.ts   RRCF + robust fusion + attribution + drift wiring
 │   ├── attribution.ts     DimensionAttributor (leave-one-out Shapley)
@@ -76,9 +77,15 @@ core/src/
    - difference deviation: robust z of first differences;
    - optional time-aligned seasonal phase stepping (`timeAligned`);
    - **context channels** (`ContextChannels`): `windowMeanZ` (robust z of the
-     K=8 recent-window mean) and `shapeZ` (8-step downsampled, 16-length
-     normalized window plus Haar detail novelty against running moments);
-     weights `0.1` and `0.2`;
+     K=8 recent-window mean), `shapeZ` (8-step downsampled, 16-length
+     normalized window plus Haar detail novelty against running moments), and
+     `trendZ` (robust z of the residual from least-squares extrapolation of
+     the trailing 64 samples, scaled against the last 512 residuals);
+     weights `0.1`, `0.2` and `0.05`;
+   - **subsequence-neighbour channel** (`ShapeNeighborChannel`): every
+     `stride=4` samples a z-normalised window of length 64 is compared with
+     up to 256 causal prototypes stored in a flat ring buffer; emits the
+     nearest-neighbour Euclidean distance (weight `0.4`);
    - **prototype-novelty ensemble** (`PrototypeNoveltyEnsemble`): weighted
      average of two causal fuzzy-ART memories (scale A `step=8`,
      `warmupWindows=100`, `chomp=0.04`, weight 4; scale B `step=12`,
@@ -89,8 +96,9 @@ core/src/
      emits sparse confidence in `[0, 1]`; detector weight `5`; bare
      single-scale configs/states are wrapped for backward compatibility;
    - warmup ramp `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`;
-   - `score = ramp * (sum(w_i * log1p(z_i)) + w_novelty * novelty)` with no
-     hard cap (novelty is already bounded in `[0, 1]`);
+   - `score = ramp * (sum(w_i * log1p(z_i)) + sum(w_c * c) + w_novelty * novelty)`
+     with no hard cap (`novelty` is bounded in `[0, 1]`, `neighbor` is a
+     non-negative distance passed through `log1p`);
    - `grade = 1 - exp(-score)`;
    - `percentile` = causal average percentile rank over the last
      `calibrationWindow` (default 8192) raw scores, tie-broken with `grade`
@@ -99,9 +107,9 @@ core/src/
    of recent grade history (0.8 during cold start).
 
 State (`TrcfDetector.getState()` / `Engine.getState()`) serializes all
-detector windows (including calibration history, context channels and
-prototype-novelty ensemble memory) and calibration parameters with schema version
-checks and backward-compatible fallbacks.
+detector windows (including calibration history, context channels,
+subsequence-neighbour prototypes and prototype-novelty ensemble memory) and
+calibration parameters with schema version checks and backward-compatible fallbacks.
 
 ## Forecasting and fallback
 
@@ -133,15 +141,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 330 tests across 3 packages (core 297, node 18, web 15), no module
+- **Unit**: 343 tests across 3 packages (core 310, node 18, web 15), no module
   mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.72% stmts / 98.15% branch / 100% funcs / 99.93% lines;
+- **Coverage**: core 99.66% stmts / 98.15% branch / 100% funcs / 99.83% lines;
   node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per
   dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/`; official scores 67.16 /
-  60.25 / 71.72 (Standard / Low FP / Low FN)
+- **Benchmark**: NAB harness in `benchmarks/nab/` (67.55 / 61.09 / 71.98) and
+  TSB-AD-U harness in `benchmarks/tsb-ad/`
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

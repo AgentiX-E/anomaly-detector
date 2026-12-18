@@ -14,6 +14,11 @@ export type { RobustConfig, RobustWeights, RobustSignal } from './robust.js'
 export { ContextChannels, normalizeContextConfig } from './context.js'
 export type { ContextConfig, ContextConfigInput, ContextSignal, ContextState } from './context.js'
 export {
+  ShapeNeighborChannel,
+  normalizeNeighborConfig,
+} from './neighbor.js'
+export type { NeighborConfig, NeighborConfigInput, NeighborState } from './neighbor.js'
+export {
   PrototypeNoveltyChannel,
   PrototypeNoveltyEnsemble,
   normalizeNoveltyConfig,
