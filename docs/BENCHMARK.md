@@ -160,44 +160,6 @@ ties.
 | + Multi-scale novelty ensemble (`weights 4:1`, detector weight 5) | 67.16 | 60.25 | 71.72 | accepted (superseded) |
 | + Subsequence-neighbour (`0.4`) + trend residual (`0.05`) | **67.55** | **61.09** | **71.98** | **accepted** |
 
-### 4.2 Subsequence-neighbour and trend channels
-
-Two additional causal channels were screened on NAB and a fixed 82-series
-TSB-AD-U sample before the full TSB-AD-U run:
-
-- `ShapeNeighborChannel`: every `stride=4` samples a z-normalised window of
-  `windowLength=64` is compared against up to `librarySize=256` past windows
-  in a flat ring buffer; the nearest Euclidean distance is passed through
-  `log1p` with weight `weights.neighbor`.
-- `ContextChannels.trendZ`: least-squares extrapolation of the trailing
-  `trendWindow=64` samples, residual robustly standardised against the last
-  `trendScaleWindow=512` residuals after `trendMinHistory=32` points; weighted
-  by `weights.trend`.
-
-Selection table (official NAB protocol and fixed 82-series TSB-AD-U sample;
-sample VUS-PR means are only used for relative screening):
-
-| `weights.neighbor` | `weights.trend` | NAB Standard | NAB Low FP | NAB Low FN | TSB sample B VUS-PR |
-|-------------------:|----------------:|-------------:|-----------:|-----------:|--------------------:|
-| 0 | 0 | 67.16 | 60.25 | 71.72 | 0.2440 |
-| 0.4 | 0 | 67.37 | 60.90 | 71.86 | 0.2918 |
-| 0.4 | 0.03 | 67.70 | 61.37 | 72.08 | 0.3005 |
-| **0.4** | **0.05** | **67.55** | **61.09** | **71.98** | **0.3103** |
-| 0.4 | 0.08 | 64.77 | 57.83 | 69.98 | — |
-| 0.4 | 0.10 | 62.88 | 56.35 | 67.50 | 0.3088 |
-| 0.45 | 0.03 | 67.83 | 61.64 | 72.17 | 0.2834 |
-| 0.45 | 0.05 | 67.69 | 61.36 | 72.07 | 0.2829 |
-| 0.5 | 0.05 | 67.77 | 61.52 | 72.13 | — |
-
-Weight `trend=0.1` produced a sharp NAB degradation (false-positive
-amplification on bursty series) while TSB sample stayed high, whereas
-`neighbor` above 0.4 hurt TSB sample; `neighbor=0.4, trend=0.05` is the
-Pareto point that improves every NAB profile and the TSB sample, and was
-confirmed on the full TSB-AD-U benchmark below (+0.0351 VUS-PR vs the
-multi-scale novelty baseline). Both channels are configurable through
-`robustConfig.weights`, `robustConfig.neighbor` and `robustConfig.context`
-and their serialized state round-trips exactly.
-
 Single-scale prototype-novelty configuration sweep (official NAB, full 58
 series; historical baseline before the ensemble):
 
@@ -254,6 +216,44 @@ confidence is sparse (most points are zero). Legacy single-channel configs
 and states are accepted and restored as a one-scale ensemble. The TypeScript
 implementation matches the Python reference prototype bit-exactly on all 58
 NAB series (max absolute difference 0.0).
+
+### 4.2 Subsequence-neighbour and trend channels
+
+Two additional causal channels were screened on NAB and a fixed 82-series
+TSB-AD-U sample before the full TSB-AD-U run:
+
+- `ShapeNeighborChannel`: every `stride=4` samples a z-normalised window of
+  `windowLength=64` is compared against up to `librarySize=256` past windows
+  in a flat ring buffer; the nearest Euclidean distance is passed through
+  `log1p` with weight `weights.neighbor`.
+- `ContextChannels.trendZ`: least-squares extrapolation of the trailing
+  `trendWindow=64` samples, residual robustly standardised against the last
+  `trendScaleWindow=512` residuals after `trendMinHistory=32` points; weighted
+  by `weights.trend`.
+
+Selection table (official NAB protocol and fixed 82-series TSB-AD-U sample;
+sample VUS-PR means are only used for relative screening):
+
+| `weights.neighbor` | `weights.trend` | NAB Standard | NAB Low FP | NAB Low FN | TSB sample B VUS-PR |
+|-------------------:|----------------:|-------------:|-----------:|-----------:|--------------------:|
+| 0 | 0 | 67.16 | 60.25 | 71.72 | 0.2440 |
+| 0.4 | 0 | 67.37 | 60.90 | 71.86 | 0.2918 |
+| 0.4 | 0.03 | 67.70 | 61.37 | 72.08 | 0.3005 |
+| **0.4** | **0.05** | **67.55** | **61.09** | **71.98** | **0.3103** |
+| 0.4 | 0.08 | 64.77 | 57.83 | 69.98 | — |
+| 0.4 | 0.10 | 62.88 | 56.35 | 67.50 | 0.3088 |
+| 0.45 | 0.03 | 67.83 | 61.64 | 72.17 | 0.2834 |
+| 0.45 | 0.05 | 67.69 | 61.36 | 72.07 | 0.2829 |
+| 0.5 | 0.05 | 67.77 | 61.52 | 72.13 | — |
+
+Weight `trend=0.1` produced a sharp NAB degradation (false-positive
+amplification on bursty series) while TSB sample stayed high, whereas
+`neighbor` above 0.4 hurt TSB sample; `neighbor=0.4, trend=0.05` is the
+Pareto point that improves every NAB profile and the TSB sample, and was
+confirmed on the full TSB-AD-U benchmark below (+0.0351 VUS-PR vs the
+multi-scale novelty baseline). Both channels are configurable through
+`robustConfig.weights`, `robustConfig.neighbor` and `robustConfig.context`
+and their serialized state round-trips exactly.
 
 ## 5. TSB-AD-U results
 
