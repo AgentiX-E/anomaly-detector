@@ -13,5 +13,18 @@ export { RobustResidualDetector, RollingWindow, inferSeasonalPeriod } from './ro
 export type { RobustConfig, RobustWeights, RobustSignal } from './robust.js'
 export { ContextChannels, normalizeContextConfig } from './context.js'
 export type { ContextConfig, ContextConfigInput, ContextSignal, ContextState } from './context.js'
-export { PrototypeNoveltyChannel, normalizeNoveltyConfig } from './novelty.js'
-export type { NoveltyConfig, NoveltyConfigInput, NoveltyState } from './novelty.js'
+export {
+  PrototypeNoveltyChannel,
+  PrototypeNoveltyEnsemble,
+  normalizeNoveltyConfig,
+  normalizeNoveltyEnsembleConfig,
+} from './novelty.js'
+export type {
+  NoveltyConfig,
+  NoveltyConfigInput,
+  NoveltyEnsembleConfig,
+  NoveltyEnsembleConfigInput,
+  NoveltyEnsembleState,
+  NoveltyScaleConfig,
+  NoveltyState,
+} from './novelty.js'

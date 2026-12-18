@@ -319,15 +319,30 @@ export interface DetectorConfig {
           shape?: number
           novelty?: number
         }
-        novelty?: {
-          step?: number
-          window?: number
-          warmupWindows?: number
-          levels?: number
-          chomp?: number
-          initialRho?: number
-          maxCategories?: number
-        }
+        novelty?:
+          | {
+              step?: number
+              window?: number
+              warmupWindows?: number
+              levels?: number
+              chomp?: number
+              initialRho?: number
+              maxCategories?: number
+            }
+          | {
+              scales?: Array<{
+                config?: {
+                  step?: number
+                  window?: number
+                  warmupWindows?: number
+                  levels?: number
+                  chomp?: number
+                  initialRho?: number
+                  maxCategories?: number
+                }
+                weight?: number
+              }>
+            }
         context?: {
           windowSize?: number
           windowHistory?: number

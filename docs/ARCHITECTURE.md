@@ -42,7 +42,7 @@ core/src/
 │   │                      dual residual windows, percentile calibration)
 │   ├── rolling-window.ts  RollingWindow (exact order statistics)
 │   ├── context.ts         ContextChannels (window-mean z, shape novelty)
-│   ├── novelty.ts         PrototypeNoveltyChannel (causal fuzzy-ART memory)
+│   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
 │   ├── trcf-detector.ts   RRCF + robust fusion + attribution + drift wiring
 │   ├── attribution.ts     DimensionAttributor (leave-one-out Shapley)
 │   └── drift.ts           ADWIN + KSWIN detectors
@@ -79,12 +79,16 @@ core/src/
      K=8 recent-window mean) and `shapeZ` (8-step downsampled, 16-length
      normalized window plus Haar detail novelty against running moments);
      weights `0.1` and `0.2`;
-   - **prototype-novelty channel** (`PrototypeNoveltyChannel`): decimated
-     (step 8) samples normalized by the warmup-learned range, quantized with a
-     running-median dead-band, encoded as 8-point Haar windows, and matched
-     against a fuzzy-ART complement-coded prototype memory with adaptive
-     vigilance; emits sparse confidence in `[0, 1]`; weight `6`;
-   - warmup ramp `min(1, count / (period || minHistory))`;
+   - **prototype-novelty ensemble** (`PrototypeNoveltyEnsemble`): weighted
+     average of two causal fuzzy-ART memories (scale A `step=8`,
+     `warmupWindows=100`, `chomp=0.04`, weight 4; scale B `step=12`,
+     `warmupWindows=120`, `chomp=0.075`, weight 1). Each scale decimates the
+     stream, normalizes by its warmup-learned range, quantizes with a
+     running-median dead-band, encodes 8-point Haar windows, and matches a
+     complement-coded fuzzy-ART prototype memory with adaptive vigilance;
+     emits sparse confidence in `[0, 1]`; detector weight `5`; bare
+     single-scale configs/states are wrapped for backward compatibility;
+   - warmup ramp `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`;
    - `score = ramp * (sum(w_i * log1p(z_i)) + w_novelty * novelty)` with no
      hard cap (novelty is already bounded in `[0, 1]`);
    - `grade = 1 - exp(-score)`;
@@ -96,7 +100,7 @@ core/src/
 
 State (`TrcfDetector.getState()` / `Engine.getState()`) serializes all
 detector windows (including calibration history, context channels and
-prototype-novelty memory) and calibration parameters with schema version
+prototype-novelty ensemble memory) and calibration parameters with schema version
 checks and backward-compatible fallbacks.
 
 ## Forecasting and fallback
@@ -129,15 +133,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 319 tests across 3 packages (core 286, node 18, web 15), no module
+- **Unit**: 330 tests across 3 packages (core 297, node 18, web 15), no module
   mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.71% stmts / 98.08% branch / 100% funcs / 99.93% lines;
+- **Coverage**: core 99.72% stmts / 98.15% branch / 100% funcs / 99.93% lines;
   node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per
   dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/`; official scores 64.65 /
-  54.98 / 70.56 (Standard / Low FP / Low FN)
+- **Benchmark**: NAB harness in `benchmarks/nab/`; official scores 67.16 /
+  60.25 / 71.72 (Standard / Low FP / Low FN)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

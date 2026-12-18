@@ -6,9 +6,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_NOVELTY_CONFIG,
+  DEFAULT_NOVELTY_ENSEMBLE_CONFIG,
   PrototypeNoveltyChannel,
+  PrototypeNoveltyEnsemble,
   normalizeNoveltyConfig,
+  normalizeNoveltyEnsembleConfig,
   type NoveltyConfig,
+  type NoveltyEnsembleConfig,
   type NoveltyState,
 } from '../../../src/detect/novelty.js'
 import { RobustResidualDetector } from '../../../src/detect/robust.js'
@@ -540,7 +544,207 @@ describe('PrototypeNoveltyChannel — robust detector integration', () => {
     for (let i = 0; i < 100; i++) detector.update(Math.sin(i / 4) * 5, i)
     detector.reset()
     const state = detector.getState()
-    expect(state.novelty!.art).toBeNull()
-    expect(state.novelty!.i).toBe(1)
+    expect(Array.isArray(state.novelty!.channels)).toBe(true)
+    expect(state.novelty!.channels[0]!.art).toBeNull()
+    expect(state.novelty!.channels[0]!.i).toBe(1)
+  })
+
+  it('restores a legacy single-channel novelty state inside the detector', () => {
+    const singleConf = { step: 1, window: 4, warmupWindows: 6, levels: 16, chomp: 0 }
+    const single = new PrototypeNoveltyChannel(singleConf)
+    const values = syntheticSeries(60)
+    for (const v of values) single.update(v)
+    const detector = new RobustResidualDetector({
+      windowSize: 32,
+      minHistory: 4,
+      seasonalPeriod: 0,
+      novelty: singleConf,
+    })
+    const legacyState = detector.getState() as unknown as Record<string, unknown>
+    legacyState.novelty = single.getState()
+    detector.setState(legacyState as never)
+    expect(detector.getState().novelty!.channels.length).toBe(1)
+    expect(Number.isFinite(detector.update(7, 99).novelty)).toBe(true)
+  })
+})
+
+const SMALL_ALT: NoveltyConfig = { ...SMALL, step: 3, chomp: 0.05 }
+
+describe('normalizeNoveltyEnsembleConfig', () => {
+  it('returns the default ensemble and wraps a bare single-channel config', () => {
+    expect(normalizeNoveltyEnsembleConfig()).toEqual(DEFAULT_NOVELTY_ENSEMBLE_CONFIG)
+    expect(normalizeNoveltyEnsembleConfig({})).toEqual({
+      scales: [{ config: DEFAULT_NOVELTY_CONFIG, weight: 1 }],
+    })
+    expect(normalizeNoveltyEnsembleConfig({ step: 4, chomp: 0.1 })).toEqual({
+      scales: [{ config: normalizeNoveltyConfig({ step: 4, chomp: 0.1 }), weight: 1 }],
+    })
+  })
+
+  it('validates scale lists, weights and nested configs', () => {
+    expect(normalizeNoveltyEnsembleConfig({ scales: [{ config: SMALL }, { config: SMALL_ALT, weight: 2 }] })).toEqual({
+      scales: [
+        { config: SMALL, weight: 1 },
+        { config: SMALL_ALT, weight: 2 },
+      ],
+    })
+    expect(() => normalizeNoveltyEnsembleConfig({ scales: [] })).toThrow(RangeError)
+    expect(() => normalizeNoveltyEnsembleConfig({ scales: undefined as never })).toThrow(RangeError)
+    expect(() => normalizeNoveltyEnsembleConfig({ scales: 'x' as never })).toThrow(RangeError)
+    expect(() =>
+      normalizeNoveltyEnsembleConfig({
+        scales: Array.from({ length: 17 }, () => ({ config: SMALL })),
+      }),
+    ).toThrow(RangeError)
+    expect(() => normalizeNoveltyEnsembleConfig({ scales: [null as never] })).toThrow(RangeError)
+    expect(() => normalizeNoveltyEnsembleConfig({ scales: [{ weight: 0 }] })).toThrow(RangeError)
+    expect(() => normalizeNoveltyEnsembleConfig({ scales: [{ weight: -1 }] })).toThrow(RangeError)
+    expect(() => normalizeNoveltyEnsembleConfig({ scales: [{ weight: Number.NaN }] })).toThrow(RangeError)
+    expect(() => normalizeNoveltyEnsembleConfig({ scales: [{ config: { window: 5 } }] })).toThrow(RangeError)
+  })
+})
+
+describe('PrototypeNoveltyEnsemble', () => {
+  const ENSEMBLE: NoveltyEnsembleConfig = {
+    scales: [
+      { config: SMALL, weight: 2 },
+      { config: SMALL_ALT, weight: 1 },
+    ],
+  }
+
+  it('emits the weighted average of its channels and ignores non-finite inputs', () => {
+    const ensemble = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    const first = new PrototypeNoveltyChannel(SMALL)
+    const second = new PrototypeNoveltyChannel(SMALL_ALT)
+    expect(ensemble.update(Number.NaN)).toBe(0)
+    for (const v of syntheticSeries(180)) {
+      const expected = (2 * first.update(v) + second.update(v)) / 3
+      const got = ensemble.update(v)
+      expect(got).toBeCloseTo(expected, 12)
+      expect(got).toBeGreaterThanOrEqual(0)
+      expect(got).toBeLessThanOrEqual(1)
+    }
+    expect(ensemble.getConfig()).toEqual(ENSEMBLE)
+  })
+
+  it('executes every default scale and protects config copies', () => {
+    const ensemble = new PrototypeNoveltyEnsemble()
+    const copy = ensemble.getConfig()
+    expect(copy.scales.length).toBe(DEFAULT_NOVELTY_ENSEMBLE_CONFIG.scales.length)
+    copy.scales[0]!.weight = 999
+    copy.scales[0]!.config.step = 999
+    expect(ensemble.getConfig()).toEqual(DEFAULT_NOVELTY_ENSEMBLE_CONFIG)
+    for (let i = 0; i < 900; i++) {
+      const out = ensemble.update(Math.sin(i / 9) * 5 + (i % 13))
+      expect(out).toBeGreaterThanOrEqual(0)
+      expect(out).toBeLessThanOrEqual(1)
+    }
+  })
+
+  it('round-trips state exactly across a split stream', () => {
+    const series = syntheticSeries(240)
+    const continuous = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    const reference = series.map((v) => continuous.update(v))
+    const first = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    for (let i = 0; i < 90; i++) first.update(series[i]!)
+    const state = JSON.parse(JSON.stringify(first.getState())) as ReturnType<
+      PrototypeNoveltyEnsemble['getState']
+    >
+    const restored = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    restored.setState(state)
+    const tail = series.slice(90).map((v) => restored.update(v))
+    expect([...reference.slice(0, 90), ...tail]).toEqual(reference)
+  })
+
+  it('resets on empty, non-object and legacy-invalid states', () => {
+    const ensemble = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    for (let i = 0; i < 60; i++) ensemble.update(syntheticSeries(60)[i]!)
+    ensemble.setState(undefined)
+    const fresh = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    expect(ensemble.getState()).toEqual(fresh.getState())
+    ensemble.update(1)
+    ensemble.setState(null)
+    expect(ensemble.getState()).toEqual(fresh.getState())
+    ensemble.update(1)
+    ensemble.setState(42 as never)
+    expect(ensemble.getState()).toEqual(fresh.getState())
+    ensemble.setState({ config: { step: 0 }, i: 1 } as never)
+    const defaultFresh = new PrototypeNoveltyEnsemble()
+    expect(ensemble.getConfig().scales).toEqual(defaultFresh.getConfig().scales)
+    expect(ensemble.getState()).toEqual(defaultFresh.getState())
+  })
+
+  it('accepts missing config fields on legacy and ensemble states', () => {
+    const legacyMissingConfig = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    legacyMissingConfig.setState({ i: 1 } as never)
+    expect(legacyMissingConfig.getConfig().scales.length).toBe(1)
+    expect(legacyMissingConfig.getConfig().scales[0]!.config).toEqual(DEFAULT_NOVELTY_CONFIG)
+
+    const stateMissingConfig = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    for (let i = 0; i < 20; i++) stateMissingConfig.update(i)
+    stateMissingConfig.setState({ channels: [] } as never)
+    expect(stateMissingConfig.getState()).toEqual(new PrototypeNoveltyEnsemble(ENSEMBLE).getState())
+  })
+
+  it('restores legacy single-channel state as a one-scale ensemble', () => {
+    const single = new PrototypeNoveltyChannel(SMALL)
+    const series = syntheticSeries(100)
+    for (let i = 0; i < 60; i++) single.update(series[i]!)
+    const ensemble = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    ensemble.setState(single.getState())
+    expect(ensemble.getConfig()).toEqual({ scales: [{ config: SMALL, weight: 1 }] })
+    for (let i = 60; i < 100; i++) {
+      expect(ensemble.update(series[i]!)).toBe(single.update(series[i]!))
+    }
+  })
+
+  it('adopts changed ensemble configs and resets stale channel state', () => {
+    const ensemble = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    for (let i = 0; i < 60; i++) ensemble.update(syntheticSeries(60)[i]!)
+    const stored = ensemble.getState()
+    const nextConfig: NoveltyEnsembleConfig = {
+      scales: [
+        { config: { ...SMALL, step: 4 }, weight: 1 },
+        { config: SMALL_ALT, weight: 3 },
+      ],
+    }
+    ensemble.setState({ ...stored, config: nextConfig })
+    expect(ensemble.getConfig()).toEqual(nextConfig)
+    expect(ensemble.getState()).toEqual(new PrototypeNoveltyEnsemble(nextConfig).getState())
+  })
+
+  it('tolerates malformed ensemble states and resets only invalid children', () => {
+    const ensemble = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    ensemble.setState({ config: { scales: [] }, channels: [] } as never)
+    expect(ensemble.getState()).toEqual(new PrototypeNoveltyEnsemble(ENSEMBLE).getState())
+
+    const valid = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    for (let i = 0; i < 30; i++) valid.update(i % 5)
+    const stored = valid.getState()
+    const malformed = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    malformed.setState({
+      config: stored.config,
+      channels: [
+        { ...stored.channels[0]!, config: { ...SMALL, step: 0 } } as never,
+        null as never,
+      ],
+    } as never)
+    const state = malformed.getState()
+    expect(state.channels[0]!.i).toBe(1)
+    expect(state.channels[1]!.i).toBe(1)
+
+    const partial = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    for (let i = 0; i < 30; i++) partial.update(i % 5)
+    const partialStored = partial.getState()
+    const restored = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    restored.setState({ config: partialStored.config, channels: [partialStored.channels[0]!] })
+    expect(restored.getState().channels[0]!.i).toBe(partialStored.channels[0]!.i)
+    expect(restored.getState().channels[1]!.i).toBe(1)
+    expect(restored.update(3)).toBeGreaterThanOrEqual(0)
+
+    const reset = new PrototypeNoveltyEnsemble(ENSEMBLE)
+    for (let i = 0; i < 20; i++) reset.update(i)
+    reset.reset()
+    expect(reset.getState()).toEqual(new PrototypeNoveltyEnsemble(ENSEMBLE).getState())
   })
 })

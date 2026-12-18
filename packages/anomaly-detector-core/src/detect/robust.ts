@@ -28,10 +28,12 @@ import {
   type ContextState,
 } from './context.js'
 import {
-  PrototypeNoveltyChannel,
-  normalizeNoveltyConfig,
-  type NoveltyConfig,
+  PrototypeNoveltyEnsemble,
+  normalizeNoveltyEnsembleConfig,
   type NoveltyConfigInput,
+  type NoveltyEnsembleConfig,
+  type NoveltyEnsembleConfigInput,
+  type NoveltyEnsembleState,
   type NoveltyState,
 } from './novelty.js'
 
@@ -71,14 +73,15 @@ export interface RobustConfig {
   calibrationWindow: number
   /** Configuration of the causal context channels. */
   context: ContextConfig
-  /** Configuration of the causal prototype-novelty channel. */
-  novelty: NoveltyConfig
+  /** Configuration of the causal multi-scale prototype-novelty ensemble. */
+  novelty: NoveltyEnsembleConfig
 }
 
 export type RobustConfigInput = Omit<Partial<RobustConfig>, 'weights' | 'context' | 'novelty'> & {
   weights?: Partial<RobustWeights>
   context?: ContextConfigInput
-  novelty?: NoveltyConfigInput
+  /** A single channel config is accepted and wrapped as a one-scale ensemble. */
+  novelty?: NoveltyConfigInput | NoveltyEnsembleConfigInput
 }
 
 export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
@@ -86,11 +89,11 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   seasonalPeriod: 0,
   seasonalCycles: 7,
   minHistory: 16,
-  weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0, windowMean: 0.1, shape: 0.2, novelty: 6 },
+  weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0, windowMean: 0.1, shape: 0.2, novelty: 5 },
   timeAligned: false,
   calibrationWindow: 8192,
   context: normalizeContextConfig(),
-  novelty: normalizeNoveltyConfig(),
+  novelty: normalizeNoveltyEnsembleConfig(),
 }
 
 export interface RobustSignal {
@@ -133,7 +136,7 @@ interface RobustState {
   deltaMs?: number
   phaseClock?: number
   context?: ContextState
-  novelty?: NoveltyState
+  novelty?: NoveltyEnsembleState | NoveltyState
 }
 
 function median(values: number[]): number {
@@ -183,7 +186,7 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     timeAligned: config?.timeAligned ?? DEFAULT_ROBUST_CONFIG.timeAligned,
     calibrationWindow: config?.calibrationWindow ?? DEFAULT_ROBUST_CONFIG.calibrationWindow,
     context: normalizeContextConfig(config?.context),
-    novelty: normalizeNoveltyConfig(config?.novelty),
+    novelty: normalizeNoveltyEnsembleConfig(config?.novelty),
   }
   if (typeof merged.timeAligned !== 'boolean') {
     throw new TypeError('robust.timeAligned must be a boolean')
@@ -218,7 +221,7 @@ export class RobustResidualDetector {
   private seasonalDiffWindow: RollingWindow
   private calibrationWindow: RollingWindow
   private context: ContextChannels
-  private novelty: PrototypeNoveltyChannel
+  private novelty: PrototypeNoveltyEnsemble
   private phases: number[][] = []
   private count = 0
   private lastValue: number | null = null
@@ -237,7 +240,7 @@ export class RobustResidualDetector {
     this.seasonalDiffWindow = new RollingWindow(Math.min(this.config.windowSize, 512))
     this.calibrationWindow = new RollingWindow(this.config.calibrationWindow)
     this.context = new ContextChannels(this.config.context)
-    this.novelty = new PrototypeNoveltyChannel(this.config.novelty)
+    this.novelty = new PrototypeNoveltyEnsemble(this.config.novelty)
     this.period = this.config.seasonalPeriod
     if (this.period > 0) this.phases = Array.from({ length: this.period }, () => [])
   }
@@ -362,7 +365,11 @@ export class RobustResidualDetector {
     this.count++
 
     const w = this.config.weights
-    const warmup = this.period > 0 ? this.period : this.config.minHistory
+    // Cap the cold-start ramp at minHistory: once the rolling windows are
+    // populated the score is already calibrated causally by the percentile
+    // history, and a full-season ramp (e.g. 288 or 2016 samples) would bias
+    // early observations against later ones inside the calibration window.
+    const warmup = this.period > 0 ? Math.min(this.period, this.config.minHistory) : this.config.minHistory
     const ramp = Math.min(1, this.count / warmup)
     const score =
       ramp *
@@ -473,7 +480,7 @@ export class RobustResidualDetector {
     this.phaseClock = state.phaseClock ?? this.count
     this.context = new ContextChannels(this.config.context)
     this.context.setState(state.context)
-    this.novelty = new PrototypeNoveltyChannel(this.config.novelty)
+    this.novelty = new PrototypeNoveltyEnsemble(this.config.novelty)
     this.novelty.setState(state.novelty)
     this.phases = state.phases ? state.phases.map((p) => [...p]) : []
     if (this.phases.length !== this.period) {

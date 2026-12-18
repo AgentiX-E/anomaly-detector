@@ -54,12 +54,12 @@ returns synchronously:
   detector: rolling median/IQR point z, seasonal phase residual with online
   period inference (24h / 7d / 1h from timestamps), fast+long dual residual
   windows, first-difference shift z, contextual window-mean/shape channels and
-  a causal fuzzy-ART prototype-novelty channel; warmup ramp; ~0.17 ms/point on
-  NAB including all channels
+  a multi-scale causal fuzzy-ART prototype-novelty ensemble; capped warmup
+  ramp; ~0.17 ms/point on NAB including all channels
 - **Causal score calibration** — percentile output in `[0, 1]` with tie-break,
   persisted in state; raised official NAB Standard score from 1.67 (raw score)
-  to 54.39 (percentile), 58.65 (context channels) and **64.65** (prototype
-  novelty)
+  to 54.39 (percentile), 58.65 (context channels), 64.65 (single-scale
+  prototype novelty) and **67.16** (multi-scale ensemble)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -77,13 +77,13 @@ returns synchronously:
 
 | Resource | Result |
 |----------|--------|
-| NAB official (Standard / Low FP / Low FN) | **64.65 / 54.98 / 70.56** (RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2) |
-| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2198 / 0.6083 / 0.2789 / 0.2618 / 0.9424 |
-| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1625 / 0.5642 / 0.2473 / 0.2034 / 0.9272 |
-| Unit tests | 319 tests across 3 packages (core 286, node 18, web 15), zero module mocks of SUT |
-| Coverage (core) | 99.71% stmts / 98.08% branch / 100% funcs / 99.93% lines |
+| NAB official (Standard / Low FP / Low FN) | **67.16 / 60.25 / 71.72** (RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2) |
+| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2206 / 0.6066 / 0.2788 / 0.2630 / 0.9428 |
+| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1758 / 0.5720 / 0.2582 / 0.2224 / 0.9352 |
+| Unit tests | 330 tests across 3 packages (core 297, node 18, web 15), zero module mocks of SUT |
+| Coverage (core) | 99.72% stmts / 98.15% branch / 100% funcs / 99.93% lines |
 | Browser tests | 10 tests in real headless Chromium |
-| Performance | ~0.17 ms/point (NAB, 60.4 s for 365,558 points, all channels) |
+| Performance | ~0.17 ms/point (NAB, 61.7 s for 365,558 points, all channels) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables and
 [`benchmarks/nab/`](benchmarks/nab/README.md) for exact reproduction steps.
@@ -103,7 +103,7 @@ anomaly-detector/
 │   ├── anomaly-detector-core/    # Core analysis engine
 │   │   ├── src/
 │   │   │   ├── detect/           # TrcfDetector, RobustResidualDetector, ContextChannels,
-│   │   │   │                      # PrototypeNoveltyChannel, Attribution, Drift
+│   │   │   │                      # PrototypeNoveltyEnsemble, Attribution, Drift
 │   │   │   ├── forecast/         # AnofoxForecaster + Browser adapter + AutoModelSelector
 │   │   │   ├── calibrate/        # 3 calibration modes
 │   │   │   ├── visualize/        # Framework-agnostic ChartData

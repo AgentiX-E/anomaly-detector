@@ -45,12 +45,63 @@ export const DEFAULT_NOVELTY_CONFIG: NoveltyConfig = {
   window: 8,
   warmupWindows: 100,
   levels: 80,
-  chomp: 0.075,
+  chomp: 0.04,
   initialRho: 0.8,
   maxCategories: 2048,
 }
 
 export type NoveltyConfigInput = Partial<NoveltyConfig>
+
+/**
+ * One scale of a multi-scale prototype-novelty ensemble.
+ *
+ * `weight` is a relative mixing weight: the ensemble emits a weighted average
+ * of its channel confidences in [0, 1], and the detector-level
+ * `weights.novelty` then scales that combined confidence. The default pairs a
+ * finer dead-band (step 8, chomp 0.04) with a coarser, longer-warmup scale
+ * (step 12, warmup 120) so short and slow pattern changes are both covered.
+ */
+export interface NoveltyScaleConfig {
+  config: NoveltyConfig
+  weight: number
+}
+
+/** Configuration of the multi-scale prototype-novelty ensemble. */
+export interface NoveltyEnsembleConfig {
+  scales: NoveltyScaleConfig[]
+}
+
+/** Partial input accepted by the ensemble; a bare channel config is also allowed. */
+export interface NoveltyEnsembleConfigInput {
+  scales?: Array<{
+    config?: NoveltyConfigInput
+    weight?: number
+  }>
+}
+
+export const DEFAULT_NOVELTY_ENSEMBLE_CONFIG: NoveltyEnsembleConfig = {
+  scales: [
+    { config: { ...DEFAULT_NOVELTY_CONFIG }, weight: 4 },
+    {
+      config: {
+        step: 12,
+        window: 8,
+        warmupWindows: 120,
+        levels: 80,
+        chomp: 0.075,
+        initialRho: 0.8,
+        maxCategories: 2048,
+      },
+      weight: 1,
+    },
+  ],
+}
+
+/** Serializable state of the prototype-novelty ensemble. */
+export interface NoveltyEnsembleState {
+  config: NoveltyEnsembleConfig
+  channels: NoveltyState[]
+}
 
 /** Serializable state of the prototype memory. */
 export interface PrototypeArtState {
@@ -128,6 +179,64 @@ export function normalizeNoveltyConfig(input?: NoveltyConfigInput): NoveltyConfi
     throw new RangeError('novelty.maxCategories must be a positive integer')
   }
   return merged
+}
+
+function cloneNoveltyEnsembleConfig(config: NoveltyEnsembleConfig): NoveltyEnsembleConfig {
+  return { scales: config.scales.map((s) => ({ config: { ...s.config }, weight: s.weight })) }
+}
+
+function sameNoveltyConfig(a: NoveltyConfig, b: NoveltyConfig): boolean {
+  return (
+    a.step === b.step &&
+    a.window === b.window &&
+    a.warmupWindows === b.warmupWindows &&
+    a.levels === b.levels &&
+    a.chomp === b.chomp &&
+    a.initialRho === b.initialRho &&
+    a.maxCategories === b.maxCategories
+  )
+}
+
+function sameNoveltyEnsembleConfig(a: NoveltyEnsembleConfig, b: NoveltyEnsembleConfig): boolean {
+  return (
+    a.scales.length === b.scales.length &&
+    a.scales.every(
+      (scale, i) =>
+        scale.weight === b.scales[i]!.weight && sameNoveltyConfig(scale.config, b.scales[i]!.config),
+    )
+  )
+}
+
+/**
+ * Validate and merge a novelty ensemble configuration. A bare single-channel
+ * config is accepted for backward compatibility and wrapped as one scale.
+ */
+export function normalizeNoveltyEnsembleConfig(
+  input?: NoveltyConfigInput | NoveltyEnsembleConfigInput,
+): NoveltyEnsembleConfig {
+  if (!input) return cloneNoveltyEnsembleConfig(DEFAULT_NOVELTY_ENSEMBLE_CONFIG)
+  if ('scales' in input) {
+    const scales = input.scales
+    if (!Array.isArray(scales) || scales.length === 0) {
+      throw new RangeError('novelty.scales must be a non-empty array')
+    }
+    if (scales.length > 16) {
+      throw new RangeError('novelty.scales supports at most 16 scales')
+    }
+    return {
+      scales: scales.map((scale, index) => {
+        if (!scale || typeof scale !== 'object') {
+          throw new RangeError(`novelty.scales[${index}] must be an object`)
+        }
+        const weight = scale.weight ?? 1
+        if (!Number.isFinite(weight) || weight <= 0) {
+          throw new RangeError(`novelty.scales[${index}].weight must be positive`)
+        }
+        return { config: normalizeNoveltyConfig(scale.config), weight }
+      }),
+    }
+  }
+  return { scales: [{ config: normalizeNoveltyConfig(input as NoveltyConfigInput), weight: 1 }] }
 }
 
 /** Round half to even, matching the reference fuzzy-ART quantization. */
@@ -801,5 +910,103 @@ export class PrototypeNoveltyChannel {
     this.lastRhoUpdateI = Number.isFinite(state.lastRhoUpdateI) ? state.lastRhoUpdateI! : 0
     this.rhoUbMeanSum = Number.isFinite(state.rhoUbMeanSum) ? state.rhoUbMeanSum! : 0
     this.rhoUbMeanCount = Number.isFinite(state.rhoUbMeanCount) ? state.rhoUbMeanCount! : 0
+  }
+}
+
+/**
+ * Multi-scale prototype-novelty ensemble.
+ *
+ * Runs independent causal fuzzy-ART channels at different decimation strides,
+ * warmup horizons and dead-bands and emits their weighted average confidence
+ * in [0, 1]. Channels share the input stream but keep independent prototype
+ * memories; state serialization captures every channel exactly.
+ */
+export class PrototypeNoveltyEnsemble {
+  private config: NoveltyEnsembleConfig
+  private channels: PrototypeNoveltyChannel[]
+
+  constructor(input?: NoveltyConfigInput | NoveltyEnsembleConfigInput) {
+    this.config = normalizeNoveltyEnsembleConfig(input)
+    this.channels = this.config.scales.map((scale) => new PrototypeNoveltyChannel(scale.config))
+  }
+
+  /** Current configuration (deep copy). */
+  getConfig(): NoveltyEnsembleConfig {
+    return cloneNoveltyEnsembleConfig(this.config)
+  }
+
+  /** Feed one observation and return weighted-average novelty confidence in [0, 1]. */
+  update(value: number): number {
+    if (!Number.isFinite(value)) return 0
+    let total = 0
+    let weightSum = 0
+    for (let i = 0; i < this.channels.length; i++) {
+      const weight = this.config.scales[i]!.weight
+      total += weight * this.channels[i]!.update(value)
+      weightSum += weight
+    }
+    return Math.min(1, Math.max(0, total / weightSum))
+  }
+
+  reset(): void {
+    for (let i = 0; i < this.channels.length; i++) this.channels[i]!.reset()
+  }
+
+  getState(): NoveltyEnsembleState {
+    return {
+      config: cloneNoveltyEnsembleConfig(this.config),
+      channels: this.channels.map((channel) => channel.getState()),
+    }
+  }
+
+  setState(state?: Partial<NoveltyEnsembleState> | NoveltyState | null): void {
+    if (!state || typeof state !== 'object') {
+      this.reset()
+      return
+    }
+    // Legacy single-channel state: restore as a one-scale ensemble when the
+    // stored config is valid, otherwise fall back to a clean reset.
+    if (!Array.isArray((state as NoveltyEnsembleState).channels)) {
+      const legacy = state as NoveltyState
+      try {
+        const config = normalizeNoveltyConfig(legacy.config ?? undefined)
+        this.config = { scales: [{ config, weight: 1 }] }
+        this.channels = [new PrototypeNoveltyChannel(config)]
+        this.channels[0]!.setState(legacy)
+      } catch {
+        this.config = normalizeNoveltyEnsembleConfig(undefined)
+        this.channels = this.config.scales.map((s) => new PrototypeNoveltyChannel(s.config))
+        this.reset()
+      }
+      return
+    }
+    let stateConfig: NoveltyEnsembleConfig
+    try {
+      stateConfig = normalizeNoveltyEnsembleConfig(
+        (state as NoveltyEnsembleState).config ?? this.config,
+      )
+    } catch {
+      this.reset()
+      return
+    }
+    if (!sameNoveltyEnsembleConfig(stateConfig, this.config)) {
+      this.config = stateConfig
+      this.channels = this.config.scales.map((scale) => new PrototypeNoveltyChannel(scale.config))
+      this.reset()
+      return
+    }
+    const channelStates = (state as NoveltyEnsembleState).channels
+    for (let i = 0; i < this.channels.length; i++) {
+      const channelState = channelStates[i]
+      if (channelState && typeof channelState === 'object') {
+        try {
+          this.channels[i]!.setState(channelState)
+        } catch {
+          this.channels[i]!.reset()
+        }
+      } else {
+        this.channels[i]!.reset()
+      }
+    }
   }
 }

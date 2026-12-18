@@ -13,17 +13,19 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 
 | Detector (ours) | Standard | Reward Low FP | Reward Low FN |
 |-----------------|---------:|--------------:|--------------:|
-| `anomaly-detector` (current: robust + context + prototype novelty) | **64.65** | **54.98** | **70.56** |
+| `anomaly-detector` (current: robust + context + multi-scale prototype novelty) | **67.16** | **60.25** | **71.72** |
+| Previous iteration (single-scale prototype novelty) | 64.65 | 54.98 | 70.56 |
 | Previous iteration (robust + context channels) | 58.65 | 51.60 | 62.99 |
 | Previous iteration (causal percentile only) | 54.39 | 47.05 | 59.62 |
 | Original released baseline (z capped at 1e6, raw score) | 1.67 | — | 2.22 |
 
-Best threshold raw score: Standard and Low FP select tp=283, fp=216 at
-threshold=0.999512; Low FN selects tp=364, fp=272 at threshold=0.999309.
-The jump from 1.67 to 54.39 came from **causal percentile calibration**
-(Section 4); context channels added +4.26 Standard and the causal
-prototype-novelty channel added another +6.00 Standard without regressing
-AP. All channels use past observations only.
+Best threshold raw score: all three profiles select tp=248, fp=154 at
+threshold=0.999722. The jump from 1.67 to 54.39 came from **causal percentile
+calibration** (Section 4); context channels added +4.26 Standard, the causal
+single-scale prototype-novelty channel added +6.00 Standard, and the
+multi-scale fuzzy-ART ensemble added a further +2.51 Standard / +5.27 Low FP
+while improving raw AP (0.2198 -> 0.2206) and calibrated AP (0.1625 ->
+0.1758). All channels use past observations only.
 
 ### NAB published leaderboard (for context)
 
@@ -33,7 +35,7 @@ AP. All channels use past observations only.
 | ARTime (markNZed/ARTimeNAB.jl) | 74.9 | 65.1 | 80.4 |
 | Numenta HTM (NuPIC) | 70.5-69.7 | 62.6-61.7 | 75.2-74.2 |
 | CAD OSE (smirmik/CAD) | 69.9 | 67.0 | 73.2 |
-| **anomaly-detector (ours)** | **64.7** | **55.0** | **70.6** |
+| **anomaly-detector (ours)** | **67.16** | **60.25** | **71.72** |
 | earthgecko Skyline | 58.2 | 46.2 | 63.9 |
 | KNN CAD | 58.0 | 43.4 | 64.8 |
 | Relative Entropy | 54.6 | 47.6 | 58.8 |
@@ -49,9 +51,9 @@ AP. All channels use past observations only.
 We rank **4th of 15** published rows on all three profiles (Standard, Low
 FP, Low FN), above Skyline, KNN CAD, Relative Entropy, RCF, Twitter ADVec,
 Windowed Gaussian, Etsy Skyline, Bayesian Changepoint and EXPoSE. Gap to the
-best published entry (ARTime): -10.25 Standard (-13.7% relative), -10.12 Low
-FP, -9.84 Low FN. Gap to the best reproducible open-source entry (CAD OSE):
--5.25 Standard, -12.02 Low FP, -2.64 Low FN.
+best published entry (ARTime): -7.74 Standard (-10.3% relative), -4.85 Low
+FP, -8.68 Low FN. Gap to the best reproducible open-source entry (CAD OSE):
+-2.74 Standard, -6.75 Low FP, -1.48 Low FN.
 
 Comparability caveat: reading `ARTime.jl` and `AdaptiveResonanceCompact.jl`
 shows that ARTime's reference detector normalizes each series with the
@@ -71,8 +73,8 @@ detector's unbounded `score`; `cal` is the cross-series calibrated
 
 | Detector | n | AP | AUC | F1best | RF1 | PA-F1 |
 |----------|--:|-----:|------:|-------:|------:|------:|
-| **anomaly-detector (raw `score`)** | 52 | **0.2198** | **0.6083** | **0.2789** | **0.2618** | 0.9424 |
-| anomaly-detector (calibrated `percentile`) | 52 | 0.1625 | 0.5642 | 0.2473 | 0.2034 | 0.9272 |
+| **anomaly-detector (raw `score`)** | 52 | **0.2206** | **0.6066** | **0.2788** | **0.2630** | 0.9428 |
+| anomaly-detector (calibrated `percentile`) | 52 | 0.1758 | 0.5720 | 0.2582 | 0.2224 | 0.9352 |
 | Random Cut Forest | 52 | 0.2099 | 0.6047 | 0.2644 | 0.2488 | **0.9575** |
 | Numenta HTM | 52 | 0.1881 | 0.5189 | 0.2671 | 0.2808 | 0.9287 |
 | Windowed Gaussian | 52 | 0.1724 | — | — | — | — |
@@ -104,13 +106,14 @@ metric sweep only run for RCF/Numenta). Interpret with care:
 | Remove z cap (`nocap`) | 1.67* | 0.2113 | 0.5994 | 0.2673 | 0.2556 | 0.9369 |
 | Causal percentile calibration | 54.39 | 0.2113 | 0.5994 | 0.2673 | 0.2556 | 0.9369 |
 | Context channels (`windowMeanZ`, `shapeZ`) | 58.65 | 0.2201 | 0.6081 | 0.2787 | 0.2592 | 0.9406 |
-| Prototype-novelty channel (causal fuzzy ART) | **64.65** | 0.2198 | 0.6083 | 0.2789 | 0.2618 | 0.9424 |
+| Prototype-novelty channel (causal fuzzy ART) | 64.65 | 0.2198 | 0.6083 | 0.2789 | 0.2618 | 0.9424 |
+| Multi-scale prototype-novelty ensemble | **67.16** | **0.2206** | 0.6066 | 0.2788 | **0.2630** | **0.9428** |
 
 `*` raw unbounded score passed into NAB sweep — demonstrates the score
 calibration issue rather than model quality. Calibrated-percentile AP moved
-from 0.1592 (percentile only) to 0.1632 (context) to 0.1625 (prototype
-novelty), keeping the within-series ranking essentially flat while the
-official reward rose by +10.26 Standard.
+from 0.1592 (percentile only) to 0.1632 (context) to 0.1625 (single-scale
+prototype novelty) and then to 0.1758 with the multi-scale ensemble, while
+the official reward rose by +12.77 Standard from the percentile-only baseline.
 
 ## 4. Calibration experiments
 
@@ -146,24 +149,39 @@ ties.
 | Causal percentile only (reference) | 54.39 | 47.05 | 59.62 | accepted baseline |
 | + Context channels (`windowMean=0.1`, `shape=0.2`) | 58.65 | 51.60 | 62.99 | accepted |
 | + Weekly residual channel (`weekly=0.5`) | 57.67 | 49.27 | 63.54 | **rejected** (introduced false positives on bursty series; reverted) |
-| + Prototype novelty (`weight=6`, warmup 100) | **64.65** | **54.98** | **70.56** | **accepted** |
+| + Prototype novelty (`weight=6`, warmup 100) | 64.65 | 54.98 | 70.56 | accepted (superseded) |
+| + Multi-scale novelty ensemble (`weights 4:1`, detector weight 5) | **67.16** | **60.25** | **71.72** | **accepted** |
 
-Prototype-novelty configuration sweep (official NAB, full 58 series):
+Single-scale prototype-novelty configuration sweep (official NAB, full 58
+series; historical baseline before the ensemble):
 
 | `step` | `warmupWindows` | weight | Standard | Low FP | Low FN |
 |-------:|----------------:|-------:|---------:|-------:|-------:|
-| **8** | **100** | **6** | **64.65** | **54.98** | **70.56** |
+| 8 | 100 | 6 | 64.65 | 54.98 | 70.56 |
 | 8 | 100 | 8 | 64.48 | 53.24 | 71.58 |
 | 8 | 120 | 8 | 64.37 | 54.31 | 70.97 |
 | 8 | 120 | 10 | 64.89 | 54.31 | 71.59 |
 | 10 | 80 | 6 | 63.92 | 54.52 | 70.54 |
 
-The default (`step=8`, `window=8`, `warmupWindows=100`, `levels=80`,
-`chomp=0.075`, `initialRho=0.8`, `maxCategories=2048`, `weight=6`) is
-selected because it maximizes Low FP (54.98) and minimizes false positives
-(216) among the best variants. Weight 10 at warmup 120 trades -0.67 Low FP
-for +0.24 Standard and +1.03 Low FN and is documented as the alternative,
-not the default.
+The single-scale default (`step=8`, `window=8`, `warmupWindows=100`,
+`levels=80`, `chomp=0.075`, `initialRho=0.8`, `maxCategories=2048`,
+`weight=6`) was selected on Low FP (54.98). It was then superseded by a
+multi-scale ensemble that averages two decimated fuzzy-ART memories:
+
+| Scale | `step` | `window` | `warmupWindows` | `chomp` | `weight` |
+|-------|-------:|---------:|----------------:|--------:|---------:|
+| A | 8 | 8 | 100 | 0.04 | 4 |
+| B | 12 | 8 | 120 | 0.075 | 1 |
+
+Both scales use `levels=80`, `initialRho=0.8`, `maxCategories=2048`; detector
+`weights.novelty=5`. Scale A reacts faster and earlier to novel shapes; scale
+B is slower and acts as a persistence/confirmation channel. Candidate scale
+pairs and weights were screened offline against an exact reconstruction of
+the TS channel outputs (verified against the full official NAB run) and the
+selected pair was then confirmed end-to-end: 67.16 / 60.25 / 71.72 with
+248 TP / 154 FP on all three profiles. The warmup ramp was also capped at
+`min(period, minHistory)` so long seasonal periods no longer delay robust
+asymptotic scoring during the first history points.
 
 Negative screening results (exact offline NAB scorer, ~1s per evaluation,
 baseline 58.71 offline; relative screening only):
@@ -177,21 +195,23 @@ baseline 58.71 offline; relative screening only):
   small to justify a new parameter surface).
 - Calibration window variants other than 8192: all lower.
 
-Prototype-novelty design: raw samples are decimated every 8 points (block
-max/min selection off the running mean), normalized into `[0, 1]` using the
-range learned during the warmup window and then held fixed, quantized to 80
-levels with a running-median dead-band (`chomp=0.075`), encoded as 8-point
-Haar approximation/detail windows (16 features), and matched against a fuzzy
-ART prototype memory (complement coding, activation `featureSim^3 *
-energySim^2`, adaptive vigilance `rhoUb`/`rhoLb`, anomaly masking). Output
-is a sparse confidence in `[0, 1]`; on NAB the channel emits 313 non-zero
-confidence points out of 365,558. The TypeScript implementation was verified
-bit-exact against the Python reference prototype on all 58 NAB series
-(max absolute difference 0.0).
+Prototype-novelty design: raw samples are decimated per scale (every 8 or
+12 points, block extrema relative to the running mean), normalized into
+`[0, 1]` using the range learned during each scale warmup window and then
+held fixed, quantized to 80 levels with a running-median dead-band
+(`chomp=0.04` / `0.075`), encoded as 8-point Haar approximation/detail
+windows (16 features), and matched against a fuzzy-ART prototype memory
+(complement coding, activation `featureSim^3 * energySim^2`, adaptive
+vigilance `rhoUb`/`rhoLb`, anomaly masking, bounded ring recycling). The
+ensemble returns the weighted average of its scales, clamped to `[0, 1]`;
+confidence is sparse (most points are zero). Legacy single-channel configs
+and states are accepted and restored as a one-scale ensemble. The TypeScript
+implementation matches the Python reference prototype bit-exactly on all 58
+NAB series (max absolute difference 0.0).
 
 ## 5. Performance
 
-- Full NAB scan: 60.4 s for 365,558 points on a single core = **~0.17 ms/point**
+- Full NAB scan: 61.7 s for 365,558 points on a single core = **~0.17 ms/point**
   including all robust/context/novelty channels and the 8192-sample
   calibration window.
 - Detection-only hot path (`detect()`): no forecast model is loaded.

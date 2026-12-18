@@ -49,13 +49,13 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 
 | Profile | Score |
 |---------|------:|
-| Standard | **64.65** |
-| Reward Low FP | **54.98** |
-| Reward Low FN | **70.56** |
+| Standard | **67.16** |
+| Reward Low FP | **60.25** |
+| Reward Low FN | **71.72** |
 
-Raw-score self-metrics (52 anomaly-bearing series): AP 0.2198, AUC 0.6083,
-F1best 0.2789, RF1 0.2618, PA-F1 0.9424. Calibrated-percentile self-metrics:
-AP 0.1625, AUC 0.5642, F1best 0.2473, RF1 0.2034, PA-F1 0.9272.
+Raw-score self-metrics (52 anomaly-bearing series): AP 0.2206, AUC 0.6066,
+F1best 0.2788, RF1 0.2630, PA-F1 0.9428. Calibrated-percentile self-metrics:
+AP 0.1758, AUC 0.5720, F1best 0.2582, RF1 0.2224, PA-F1 0.9352.
 
 Reference submissions on the same scorer: Random Cut Forest 51.7 / 38.4 /
 59.7; CAD OSE leaderboard entry 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4

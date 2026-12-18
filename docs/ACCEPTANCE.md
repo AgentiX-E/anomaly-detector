@@ -8,11 +8,11 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 319 tests (core 286, node 18, web 15); core 99.71 / 98.08 / 100 / 99.93; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 330 tests (core 297, node 18, web 15); core 99.72 / 98.15 / 100 / 99.93; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
-| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 64.65 / 54.98 / 70.56 |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: +6.00 Standard, raw AP 0.2201 -> 0.2198 (-0.0003) |
+| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 67.16 / 60.25 / 71.72 |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: +2.51 Standard vs previous row, raw AP 0.2198 -> 0.2206 (+0.0008), calibrated AP 0.1625 -> 0.1758 (+0.0133) |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -39,8 +39,8 @@ real production code paths; browser WASM loading is verified through a real
 3. Non-finite input returns neutral signal and does not mutate state.
 4. On synthetic level shift/seasonal injection, injected point score is an
    order of magnitude above the pre-injection median z (unit-tested).
-5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2198
-   (calibrated percentile AP 0.1625).
+5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2206
+   (calibrated percentile AP 0.1758).
 6. Average detection latency on NAB scan <= 1 ms/point; current ~0.17 ms/point.
 
 **Existing tests**: `test/unit/detect/robust.test.ts`,
@@ -66,12 +66,14 @@ real production code paths; browser WASM loading is verified through a real
    Low FN with raw AP 0.2113 -> 0.2201 and calibrated AP 0.1592 -> 0.1632
    (no regression).
 
-**Existing tests**: `test/unit/detect/context.test.ts` (13 tests).
+**Existing tests**: `test/unit/detect/context.test.ts` (14 tests).
 
-## 1.2 Prototype-novelty channel (causal fuzzy ART)
+## 1.2 Prototype-novelty ensemble (causal fuzzy ART)
 
 **Scientific check**
-- Warmup silence: first `step * warmupWindows` raw samples return zero.
+- Warmup silence: first `step * warmupWindows` raw samples of each scale
+  return zero; the ensemble is the weighted average of its scale channels and
+  non-finite inputs return zero without mutating state.
 - Sparse confidence: after warmup, novel patterns emit confidence in `[0, 1]`
   quantized to `1e-6`; a novel alternating pattern yields non-zero values while
   constant input stays silent.
@@ -84,22 +86,33 @@ real production code paths; browser WASM loading is verified through a real
   config and resets; `maxCategories` recycles prototypes boundedly; zero-norm
   and zero-energy restored prototypes are handled; exact half-even ties round
   to the even neighbour.
+- Ensemble semantics: bare single-channel configs are wrapped as a one-scale
+  ensemble; scale list validation enforces non-empty (<=16), object entries,
+  positive finite weights and nested configs; state round-trip is exact,
+  legacy single-channel states restore as a one-scale ensemble, config
+  changes reset stale channels, and malformed child state resets only the
+  affected channel.
 - Reference equivalence: TypeScript output matches the Python reference
-  prototype on all 58 NAB series with max absolute difference 0.0.
+  prototype and ensemble on all 58 NAB series with max absolute difference
+  0.0.
 
 **Criteria**
 1. All of the above unit-tested; state round-trip equality is exact
    (`toEqual`, not tolerance-based).
 2. Detector integration exposes `signal.novelty` in `[0, 1]`, validates
-   `weights.novelty` and `novelty.*` config, weight 0 removes its score
-   contribution, legacy detector state without `novelty` restores.
-3. NAB ablation: 58.65 -> **64.65** Standard (+6.00), 51.60 -> 54.98 Low FP,
-   62.99 -> 70.56 Low FN; raw AP 0.2201 -> 0.2198, calibrated AP 0.1632 ->
-   0.1625 (within the 0.005 regression gate).
+   `weights.novelty` and `novelty.*` config (single config or scale list),
+   weight 0 removes its score contribution, legacy detector state without
+   `novelty` restores, and reset clears ensemble state.
+3. NAB ablation: 58.65 -> 67.16 Standard (+8.51 over context; single-scale
+   novelty intermediate 64.65, ensemble adds +2.51), 51.60 -> 60.25 Low FP,
+   62.99 -> 71.72 Low FN; raw AP 0.2201 -> 0.2206, calibrated AP 0.1632 ->
+   0.1758.
 4. Rejected alternatives are recorded: weekly residual channel scored 57.67 /
    49.27 / 63.54 and was reverted after increasing false positives.
+5. Warmup ramp is capped at `min(period, minHistory)` so long seasonal
+   periods do not suppress early points; covered by the detector tests.
 
-**Existing tests**: `test/unit/detect/novelty.test.ts` (20 tests),
+**Existing tests**: `test/unit/detect/novelty.test.ts` (33 tests),
 `test/unit/detect/robust.test.ts`, `test/unit/detect/trcf-extra.test.ts`.
 
 ## 2. Incremental / streaming semantics and state persistence
@@ -148,8 +161,9 @@ rejection).
 
 **Criteria**
 1. Phase history bounded by `seasonalCycles` (default 7).
-2. Warmup ramp = `min(1, count / (period || minHistory))` suppresses
-   cold-start false positives without changing asymptotic score.
+2. Warmup ramp = `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`
+   suppresses cold-start false positives without changing asymptotic score
+   and without delaying long-period series beyond `minHistory` points.
 3. `timeAligned` is opt-in (default false) and preserves alignment through
    gaps; synthetic phase-shift series produce large `seasonalZ`.
 4. Seasonality period inference never returns negative; validation rejects
@@ -176,7 +190,7 @@ timeAligned gaps/backwards, config validation).
    restored-stream equivalence and prefix invariance.
 3. Tie-break preserves ordering inside equal percentile buckets
    (`eps < 1/W`), tested via `rankPercentile` and percentile range assertions.
-4. NAB Standard >= 60 with the calibrated percentile (current 64.65) and
+4. NAB Standard >= 60 with the calibrated percentile (current 67.16) and
    all three profiles reported.
 5. Configurable `calibrationWindow` (integer >= 16, default 8192), validated
    and persisted in state.
