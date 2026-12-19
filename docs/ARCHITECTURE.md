@@ -290,15 +290,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 517 tests across 3 packages (core 484, node 18, web 15),
+- **Unit**: 519 tests across 3 packages (core 486, node 18, web 15),
   no module mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
 - **Coverage**: core 99.63% stmts / 98.57% branch / 100% funcs / 99.79% lines; node 97.58 / 96.19 / 100 / 100; web
   99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (73.02 / 65.72 / 78.13) and
-  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4768, VUS-ROC
-  0.8703, rank 1/33; calibrated percentile VUS-PR 0.3091)
+- **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.29 / 78.39) and
+  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4815, VUS-ROC
+  0.8706, rank 1/33; calibrated percentile VUS-PR 0.3098)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

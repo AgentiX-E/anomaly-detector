@@ -158,7 +158,7 @@ import {
 /** Residual statistics are sampled every N points to extend their horizon. */
 const RESIDUAL_SAMPLE_STRIDE = 8
 
-export { RollingWindow } from './rolling-window.js'
+export { RollingWindow, ROBUST_SCALE_FLOOR_RATIO } from './rolling-window.js'
 
 /** Tunable weights for combining the robust signals. */
 export interface RobustWeights {

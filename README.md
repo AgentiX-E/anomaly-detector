@@ -77,7 +77,7 @@ returns synchronously:
   past-only predictability ratio) released through a quality-scaled relative
   gate (`arView={margin:0.4, scale:0.5, clip:4}`); every internal channel
   z-score is saturated consistently at `1e6` before scoring; capped warmup
-  ramp; ~0.21 ms/point on NAB including all channels
+  ramp; ~0.20 ms/point on NAB including all channels
 - **Causal score calibration** — percentile output in `[0, 1]` with tie-break,
   persisted in state; raised official NAB Standard score from 1.67 (raw score)
   to 54.39 (percentile), 58.65 (context channels), 64.65 (single-scale
@@ -99,12 +99,17 @@ returns synchronously:
   78.10** with window-statistics kNN calibrated-percentile promotion
   (`statsKnnView`; raw score unchanged, calibrated AP 0.2111, AUC 0.6308,
   F1best 0.3004, RF1 0.2225, PA-F1 0.9366; TSB-AD-U percentile VUS-PR 0.2964
-  -> **0.3022** with raw metrics bit-identical), and **73.02 / 65.72 / 78.13**
+  -> **0.3022** with raw metrics bit-identical), **73.02 / 65.72 / 78.13**
   with the causal RLS AR residual channel and predictability-gated view
   (`arView`; raw AP 0.2713, AUC 0.6552, F1best 0.3316, RF1 0.2810, PA-F1
   0.9331; calibrated AP 0.2107, AUC 0.6308, F1best 0.2996, RF1 0.2223, PA-F1
   0.9366; TSB-AD-U raw VUS-PR 0.4733 -> **0.4768** and percentile VUS-PR
-  0.3022 -> **0.3091**, all eight metrics up)
+  0.3022 -> **0.3091**, all eight metrics up), and **73.42 / 66.29 / 78.39**
+  with the magnitude-relative robust scale floor
+  (`ROBUST_SCALE_FLOOR_RATIO = 1e-3`; raw AP 0.2730, AUC 0.6566, F1best
+  0.3337, RF1 0.2816, PA-F1 0.9331; calibrated AP 0.2116, AUC 0.6316,
+  F1best 0.3004, RF1 0.2230, PA-F1 0.9362; TSB-AD-U raw VUS-PR 0.4768 ->
+  **0.4815** and percentile VUS-PR 0.3091 -> **0.3098**, all eight metrics up)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -122,14 +127,14 @@ returns synchronously:
 
 | Resource | Result |
 |----------|--------|
-| NAB official (Standard / Low FP / Low FN) | **73.02 / 65.72 / 78.13** (Standard/Low FN tp 369 / fp 179 at 0.999641; Low FP tp 334 / fp 163 at 0.999719; RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4) |
-| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2713 / 0.6552 / 0.3316 / 0.2810 / 0.9331 |
-| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.2107 / 0.6308 / 0.2996 / 0.2223 / 0.9366 |
-| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4768 / 0.8703** (leader Sub-PCA 0.4234, lead +0.0534; **1st of 33 entries**; causal percentile VUS-PR / VUS-ROC 0.3091 / 0.8458, AUC-PR/AUC-ROC 0.2614 / 0.7971) |
-| Unit tests | 517 tests across 3 packages (core 484, node 18, web 15), zero module mocks of SUT |
+| NAB official (Standard / Low FP / Low FN) | **73.42 / 66.29 / 78.39** (Standard/Low FN tp 368 / fp 174 at 0.999641; Low FP tp 335 / fp 159 at 0.999719; RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4) |
+| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2730 / 0.6566 / 0.3337 / 0.2816 / 0.9331 |
+| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.2116 / 0.6316 / 0.3004 / 0.2230 / 0.9362 |
+| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4815 / 0.8706** (leader Sub-PCA 0.4234, lead +0.0582; **1st of 33 entries**; causal percentile VUS-PR / VUS-ROC 0.3098 / 0.8464, AUC-PR/AUC-ROC 0.2623 / 0.7979) |
+| Unit tests | 519 tests across 3 packages (core 486, node 18, web 15), zero module mocks of SUT |
 | Coverage (core) | 99.63% stmts / 98.57% branch / 100% funcs / 99.79% lines |
 | Browser tests | 10 tests in real headless Chromium |
-| Performance | ~0.210 ms/point (NAB harness, 76.8 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m42s scan wall (9m09s including `--verify 3` raw + percentile evaluations) |
+| Performance | ~0.205 ms/point (NAB harness, 75.0 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m42s scan wall (9m09s including `--verify 3` raw + percentile evaluations) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md) and

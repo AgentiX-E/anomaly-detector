@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   RollingWindow,
+  ROBUST_SCALE_FLOOR_RATIO,
   RobustResidualDetector,
   inferSeasonalPeriod,
   saturateZ,
@@ -72,6 +73,28 @@ describe('RollingWindow', () => {
     expect(scale).toBeGreaterThan(0)
     // q25=q75=5 → IQR=0, q10=5, q90=5 → scale near floor but >0
     expect(Number.isFinite(scale)).toBe(true)
+  })
+
+  it('applies a magnitude-relative floor to tied windows', () => {
+    const zeros = new RollingWindow(4)
+    for (let i = 0; i < 4; i++) zeros.push(0)
+    expect(zeros.robustScale()).toBeCloseTo(ROBUST_SCALE_FLOOR_RATIO, 12)
+    const large = new RollingWindow(10)
+    for (let i = 0; i < 9; i++) large.push(1000)
+    large.push(1001)
+    // Ties collapse both IQR and 10-90 spread; floor is 0.1% of magnitude.
+    expect(large.robustScale()).toBeCloseTo(1000 * ROBUST_SCALE_FLOOR_RATIO, 12)
+  })
+
+  it('leaves non-degenerate IQR scaling untouched and magnitude-proportional', () => {
+    const small = new RollingWindow(8)
+    const large = new RollingWindow(8)
+    for (const v of [10, 11, 12, 13, 14, 15, 16, 17]) {
+      small.push(v)
+      large.push(v * 1000)
+    }
+    expect(small.robustScale()).toBeCloseTo((3.5 / 1.349), 9)
+    expect(large.robustScale()).toBeCloseTo(small.robustScale() * 1000, 6)
   })
 
   it('serializes and restores', () => {
@@ -283,12 +306,13 @@ describe('RobustResidualDetector — internal z saturation', () => {
   it('clamps internal channel z-scores before score saturation', () => {
     const det = new RobustResidualDetector(pointOnly)
     for (let i = 0; i < 4; i++) det.update(0, i)
-    expect(det.deviationZ(10)).toBe(1e6)
-    const sig = det.update(10, 4)
-    // Raw deviation is 10 / 1e-9 = 1e10, far above the 1e6 channel cap.
+    // Degenerate zero history uses the relative floor 1e-3: 10 / 1e-3 = 1e4.
+    expect(det.deviationZ(10)).toBeCloseTo(1e4, 6)
+    const sig = det.update(2000, 4)
+    // Raw deviation is 2000 / 1e-3 = 2e6, clamped to the 1e6 channel cap.
     expect(sig.pointZ).toBe(1e6)
     expect(sig.score).toBeCloseTo(Math.log1p(1e6), 9)
-    expect(sig.score).toBeLessThan(Math.log1p(1e10))
+    expect(sig.score).toBeLessThan(Math.log1p(2e6))
   })
 
   it('clamps internal diff and seasonal residuals before scoring', () => {
@@ -298,7 +322,7 @@ describe('RobustResidualDetector — internal z saturation', () => {
       weights: { ...pointOnly.weights, point: 0, diff: 1 },
     })
     for (let i = 0; i < 5; i++) pointFree.update(0, i)
-    const diffSig = pointFree.update(10, 5)
+    const diffSig = pointFree.update(2000, 5)
     expect(diffSig.diffZ).toBe(1e6)
     expect(diffSig.score).toBeCloseTo(Math.log1p(1e6), 9)
 
@@ -308,7 +332,7 @@ describe('RobustResidualDetector — internal z saturation', () => {
       weights: { ...pointOnly.weights, point: 0, seasonal: 1 },
     })
     for (let i = 0; i < 8; i++) seasonal.update(0, i)
-    const seasonalSig = seasonal.update(10, 8)
+    const seasonalSig = seasonal.update(2000, 8)
     expect(seasonalSig.seasonalZ).toBe(1e6)
     expect(seasonalSig.score).toBeCloseTo(Math.log1p(1e6), 9)
   })

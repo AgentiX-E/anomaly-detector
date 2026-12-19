@@ -8,12 +8,12 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 517 tests (core 484, node 18, web 15); core 99.63 / 98.57 / 100 / 99.79; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 519 tests (core 486, node 18, web 15); core 99.63 / 98.57 / 100 / 99.79; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
-| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.02 / 65.72 / 78.13 (Standard/Low FN tp 369 / fp 179 at 0.999641; Low FP tp 334 / fp 163 at 0.999719) |
-| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4768 / VUS-ROC 0.8703 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0534; **1st of 33** entries); percentile VUS-PR 0.3091 / VUS-ROC 0.8458 (AUC-PR 0.2614, AUC-ROC 0.7971) |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: official NAB 72.98 / 65.63 / 78.10 -> 73.02 / 65.72 / 78.13 (tp 368/180 and 333/164 -> 369/179 and 334/163); raw AP 0.2713 unchanged (AUC 0.6549 -> 0.6552, F1best 0.3321 -> 0.3316, RF1 0.2809 -> 0.2810); calibrated AP 0.2111 -> 0.2107, F1best 0.3004 -> 0.2996, RF1 0.2225 -> 0.2223 within gate while all official rewards rise; TSB-AD-U raw VUS-PR 0.4733 -> 0.4768, VUS-ROC 0.8662 -> 0.8703, AUC-PR 0.4005 -> 0.4152, AUC-ROC 0.8137 -> 0.8235; percentile VUS-PR 0.3022 -> 0.3091, VUS-ROC 0.8411 -> 0.8458, AUC-PR 0.2504 -> 0.2614, AUC-ROC 0.7857 -> 0.7971 |
+| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.42 / 66.29 / 78.39 (Standard/Low FN tp 368 / fp 174 at 0.999641; Low FP tp 335 / fp 159 at 0.999719) |
+| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4815 / VUS-ROC 0.8706 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0582; **1st of 33** entries; 214/350 pair wins); percentile VUS-PR 0.3098 / VUS-ROC 0.8464 (AUC-PR 0.2623, AUC-ROC 0.7979) |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: official NAB 73.02 / 65.72 / 78.13 -> 73.42 / 66.29 / 78.39 (tp 369/179 and 334/163 -> 368/174 and 335/159); raw AP 0.2713 -> 0.2730, AUC 0.6552 -> 0.6566, F1best 0.3316 -> 0.3337, RF1 0.2810 -> 0.2816, PA-F1 0.9331 unchanged; calibrated AP 0.2107 -> 0.2116, AUC 0.6308 -> 0.6316, F1best 0.2996 -> 0.3004, RF1 0.2223 -> 0.2230, PA-F1 0.9366 -> 0.9362 (-0.0004 within gate); TSB-AD-U raw VUS-PR 0.4768 -> 0.4815, VUS-ROC 0.8703 -> 0.8706, AUC-PR 0.4152 -> 0.4204, AUC-ROC 0.8235 -> 0.8242; percentile VUS-PR 0.3091 -> 0.3098, VUS-ROC 0.8458 -> 0.8464, AUC-PR 0.2614 -> 0.2623, AUC-ROC 0.7971 -> 0.7979 |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -40,12 +40,12 @@ real production code paths; browser WASM loading is verified through a real
 3. Non-finite input returns neutral signal and does not mutate state.
 4. On synthetic level shift/seasonal injection, injected point score is an
    order of magnitude above the pre-injection median z (unit-tested).
-5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2713
-   (calibrated percentile AP 0.2111; trade-offs in BENCHMARK §4.7-4.17,
-   current §4.17).
-6. Average detection latency on NAB scan <= 1 ms/point; current ~0.199 ms/point
-   through `createDetector()` and ~0.073 ms/point CPU on the TSB-AD-U
-   direct scan.
+5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2730
+   (calibrated percentile AP 0.2116; trade-offs in BENCHMARK §4.7-4.19,
+   current §4.19).
+6. Average detection latency on NAB scan <= 1 ms/point; current ~0.205 ms/point
+   through `createDetector()` (fresh full harness run, 75.0 s for 365,558
+   points) and ~0.073 ms/point CPU on the TSB-AD-U direct scan.
 
 **Existing tests**: `test/unit/detect/robust.test.ts`,
 `test/unit/detect/trcf-detector.test.ts`, `test/unit/detect/trcf-extra.test.ts`,
@@ -1015,6 +1015,62 @@ full per-dimension coverage gate.
 **Existing tests**: `test/unit/detect/ar.test.ts` (28 tests),
 `test/unit/detect/robust.test.ts`, `test/unit/detect/trcf-detector.test.ts`.
 
+## 1.20 Magnitude-relative robust scale floor (`ROBUST_SCALE_FLOOR_RATIO`)
+
+**Scientific check**
+- Root cause: `RollingWindow.robustScale()` used
+  `max(IQR / 1.349, (q90 - q10) / 2.563, 1e-9 * max(1, |median|))`. On
+  windows dominated by exact ties (quantized sensors, flat stretches,
+  zero-inflated counters) both IQR and the 10-90 spread collapse, so the
+  `1e-9` floor lets a single quantization step saturate z at the `1e6`
+  channel cap and hides genuine anomalies in a saturated background.
+- Design: the floor is `ROBUST_SCALE_FLOOR_RATIO * max(1, |median|)` with
+  `ROBUST_SCALE_FLOOR_RATIO = 1e-3` (exported from
+  `detect/rolling-window.ts` and re-exported via `detect/robust.ts` and
+  `detect/index.ts`); non-degenerate windows with spread above 0.1% of their
+  magnitude are untouched; no new state, no buffers, pure function of the
+  same past-only window; every channel calling `robustScale()` inherits it.
+- Selection: an 11-point floor sweep on the full 58-series official NAB
+  harness (BENCHMARK §4.19); `1e-3` accepted (all three official profiles up,
+  all eight TSB-AD-U metrics up on the full 350-series split); the NAB-only
+  `2e-3` neighbor is recorded as deferred; range-based floors and larger
+  multipliers all fall below the previous checkpoint.
+
+**Criteria**
+1. Tied window (four zeros) returns exactly `ROBUST_SCALE_FLOOR_RATIO`; a
+   quantized window (9 x 1000 plus 1001) returns
+   `1000 * ROBUST_SCALE_FLOOR_RATIO`; a non-degenerate window keeps its IQR
+   scale (`3.5/1.349`) and scales exactly proportionally when all values are
+   multiplied by 1000 (unit tests in `robust.test.ts`).
+2. Saturation behaviour under the new floor is exercised explicitly:
+   `deviationZ(10) = 1e4` on a tied window and `1e6` channel clamp via
+   inputs exceeding the `1e-3` relative floor (`update(2000, ...)`,
+   `update(10005, ...)`); strict causality and state round-trip unchanged.
+3. Official NAB harness: **73.42 / 66.29 / 78.39** (Standard/Low FN tp 368 /
+   fp 174 at 0.999641; Low FP tp 335 / fp 159 at 0.999719), up from
+   73.02 / 65.72 / 78.13; raw self-metrics AP 0.2730, AUC 0.6566, F1best
+   0.3337, RF1 0.2816, PA-F1 0.9331; calibrated AP 0.2116, AUC 0.6316,
+   F1best 0.3004, RF1 0.2230, PA-F1 0.9362 (only calibrated PA-F1 -0.0004).
+   A fresh end-to-end `benchmarks/nab/run.mjs` + `evaluate.py` run
+   reproduced all three scores and tp/fp counts (75.0 s scan).
+4. Full TSB-AD-U (`--verify 3` both fields): raw VUS-PR 0.48154271156800926,
+   VUS-ROC 0.8705821386045224, AUC-PR 0.4203615639888897, AUC-ROC
+   0.8241595698300352 (all up from 0.4767795240530495 /
+   0.8702943799381258 / 0.4152355507921972 / 0.823473677840613; rank
+   **1st of 33**, lead over Sub-PCA +0.0582, 214/350 pair wins); percentile
+   VUS-PR 0.30976117487549987, VUS-ROC 0.846444947729567, AUC-PR
+   0.26231471648222865, AUC-ROC 0.7978748273331768 (all up from
+   0.30905910020757876 / 0.8457863898829412 / 0.2614239169354866 /
+   0.797088034008207).
+5. Workspace verification: 519 tests (core 486, node 18, web 15) pass; core
+   coverage 99.63 / 98.57 / 100 / 99.79, node 97.58 / 96.19 / 100 / 100, web
+   99.20 / 99.12 / 100 / 100; 10 real-Chromium browser tests pass;
+   lint/typecheck/build clean; no module mocks of the code under test.
+
+**Existing tests**: `test/unit/detect/robust.test.ts` (RollingWindow floor
+and saturation tests), `test/unit/detect/poly.test.ts`,
+`test/unit/detect/ar.test.ts`, `test/unit/detect/trcf-detector.test.ts`.
+
 ## 2. Incremental / streaming semantics and state persistence
 
 
@@ -1093,7 +1149,7 @@ timeAligned gaps/backwards, config validation).
    restored-stream equivalence and prefix invariance.
 3. Tie-break preserves ordering inside equal percentile buckets
    (`eps < 1/W`), tested via `rankPercentile` and percentile range assertions.
-4. NAB Standard >= 60 with the calibrated percentile (current 73.02) and
+4. NAB Standard >= 60 with the calibrated percentile (current 73.42) and
    all three profiles reported.
 5. Configurable `calibrationWindow` (integer >= 16, default 8192), validated
    and persisted in state.

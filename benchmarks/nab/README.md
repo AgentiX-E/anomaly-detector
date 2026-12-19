@@ -49,26 +49,34 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 
 | Profile | Score |
 |---------|------:|
-| Standard | **73.02** |
-| Reward Low FP | **65.72** |
-| Reward Low FN | **78.13** |
+| Standard | **73.42** |
+| Reward Low FP | **66.29** |
+| Reward Low FN | **78.39** |
 
-Standard and Low FN select tp 369 / fp 179 at threshold 0.999641; Low FP
-selects tp 334 / fp 163 at threshold 0.999719 (previous window-statistics
-kNN checkpoint: tp 368 / fp 180 at 0.999641 and tp 333 / fp 164 at 0.999719
-for 72.98 / 65.63 / 78.10; earlier sparse-novelty iteration: tp 321 / fp 166
-and tp 288 / fp 150 for 71.57 / 64.81 / 76.32). Raw-score self-metrics (52
-anomaly-bearing series) are AP 0.2713, AUC 0.6552, F1best 0.3316, RF1
-0.2810, PA-F1 0.9331. Calibrated-percentile self-metrics: AP 0.2107, AUC
-0.6308, F1best 0.2996, RF1 0.2223, PA-F1 0.9366. The causal RLS AR residual
-channel with predictability-gated view (`ar={order:8, forgettingFactor:0.999,
+Standard and Low FN select tp 368 / fp 174 at threshold 0.999641; Low FP
+selects tp 335 / fp 159 at threshold 0.999719 (previous AR checkpoint:
+tp 369 / fp 179 at 0.999641 and tp 334 / fp 163 at 0.999719 for
+73.02 / 65.72 / 78.13; earlier window-statistics kNN checkpoint: tp 368 /
+fp 180 and tp 333 / fp 164 for 72.98 / 65.63 / 78.10; earlier sparse-novelty
+iteration: tp 321 / fp 166 and tp 288 / fp 150 for 71.57 / 64.81 / 76.32).
+Raw-score self-metrics (52 anomaly-bearing series) are AP 0.2730, AUC
+0.6566, F1best 0.3337, RF1 0.2816, PA-F1 0.9331. Calibrated-percentile
+self-metrics: AP 0.2116, AUC 0.6316, F1best 0.3004, RF1 0.2230, PA-F1
+0.9362. The magnitude-relative robust scale floor
+(`ROBUST_SCALE_FLOOR_RATIO = 1e-3` in `RollingWindow.robustScale()`,
+`docs/BENCHMARK.md` Section 4.19) changes the raw score and lifts all three
+official NAB profiles (+0.40 / +0.57 / +0.26) while lifting all eight full
+TSB-AD-U metrics (raw VUS-PR 0.4768 -> 0.4815, percentile VUS-PR 0.3091 ->
+0.3098; raw AP 0.2713 -> 0.2730, AUC 0.6552 -> 0.6566, F1best 0.3316 ->
+0.3337, RF1 0.2810 -> 0.2816, PA-F1 unchanged 0.9331; calibrated AP 0.2107
+-> 0.2116, AUC 0.6308 -> 0.6316, F1best 0.2996 -> 0.3004, RF1 0.2223 ->
+0.2230, PA-F1 0.9366 -> 0.9362). The causal RLS AR residual channel with
+predictability-gated view (`ar={order:8, forgettingFactor:0.999,
 scaleWindow:512, minHistory:32, ridge:0.01}`,
 `arView={margin:0.4, scale:0.5, clip:4}`, `docs/BENCHMARK.md` Section 4.18)
-changes the raw score and moves all three NAB profiles up while lifting all
-eight full TSB-AD-U metrics (raw VUS-PR 0.4733 -> 0.4768, percentile VUS-PR
-0.3022 -> 0.3091). The earlier window-statistics kNN promotion view
-(`statsKnnView`) changed only the calibrated percentile and left the raw
-score bit-identical.
+moved 72.98 / 65.63 / 78.10 to 73.02 / 65.72 / 78.13. The earlier
+window-statistics kNN promotion view (`statsKnnView`) changed only the
+calibrated percentile and left the raw score bit-identical.
 
 Current default channel weights: `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.16, trend=0.05, novelty=5,
@@ -108,9 +116,10 @@ internal saturation clamp fix and provisional half-warmup anchor, Section
 4.11 for the autocorrelation-period trust weighting, Section 4.12 for the
 capped-view `cap=8` selection, Section 4.14 for the sustained evidence
 envelope, Section 4.16 for the corroborated sparse-novelty promotion,
-Section 4.17 for the window-statistics kNN calibrated-percentile promotion
-and Section 4.18 for the causal RLS AR residual channel and
-predictability-gated view).
+Section 4.17 for the window-statistics kNN calibrated-percentile promotion,
+Section 4.18 for the causal RLS AR residual channel and
+predictability-gated view, and Section 4.19 for the magnitude-relative
+robust scale floor).
 
 Reference submissions on the same scorer: Random Cut Forest 51.7 / 38.4 /
 59.7; CAD OSE leaderboard entry 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4

@@ -9,7 +9,7 @@ export type { TrcfDetectorConfig } from './trcf-detector.js'
 export { DimensionAttributor } from './attribution.js'
 export { DriftDetector, computeKs } from './drift.js'
 export type { DriftUpdateResult, DriftConfig, DriftState } from './drift.js'
-export { RobustResidualDetector, RollingWindow, inferSeasonalPeriod } from './robust.js'
+export { RobustResidualDetector, RollingWindow, ROBUST_SCALE_FLOOR_RATIO, inferSeasonalPeriod } from './robust.js'
 export {
   normalizeCappedViewConfig,
   DEFAULT_CAPPED_VIEW_CONFIG,

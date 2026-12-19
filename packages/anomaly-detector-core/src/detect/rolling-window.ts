@@ -7,6 +7,15 @@
  * @module detect/rolling-window
  */
 
+/**
+ * Minimum robust scale relative to the window's characteristic magnitude
+ * (`max(1, |median|)`). Windows dominated by ties collapse the IQR and the
+ * 10-90 spread to zero; this relative floor keeps a single quantization step
+ * finite (0.1% of magnitude) instead of saturating every deviation at the
+ * channel cap, while leaving non-degenerate windows untouched.
+ */
+export const ROBUST_SCALE_FLOOR_RATIO = 1e-3
+
 /** Rolling window with exact order statistics. */
 export class RollingWindow {
   private readonly capacity: number
@@ -73,7 +82,12 @@ export class RollingWindow {
     return avgRank / this.count
   }
 
-  /** Robust scale: IQR / 1.349, with a small relative floor for degenerate windows. */
+  /**
+   * Robust scale: IQR / 1.349, with a magnitude-relative floor for degenerate
+   * windows. When ties collapse both the IQR and the 10-90 spread, the floor
+   * bounds the minimum resolvable deviation to `ROBUST_SCALE_FLOOR_RATIO` of
+   * the characteristic magnitude so quantization steps do not saturate.
+   */
   robustScale(): number {
     if (this.count < 4) return 0
     const iqr = this.quantile(0.75) - this.quantile(0.25)
@@ -84,7 +98,7 @@ export class RollingWindow {
       scale = spread / 2.563
     }
     const center = Math.abs(this.median())
-    return Math.max(scale, 1e-9 * Math.max(1, center))
+    return Math.max(scale, ROBUST_SCALE_FLOOR_RATIO * Math.max(1, center))
   }
 
   values(): number[] {

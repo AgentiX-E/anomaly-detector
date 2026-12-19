@@ -238,7 +238,9 @@ describe('PolynomialResidualChannel', () => {
       minHistory: 3,
     })
     for (let i = 0; i < 30; i++) expect(channel.update(5, 0)).toBe(0)
-    expect(channel.update(10, 0)).toBe(1e6)
+    // Constant history at 5 has robust floor 5e-3; a 10005 departure
+    // yields a 2e6 z-score that clamps at the 1e6 channel cap.
+    expect(channel.update(10005, 0)).toBe(1e6)
     expect(channel.update(5, 0)).toBeGreaterThanOrEqual(0)
   })
 
