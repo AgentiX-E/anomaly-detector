@@ -1714,6 +1714,111 @@ workspace build/lint/typecheck pass; **460 tests** (core 427, node 18, web
 99.75% lines, node 97.58 / 96.19 / 100 / 100, web 99.20 / 99.12 / 100 / 100;
 10 real-Chromium browser tests pass (6 core + 4 web); no mocks.
 
+### 4.15 NAB gap diagnosis, ARTime source audit and rejected calibration paths (no default change)
+
+Motivation: NAB official Standard stayed at 68.63 / 62.82 / 72.70 while
+published NAB entries ARTime (74.85 / 65.15 / 80.36), numenta (70.10 / 63.12 /
+74.32) and contextOSE (69.90 / 66.98 / 73.18) rank higher. This iteration
+rebuilt an exact offline NAB evaluator from per-point channel traces, compared
+window-by-window against the official reference score CSVs at each detector's
+published threshold, and audited the published ARTime source to separate
+causal gaps from non-causal lookahead. No default changed: every candidate
+either failed the NAB gate or regressed full TSB-AD-U.
+
+**Offline evaluator exactness**: the trace-based replay reproduces the
+official NAB sweeper on the accepted default build to `4e-13` per point and
+matches `68.6344 / 62.8226 / 72.7007` with `tp 265 / fp 129` at threshold
+`0.9997225` (raw 44.7226 / 30.7742 / 21.7226), so candidate screening is
+exact until the final harness confirmation.
+
+**Window-level attribution** (official thresholds: ARTime 0.317486,
+contextOSE 0.765527, numenta 0.542188, ours 0.9997225; reward = best in-window
+timestamp sigmoid, as in the official sweeper):
+
+| Detector | Windows detected | Window reward | Missed windows | FP points | Official Standard |
+|----------|----------------:|--------------:|---------------:|----------:|------------------:|
+| **anomaly-detector (causal)** | 92 / 116 | 80.81 | 24 | 129 | **68.63** |
+| numenta (causal HTM) | 96 / 116 | 82.62 | 20 | — | 70.10 |
+| contextOSE (CAD OSE) | 92 / 116 | 76.95 | 24 | — | 69.90 |
+| ARTime | 106 / 116 | 90.12 | 10 | — | 74.85 |
+
+We beat contextOSE on detected-window reward by +3.86 and trail numenta by
+-1.81 and ARTime by -9.30. The ARTime gap is almost entirely detection count
+(106 vs 92 windows): our reward per detected window is 0.878 vs ARTime 0.850.
+The standard score is also sensitive to FP cost: our 129 FP points cost
+-13.95 raw (-0.11 each; all far from labeled windows). Any reduction of these
+FPs or addition of missed windows moves the optimized threshold directly.
+
+**18 missed windows are detected by at least one competitor** (6 are missed
+by all: fe7f93 2535:2669, c0d644 2964:3098, iio NetworkIn, rogue hold
+669:763, rogue updown 2877:3141, exchange-4 cpm 729:769). Root causes from
+the traces:
+
+1. **Degenerate robust scale saturates z on quantized / zero-inflated
+   series.** When IQR and the 10-90 spread both collapse (more than 90% ties),
+   `robustScale()` falls back to `1e-9 * max(1, |median|)`: a single
+   quantization step or a sparse burst yields `z = 1e6` and
+   `log1p(z) = 13.82`, the maximum channel evidence. On `c0d644` (80.8%
+   zeros) normal sparse bursts score 20-21 while both labeled windows peak
+   at 10.1; on `24ae8d` / `c6585a` (24-29 unique values) and `77c1ca`, normal
+   daily spikes at 03:00-04:00 hit z 450-67000. 43 of 129 FP points show a
+   saturated channel (point, seasonal, diff or window-mean z > 100), led by
+   rogue_updown 9, c6585a 8, Twitter CVS 6, 24ae8d 5, 77c1ca 5 and
+   network_in_257a54 3; 105 of 129 FPs are new record highs in the 8192-point
+   calibration window.
+2. **Labeled windows are near the top of the rank distribution but crowded
+   out by earlier spikes.** 18 missed windows have in-window max percentiles
+   of 0.894-0.9997 (IBM 0.99972, rds e47b3b 0.99925, occupancy 0.99916, AMZN
+   0.99915, machine_temperature 0.99890, grok 0.99873, TravelTime 0.99817,
+   c0d644 0.92372); the global threshold 0.999722 only admits roughly the top
+   three ranks of each 8192-point window, already occupied by normal spikes.
+3. **Labeled windows without strong amplitude evidence** remain hard
+   (fe7f93 2535:2669 peaks at percentile 0.4865; iio NetworkIn peak is 0.9378
+   with pointZ 1.8, description-neighbour 7.6 but knnScore 1.2).
+
+**ARTime source audit** (`markNZed/ARTimeNAB.jl`, `src/ARTime.jl` +
+`AdaptiveResonanceCompact.jl`): ARTime is online fuzzy-ART (DVFA) over
+decimated features. Block `sstep = probationary / (window*13)` (window=8;
+~6 points on 5-minute AWS series) aggregates each block to the extreme
+deviation `max`/`min` from a running mean, subtracts `dmin` and divides by
+`(dmax - dmin)`, quantizes to 80 levels, applies a Haar DWT and min-max
+normalizes both the 8-level window and its DWT, then trains DVFA and emits
+`confidence = 0.35*ub + 0.65*lb + 1.5*(1 - energy)` when a new category is
+created (or unmasked low similarity occurs), with adaptive vigilance bounds
+`rhoUb`/`rhoLb` updated every ~`trend_window/2` samples and a post-anomaly
+masking window of 1.5*window. Critically, `init(dmin, dmax, dlength)` is
+called before streaming with the **full-series min/max**, so its published
+normalization uses future observations; ARTime's 74.85 / 65.15 / 80.36 is
+therefore not a strictly causal peer. Our `PrototypeNoveltyEnsemble` already
+replicates causal fuzzy-ART novelty and adaptive vigilance; the legitimate
+structural item to replicate next is ARTime's min-max-normalized local shape
+(Haar DWT) novelty over decimated blocks as a gated causal channel.
+
+**Rejected candidate experiments** (all causal, full 116-window NAB eval;
+baseline 68.63 / 62.82 / 72.70 unless stated):
+
+| Candidate | NAB result (Standard / Low FP / Low FN) | Why rejected |
+|-----------|-----------------------------------------|--------------|
+| `robustScale` std fallback (and scaled std k=0.02..0.5) | 67.87 / 62.11 / 71.92 (k=1); 66.92-67.82 for k<1 | saturating z supports some true windows on rogue_updown (-1.79 raw) and art_load_balancer_spikes (-0.72); c0d644 gain only +0.01 |
+| Phase-tolerant seasonal baseline (period fraction 0.005-0.05) | 60.74, 57.30, 59.46, 57.09, 56.63 | blurring same-phase reference raises residuals across smooth cycles and damps seasonalZ |
+| Global / local / seasonal z caps (z <= 20..3000; log cap 2..8) | global 62.37-68.22; local 64.06-67.89; seasonal 64.83-67.15 | saturation is entangled with true sharp onsets; every cap lowers the optimum |
+| Rolling robust z-score calibration of raw score (W=2048/8192) | 12.68 / 9.05 | cross-series score scales are not comparable; rank is essential |
+| Calibration window / POT tail / burn-in replay | cap 4096 66.47, 6144 68.01, 10240 67.67, 16384 67.71; POT 51.38-59.22; burn-in <=64 unchanged, 256 66.70, 512 54.70 | 8192 is the local optimum; POT and burn-in lose early windows |
+| Multi-window rank mixes (max/blend of 256/512/2048/8192 ranks) | max 58.36-66.66; best blend 0.9*r8192+0.1*r512 68.66 | short windows multiply FPs; best gain +0.03 within rank tie noise |
+| Percentile-grade blend `eps` 0.0002..0.1 | 68.63 down to 59.30 | coarse rank buckets are intentional; magnitude blending degrades |
+| Causal symbolic context-surprise channel (8 quantile bins, lag period + t-1 context, Laplace) as gated view / linear channel | gates 43.12-65.62; linear 62.37-68.01 | surprise is dense and non-discriminative; adds tail noise |
+| View and weight coordinate sweeps (regime scale/margin/clip, poly, knn, capped-view margin/windowMeanScale, all 9 weights +/-10%) | regime 61.33-67.88; kNN 62.71-67.06; poly 62.61-68.59; capped margin 61.82-65.33; weights 66.00-68.77 | current defaults sit on a strict local optimum; only `subspace*0.9` (68.77) and `diff*1.1` (68.72) moved upward |
+| `weights.diff 0.1->0.12`, `weights.subspace 0.011->0.0099` | NAB **68.90 / 63.32 / 72.88** (tp 255 / fp 124; calibrated AP 0.2083 -> 0.2064); full TSB-AD-U raw VUS-PR **0.470092** (was 0.473254), VUS-ROC **0.865768** (was 0.866233), AUC-PR 0.400085 (was 0.400451), AUC-ROC 0.813870 (was 0.813724) | **rejected on TSB regression** (-0.003162 VUS-PR, -0.000465 VUS-ROC); reverted so defaults stay at `diff=0.1, subspace=0.011` |
+
+**Decision**: keep the `9ce7458` default scoring unchanged (NAB 68.63 /
+62.82 / 72.70, TSB-AD-U raw VUS-PR 0.473253). The dominant causal NAB gaps
+are (a) FPs from scale-degenerate saturation and recurrence spikes and (b)
+windows whose evidence is collective/shape-based rather than instantaneous.
+Next P0 candidates are a causal decimated min-max shape (Haar DWT) novelty
+channel and a scale-floor design that normalizes degenerate windows against
+their magnitude without flattening sharp onsets, each gated against both NAB
+and full TSB-AD-U.
+
 ## 5. TSB-AD-U results
 
 Corpus: official TSB-AD-U evaluation split (`TSB-AD-U-Eva.csv`, 350 series,

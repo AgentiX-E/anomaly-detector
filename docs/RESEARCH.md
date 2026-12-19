@@ -489,9 +489,9 @@ warmup ramp capped at `min(period, minHistory)`; outputs are:
 
 | Capability / metric | Current | SOTA reference | Gap | Competitor to study | Concrete replication plan (with acceptance gate) |
 |---------------------|---------|----------------|-----|---------------------|--------------------------------------------------|
-| NAB Standard | 68.63 | ARTime 74.9 (Numenta HTM 70.5, CAD OSE 69.9) | -6.27 (-8.4%) | ARTime (fuzzy ART), CAD OSE | **P0**: add causal AR(p)/Holt residual + EVT/SPOT tail threshold + collective evidence window; gate: NAB Standard >= 70 with raw AP >= 0.225 and no profile drop > 0.5. ARTime's remaining advantage is partly non-causal min/max normalization. |
-| NAB Low FP | 62.82 | CAD OSE 67.0 (ARTime 65.1) | -4.18 (-6.2%) | CAD OSE | **P0**: collective-window aggregation + extreme-value tail trimming on percentile; gate: Low FP >= 64 while Standard >= 68.63. |
-| NAB Low FN | 72.70 | ARTime 80.4 (Numenta HTM 75.2) | -7.70 (-9.6%) | ARTime | **P0**: causal AR residual + masking schedule tuning; gate: Low FN >= 76 while Low FP >= 62.82. |
+| NAB Standard | 68.63 | ARTime 74.9 (audited: full-series min/max normalization before streaming = non-causal lookahead; Numenta HTM 70.5, CAD OSE 69.9) | -6.27 vs published ARTime (-8.4%); -1.27 vs CAD OSE, -1.47 vs numenta | ARTime (fuzzy ART), CAD OSE, Numenta HTM | **P0 (diagnosed, BENCHMARK §4.15)**: 92/116 windows detected, reward 80.81, 129 FP cost -13.95; 43 FPs are scale-degenerate z saturation, 105 are record highs; ARTime's advantage is 106 vs 92 windows (reward/window 0.850 vs our 0.878). Next: causal decimated min-max Haar-DWT shape novelty channel (ARTime's causal mechanism), degenerate-scale floor redesign, collective evidence; gate: NAB Standard >= 70 with raw AP >= 0.225 and no profile drop > 0.5. |
+| NAB Low FP | 62.82 | CAD OSE 67.0 (ARTime 65.1) | -4.18 (-6.2%) | CAD OSE | **P0**: collective-window aggregation; POT tail trimming and rank-window/burn-in variants were tested and rejected (BENCHMARK §4.15: POT 51-59, rank mixes <=68.66 Standard); next is recurrence-spike and degenerate-scale suppression; gate: Low FP >= 64 while Standard >= 68.63. |
+| NAB Low FN | 72.70 | ARTime 80.4 (Numenta HTM 75.2) | -7.70 (-9.6%) | ARTime | **P0**: causal shape-DWT novelty over decimated blocks + AR residual + masking schedule tuning; 18 missed windows are detected by at least one competitor and mostly peak at percentile 0.894-0.9997; gate: Low FN >= 76 while Low FP >= 62.82. |
 | TSB-AD-U VUS-PR (raw score) | **0.4733 (1st of 33)** | Next best Sub-PCA 0.4234 (KShapeAD 0.4008, POLY 0.3898, Series2Graph 0.3881, MOMENT FT 0.3857) | **+0.0499 lead** | Sub-PCA, KShapeAD/SAND | **P0**: defend the lead; remaining per-family deficits vs Sub-PCA are Daphnet (-0.3823), SWaT (-0.2913), SVDB (-0.2600), NEK (-0.2168), OPPORTUNITY (0.7119 vs 0.9139, -0.2020), MITDB (-0.1881), LTDB (-0.0864), Stock (-0.0496), NAB (-0.0476); we lead on 14/23 families. Replicate Sub-PCA's phase-aligned period-window PCA, eigenvalue-weighted residual tails and more components; k-Shape/SBD centroid prototypes; drift-protected anchor refresh for Stock; gate: raw VUS-PR >= 0.4733 with no NAB Standard drop > 0.5. |
 | TSB-AD-U VUS-ROC (raw score) | 0.8662 | Primary TSB-AD metric is VUS-PR; pinned leaderboard table does not rank VUS-ROC | not yet ranked | Sub-PCA / Sub-KNN / Series2Graph | **P1**: recompute all official algorithms' VUS-ROC from released per-series CSVs for an exact rank; VUS-ROC rose 0.8653 -> 0.8662 alongside VUS-PR 0.4733. |
 | Within-series AP (raw score, NAB) | 0.2713 | RCF 0.2099 (Numenta HTM 0.1881) — we lead | +0.0614 | RCF / Numenta | **P1**: keep raw AP >= 0.225 across all fusion changes; gate: no regression beyond 0.005. |
@@ -519,6 +519,22 @@ warmup ramp capped at `min(period, minHistory)`; outputs are:
      0.2184 (calibrated PA-F1 0.9278 -> 0.9259 recorded trade-off);
      leaderboard rank stays **1st of 33**, lead over Sub-PCA +0.0414 ->
      +0.0499 (+11.8%), pair wins 196 -> 205/350.
+   - Latest iteration (diagnostics and calibration audit only, BENCHMARK
+     §4.15): rebuilt an exact offline NAB sweeper from channel traces
+     (matches 68.6344 / 62.8226 / 72.7007, tp 265 / fp 129 at 0.9997225),
+     attributed all 24 missed windows and 129 FP points, and audited the
+     ARTime source (`ARTimeNAB.jl`): its 74.9 uses full-series min/max
+     normalization (non-causal lookahead) plus decimated local shape
+     (Haar DWT) fuzzy-ART novelty. Accepted no default change: a weight
+     recalibration `diff=0.12, subspace=0.0099` lifted NAB to 68.90 / 63.32
+     / 72.88 (tp 255 / fp 124) but regressed full TSB-AD-U raw VUS-PR
+     0.4733 -> 0.4701 and VUS-ROC 0.8662 -> 0.8658, so it was reverted;
+     std-fallback scale, phase-tolerant seasonal baseline, z caps, rolling
+     z calibration, POT tail, calibration rank mixes, symbolic contextual
+     surprise, grade blending, and view/weight sweeps all failed the NAB
+     gate. Next structural P0: causal decimated min-max Haar-DWT shape
+     novelty as a gated view and a magnitude-aware degenerate-scale floor,
+     validated on NAB + full TSB simultaneously.
    - Previous iteration: shape 0.16 + subspace 0.011 weight recalibration
      (BENCHMARK §4.13) moved NAB to **68.63 / 62.82 / 72.70** (tp 265 /
      fp 129) with raw AP 0.2455, calibrated AP 0.1940, and lifted full

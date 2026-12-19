@@ -788,6 +788,52 @@ full per-dimension coverage gate.
 `test/unit/detect/capped-view.test.ts`, `test/unit/detect/knn.test.ts`,
 `test/unit/detect/poly.test.ts`, `test/unit/detect/regime.test.ts`.
 
+## 1.16 NAB gap diagnostics and ARTime source audit (documentation only, no default change)
+
+**Scientific check**
+- Exact offline evaluator: per-point channel traces (`score, percentile,
+  grade, pointZ, seasonalZ, diffZ, seasonalDiffZ, windowMeanZ, shapeZ,
+  trendZ, novelty, neighborDistance, subspaceZ, knnScore, polyZ, regimeZ,
+  index, period`) on all 58 NAB series reproduce the official sweeper to
+  `4e-13` per point; default build matches 68.6344 / 62.8226 / 72.7007 with
+  tp 265 / fp 129 at threshold 0.9997225.
+- Window attribution at official thresholds: ours 92/116 windows, reward
+  80.81, 24 missed, 129 FP points (cost -13.95 raw); numenta 96/116, 82.62;
+  contextOSE 92/116, 76.95; ARTime 106/116, 90.12. 18 missed windows are
+  detected by at least one competitor; 6 by none.
+- FP root cause: 43/129 FP points have a degenerate-scale saturated channel
+  (z > 100 from `1e-9 * max(1, |median|)` floor on zero-inflated/quantized
+  windows); 105/129 are new calibration-window record highs. Missed-window
+  peaks mostly sit just below the rank threshold (0.894-0.9997).
+- ARTime audit: `ARTimeNAB.jl` `src/ARTime.jl` uses full-series `dmin/dmax`
+  passed to `init()` before streaming (non-causal), block decimation,
+  per-block extreme-deviation max/min normalization, 80-level quantization,
+  min-max normalized Haar DWT of 8 levels, DVFA fuzzy-ART novelty,
+  confidence `0.35*ub + 0.65*lb + 1.5*(1-energy)`, adaptive vigilance and
+  post-anomaly masking. Its published 74.85 / 65.15 / 80.36 is not a causal
+  peer; our `PrototypeNoveltyEnsemble` already covers causal fuzzy-ART.
+- Rejected candidates (BENCHMARK §4.15): `robustScale` std fallback (67.87)
+  and scaled-k sweep (66.92-67.82), phase-tolerant seasonal baseline
+  (56.63-60.74), global/local/seasonal z caps (62.37-68.22), rolling
+  z-score calibration (9.05-12.68), calibration/POT/burn-in (48.66-68.63),
+  multi-window rank mixes (58.36-68.66), percentile-grade eps (59.30-68.63),
+  symbolic context-surprise channel (43.12-68.01), view/weight sweeps
+  (61.33-68.77).
+- Rejected calibration change: `weights.diff 0.1->0.12` and
+  `weights.subspace 0.011->0.0099` raised NAB to **68.90 / 63.32 / 72.88**
+  (tp 255 / fp 124) but full TSB-AD-U raw VUS-PR regressed 0.473254 ->
+  0.470092 and raw VUS-ROC 0.866233 -> 0.865768, failing the TSB gate; it
+  was reverted.
+
+**Criteria**
+1. Default source unchanged from `9ce7458`; working tree contains only
+   documentation updates; no secret/token committed.
+2. Workspace tests/lint/typecheck/build remain green on the unchanged
+   source (460 tests, core coverage 99.57 / 98.47 / 100 / 99.75).
+3. Open issues, PRs, Dependabot, CodeQL and secret-scanning alerts: 0 open.
+4. Rejected candidates and exact numbers recorded in `docs/BENCHMARK.md`
+   §4.15, `docs/RESEARCH.md` §4 and §5.
+
 ## 2. Incremental / streaming semantics and state persistence
 
 **Scientific check**
