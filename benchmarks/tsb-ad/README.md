@@ -78,10 +78,10 @@ detector avoids the multivariate RRCF cost on 18M+ points.
 
 | Metric | Baseline raw score | Previous commit raw | Current raw score | Current percentile |
 |--------|-------------------:|--------------------:|------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.4622 | **0.4648** | 0.2924 |
-| VUS-ROC | 0.7673 | 0.8644 | **0.8653** | 0.8393 |
-| AUC-PR | 0.2167 | 0.3941 | **0.3968** | 0.2364 |
-| AUC-ROC | 0.7082 | 0.8131 | **0.8137** | 0.7849 |
+| VUS-PR | 0.2476 | 0.4648 | **0.4733** | 0.2964 |
+| VUS-ROC | 0.7673 | 0.8653 | **0.8662** | 0.8404 |
+| AUC-PR | 0.2167 | 0.3968 | **0.4005** | 0.2383 |
+| AUC-ROC | 0.7082 | 0.8137 | **0.8137** | 0.7852 |
 
 `fast_vus` matched official `get_metrics` to floating-point tolerance on all
 verified series (`--verify 3` on both fields). The current raw score ranks
@@ -101,21 +101,29 @@ envelope (`sustainView.window=24`, Section 4.14 of `docs/BENCHMARK.md`)
 lifted raw VUS-PR by +0.00845 (+1.82%) from 0.4648 to 0.4733, VUS-ROC
 0.8653 -> 0.8662, AUC-PR 0.3968 -> 0.4005, AUC-ROC 0.8137 -> 0.8137
 (+0.00006), and every percentile metric: VUS-PR 0.2924 -> 0.2964, VUS-ROC
-0.8393 -> 0.8404, AUC-PR 0.2364 -> 0.2383, AUC-ROC 0.7849 -> 0.7852, with
-NAB unchanged at 68.63 / 62.82 / 72.70 (tp 265 / fp 129). The earlier shape
-0.16 + subspace 0.011 weight recalibration (Section 4.13) had lifted raw
-VUS-PR by +0.00264 (+0.57%) from 0.4622 to 0.4648, VUS-ROC 0.8644 -> 0.8653,
-AUC-PR 0.3941 -> 0.3968, AUC-ROC 0.8131 -> 0.8137, and every percentile
-metric: VUS-PR 0.2911 -> 0.2924, VUS-ROC 0.8384 -> 0.8393, AUC-PR 0.2352 ->
-0.2364, AUC-ROC 0.7843 -> 0.7849; NAB moved to 68.63 / 62.82 / 72.70
-(tp 265 / fp 129). The earlier capped-view cap relaxation `4 -> 8` (Section
-4.12) had lifted raw VUS-PR by +0.00125 (+0.27%) from 0.4609 to 0.4622 and
-NAB to 68.61 / 62.75 / 72.68. Autocorrelation-period trust weighting (Section
-4.11 of `docs/BENCHMARK.md`) had lifted raw VUS-PR by +0.0154 (+3.45%) from
-0.4456 to 0.4609, VUS-ROC 0.8597 -> 0.8644, AUC-PR 0.3855 -> 0.3927,
-AUC-ROC 0.8096 -> 0.8131, percentile VUS-PR 0.2882 -> 0.2915, percentile
-VUS-ROC 0.8350 -> 0.8385 and percentile AUC-ROC 0.7827 -> 0.7843
-(percentile AUC-PR 0.2364 -> 0.2356 trade-off). The internal z-saturation clamp fix and
+0.8393 -> 0.8404, AUC-PR 0.2364 -> 0.2383, AUC-ROC 0.7849 -> 0.7852. The
+corroborated sparse-novelty promotion view (Section 4.16 of
+`docs/BENCHMARK.md`) changes only the calibrated percentile and was
+verified on the full 350-series split (`--verify 3`, both fields) to leave
+all eight raw/percentile outputs bit-identical: raw VUS-PR
+0.473254367029664, VUS-ROC 0.866232581284161, AUC-PR 0.4004507641128605,
+AUC-ROC 0.8137236638608927; percentile VUS-PR 0.2963581589329853, VUS-ROC
+0.8404434590362381, AUC-PR 0.23821526139387544, AUC-ROC 0.7851880837836988;
+NAB moved to 71.57 / 64.81 / 76.32 (tp 321 / fp 166 and 288 / fp 150).
+Earlier checkpoints: the shape 0.16 + subspace 0.011 weight recalibration
+(Section 4.13) had lifted raw VUS-PR by +0.00264 (+0.57%) from 0.4622 to
+0.4648, VUS-ROC 0.8644 -> 0.8653, AUC-PR 0.3941 -> 0.3968, AUC-ROC 0.8131
+-> 0.8137, percentile VUS-PR 0.2911 -> 0.2924, VUS-ROC 0.8384 -> 0.8393,
+AUC-PR 0.2352 -> 0.2364, AUC-ROC 0.7843 -> 0.7849; NAB moved to
+68.63 / 62.82 / 72.70 (tp 265 / fp 129). The earlier capped-view cap
+relaxation `4 -> 8` (Section 4.12) had lifted raw VUS-PR by +0.00125
+(+0.27%) from 0.4609 to 0.4622 and NAB to 68.61 / 62.75 / 72.68.
+Autocorrelation-period trust weighting (Section 4.11 of `docs/BENCHMARK.md`)
+had lifted raw VUS-PR by +0.0154 (+3.45%) from 0.4456 to 0.4609, VUS-ROC
+0.8597 -> 0.8644, AUC-PR 0.3855 -> 0.3927, AUC-ROC 0.8096 -> 0.8131,
+percentile VUS-PR 0.2882 -> 0.2915, percentile VUS-ROC 0.8350 -> 0.8385
+and percentile AUC-ROC 0.7827 -> 0.7843 (percentile AUC-PR 0.2364 ->
+0.2356 trade-off). The internal z-saturation clamp fix and
 provisional half-warmup regime anchor (Section 4.10) had lifted it by
 +0.0148 (+3.4%) from 0.4308 to 0.4456; the causal anchored regime-shift
 channel with gated regime-shift view (Section 4.9) had lifted it by +0.0389

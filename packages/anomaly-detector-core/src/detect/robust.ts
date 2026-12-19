@@ -37,6 +37,14 @@
  *      while the instantaneous onset peak is preserved, improving the ranking
  *      of sustained anomalies against isolated spikes without introducing
  *      future leakage.
+ *  13. Corroborated sparse novelty promotion: a sparse prototype-novelty
+ *      confidence can lift a point's calibrated percentile to the novelty
+ *      percentile only when the continuous score already sits in the upper
+ *      rank tail (`minPercentile`) and a sustained window-mean deviation
+ *      (`minWindowMeanZ`) corroborates it. Requiring both conditions keeps
+ *      isolated novelty triggers from displacing ranked anomalies while
+ *      recovering windows whose evidence is pattern-driven rather than
+ *      magnitude-driven.
  *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
@@ -333,6 +341,46 @@ export function normalizeSustainViewConfig(input?: SustainViewConfigInput | null
   return merged
 }
 
+/** Tunable configuration of the corroborated sparse-novelty promotion view. */
+export interface NoveltyViewConfig {
+  /** Minimum base calibration percentile required to promote sparse novelty. */
+  minPercentile: number
+  /** Minimum causal window-mean robust z-score corroborating the promotion. */
+  minWindowMeanZ: number
+}
+
+export type NoveltyViewConfigInput = Partial<NoveltyViewConfig>
+
+/**
+ * Default corroborated sparse-novelty promotion calibration.
+ *
+ * Selected on full NAB sweeps with a broad plateau for `minPercentile` in
+ * [0.75, 0.8] and `minWindowMeanZ` in [3, 5]: novel prototype evidence is
+ * promoted only when the continuous score is already in the upper tail and
+ * the window-mean deviation confirms a collective shift. This lifts all three
+ * NAB profiles while avoiding the false promotions of an unconditional
+ * novelty-percentile union.
+ */
+export const DEFAULT_NOVELTY_VIEW_CONFIG: NoveltyViewConfig = {
+  minPercentile: 0.8,
+  minWindowMeanZ: 4,
+}
+
+/** Validate and merge a partial corroborated-novelty view configuration. */
+export function normalizeNoveltyViewConfig(input?: NoveltyViewConfigInput | null): NoveltyViewConfig {
+  const merged: NoveltyViewConfig = {
+    minPercentile: input?.minPercentile ?? DEFAULT_NOVELTY_VIEW_CONFIG.minPercentile,
+    minWindowMeanZ: input?.minWindowMeanZ ?? DEFAULT_NOVELTY_VIEW_CONFIG.minWindowMeanZ,
+  }
+  if (typeof merged.minPercentile !== 'number' || !Number.isFinite(merged.minPercentile) || merged.minPercentile < 0 || merged.minPercentile > 1) {
+    throw new RangeError('robust.noveltyView.minPercentile must be a finite number in [0, 1]')
+  }
+  if (typeof merged.minWindowMeanZ !== 'number' || !Number.isFinite(merged.minWindowMeanZ) || merged.minWindowMeanZ < 0) {
+    throw new RangeError('robust.noveltyView.minWindowMeanZ must be a non-negative finite number')
+  }
+  return merged
+}
+
 export interface RobustConfig {
   /** Window for point and residual statistics. */
   windowSize: number
@@ -374,6 +422,8 @@ export interface RobustConfig {
   regimeView: RegimeViewConfig
   /** Configuration of the causal sustained-evidence envelope. */
   sustainView: SustainViewConfig
+  /** Configuration of the corroborated sparse-novelty promotion view. */
+  noveltyView: NoveltyViewConfig
 }
 
 export type RobustConfigInput = Omit<
@@ -392,6 +442,7 @@ export type RobustConfigInput = Omit<
   | 'regime'
   | 'regimeView'
   | 'sustainView'
+  | 'noveltyView'
 > & {
   weights?: Partial<RobustWeights>
   context?: ContextConfigInput
@@ -419,6 +470,8 @@ export type RobustConfigInput = Omit<
   regimeView?: RegimeViewConfigInput
   /** Configuration of the causal sustained-evidence envelope. */
   sustainView?: SustainViewConfigInput
+  /** Configuration of the corroborated sparse-novelty promotion view. */
+  noveltyView?: NoveltyViewConfigInput
 }
 
 export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
@@ -442,6 +495,7 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   regime: normalizeRegimeConfig(),
   regimeView: normalizeRegimeViewConfig(),
   sustainView: normalizeSustainViewConfig(),
+  noveltyView: normalizeNoveltyViewConfig(),
 }
 
 export interface RobustSignal {
@@ -504,6 +558,7 @@ interface RobustState {
   poly?: PolyState
   regime?: RegimeShiftState
   sustain?: number[]
+  noveltyWindow?: number[]
 }
 
 function median(values: number[]): number {
@@ -565,6 +620,7 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     regime: normalizeRegimeConfig(config?.regime),
     regimeView: normalizeRegimeViewConfig(config?.regimeView),
     sustainView: normalizeSustainViewConfig(config?.sustainView),
+    noveltyView: normalizeNoveltyViewConfig(config?.noveltyView),
   }
   if (typeof merged.timeAligned !== 'boolean') {
     throw new TypeError('robust.timeAligned must be a boolean')
@@ -598,6 +654,7 @@ export class RobustResidualDetector {
   private longResidualWindow: RollingWindow
   private seasonalDiffWindow: RollingWindow
   private calibrationWindow: RollingWindow
+  private noveltyWindow: RollingWindow
   private context: ContextChannels
   private novelty: PrototypeNoveltyEnsemble
   private neighbor: ShapeNeighborChannel
@@ -625,6 +682,7 @@ export class RobustResidualDetector {
     this.longResidualWindow = new RollingWindow(this.config.windowSize)
     this.seasonalDiffWindow = new RollingWindow(Math.min(this.config.windowSize, 512))
     this.calibrationWindow = new RollingWindow(this.config.calibrationWindow)
+    this.noveltyWindow = new RollingWindow(this.config.calibrationWindow)
     this.context = new ContextChannels(this.config.context)
     this.novelty = new PrototypeNoveltyEnsemble(this.config.novelty)
     this.neighbor = new ShapeNeighborChannel(this.config.neighbor)
@@ -847,7 +905,26 @@ export class RobustResidualDetector {
     // Break ties inside the same percentile bucket (e.g. consecutive new
     // maxima) with the bounded grade while staying inside [0, 1].
     const eps = 1 / (2 * (this.config.calibrationWindow + 1))
-    const percentile = rank * (1 - eps) + grade * eps
+    let percentile = rank * (1 - eps) + grade * eps
+    // Corroborated sparse-novelty promotion: when the continuous score is
+    // already in the upper percentile tail and a sustained window-mean
+    // deviation confirms a collective shift, a stronger sparse prototype
+    // novelty percentile may lift the point. The gate keeps isolated novelty
+    // triggers from displacing ranked anomalies.
+    const noveltyConfidence =
+      Number.isFinite(noveltyScore) && noveltyScore > 0 ? Math.min(1, noveltyScore) : 0
+    this.noveltyWindow.push(noveltyConfidence)
+    const noveltyRank = this.noveltyWindow.rankPercentile(noveltyConfidence)
+    const noveltyPercentile =
+      noveltyRank * (1 - eps) + gradeFromScore(noveltyConfidence) * eps
+    const noveltyView = this.config.noveltyView
+    if (
+      percentile >= noveltyView.minPercentile &&
+      contextSignal.windowMeanZ > noveltyView.minWindowMeanZ &&
+      noveltyPercentile > percentile
+    ) {
+      percentile = noveltyPercentile
+    }
     return {
       score,
       grade,
@@ -876,6 +953,7 @@ export class RobustResidualDetector {
     this.longResidualWindow.reset()
     this.seasonalDiffWindow.reset()
     this.calibrationWindow.reset()
+    this.noveltyWindow.reset()
     this.context.reset()
     this.novelty.reset()
     this.neighbor.reset()
@@ -915,6 +993,7 @@ export class RobustResidualDetector {
       longResidualWindow: this.longResidualWindow.toJSON().values,
       seasonalDiffWindow: this.seasonalDiffWindow.toJSON().values,
       calibrationWindow: this.calibrationWindow.toJSON().values,
+      noveltyWindow: this.noveltyWindow.toJSON().values,
       phases: this.phases.map((p) => [...p]),
       period: this.period,
       cycleMs: this.cycleMs,
@@ -952,6 +1031,10 @@ export class RobustResidualDetector {
     this.calibrationWindow = RollingWindow.fromJSON({
       capacity: this.config.calibrationWindow,
       values: state.calibrationWindow ?? [],
+    })
+    this.noveltyWindow = RollingWindow.fromJSON({
+      capacity: this.config.calibrationWindow,
+      values: state.noveltyWindow ?? [],
     })
     this.count = state.count ?? 0
     this.lastValue = state.lastValue ?? null

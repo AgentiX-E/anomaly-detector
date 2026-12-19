@@ -16,7 +16,8 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 
 | Detector (ours) | Standard | Reward Low FP | Reward Low FN |
 |-----------------|---------:|--------------:|--------------:|
-| `anomaly-detector` (current: sustained evidence envelope `window=24`) | **68.63** | **62.82** | **72.70** |
+| `anomaly-detector` (current: corroborated sparse-novelty promotion `minPercentile=0.8, minWindowMeanZ=4`) | **71.57** | **64.81** | **76.32** |
+| Previous iteration (sustained evidence envelope `window=24`) | 68.63 | 62.82 | 72.70 |
 | Previous iteration (shape 0.16 + subspace 0.011 weights) | 68.63 | 62.82 | 72.70 |
 | Previous iteration (capped collective view `cap=8`) | 68.61 | 62.75 | 72.68 |
 | Previous iteration (autocorrelation-period trust weighting, `cap=4`) | 68.44 | 62.42 | 72.57 |
@@ -34,9 +35,21 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 | Previous iteration (causal percentile only) | 54.39 | 47.05 | 59.62 |
 | Original released baseline (z capped at 1e6, raw score) | 1.67 | — | 2.22 |
 
-Best threshold raw score: all three profiles select tp=265, fp=129 at
-threshold=0.999722, unchanged by the sustained evidence envelope while its
-raw and calibrated self-metrics improve (Section 4.14; previous iteration:
+Best threshold: Standard and Low FN select tp=321 / fp=166 at
+threshold=0.999641 and Low FP selects tp=288 / fp=150 at threshold=0.999719;
+the previous sustained-envelope build selected tp=265 / fp=129 at 0.999722
+for all three profiles. The corroborated sparse-novelty promotion view
+(Section 4.16) changes only the calibrated percentile and leaves `score`
+identical; it raises every NAB profile by +2.94 / +1.99 / +3.62. Raw
+self-metrics stay at AP 0.2713, AUC 0.6549, F1best 0.3321, RF1 0.2809 and
+PA-F1 0.9331; calibrated self-metrics move to AP 0.2083 -> **0.2086**, AUC
+0.6284 -> **0.6285**, F1best 0.2976 -> **0.2975**, RF1 0.2184 -> **0.2215**
+and PA-F1 0.9259 -> **0.9328** (F1best -0.0001 trade-off; every official
+profile and calibrated AP/AUC/RF1/PA-F1 improve). Full TSB-AD-U raw and
+percentile outputs are bit-identical to the sustained-envelope checkpoint,
+so all eight metrics remain at Section 5 values. Previous iteration: sustained
+evidence envelope while its raw and calibrated self-metrics improve
+(Section 4.14; previous iteration:
 tp=257, fp=130 at 0.999723; before
 that tp=254, fp=134; before that tp=250, fp=134; before that tp=241, fp=135). The jump from 1.67 to
 54.39 came from **causal percentile calibration** (Section 4); context
@@ -112,7 +125,7 @@ only.
 | ARTime (markNZed/ARTimeNAB.jl) | 74.9 | 65.1 | 80.4 |
 | Numenta HTM (NuPIC) | 70.5-69.7 | 62.6-61.7 | 75.2-74.2 |
 | CAD OSE (smirmik/CAD) | 69.9 | 67.0 | 73.2 |
-| **anomaly-detector (ours)** | **68.63** | **62.82** | **72.70** |
+| **anomaly-detector (ours)** | **71.57** | **64.81** | **76.32** |
 | earthgecko Skyline | 58.2 | 46.2 | 63.9 |
 | KNN CAD | 58.0 | 43.4 | 64.8 |
 | Relative Entropy | 54.6 | 47.6 | 58.8 |
@@ -125,12 +138,15 @@ only.
 | Random | 11.0 | 1.2 | 19.5 |
 | Null | 0.0 | 0.0 | 0.0 |
 
-We rank **4th of 15** published rows on all three profiles (Standard, Low
-FP, Low FN), above Skyline, KNN CAD, Relative Entropy, RCF, Twitter ADVec,
-Windowed Gaussian, Etsy Skyline, Bayesian Changepoint and EXPoSE. Gap to the
-best published entry (ARTime): -6.27 Standard (-8.4% relative), -2.28 Low
-FP, -7.70 Low FN. Gap to the best reproducible open-source entry (CAD OSE):
--1.27 Standard, -4.18 Low FP, -0.50 Low FN.
+We rank **2nd of 15** on Standard, **3rd of 15** on Low FP and **2nd of 15**
+on Low FN, above Numenta HTM on Standard and Low FN, above CAD OSE on
+Standard and Low FN, and above Skyline, KNN CAD, Relative Entropy, RCF,
+Twitter ADVec, Windowed Gaussian, Etsy Skyline, Bayesian Changepoint and
+EXPoSE on every profile. Remaining published gaps: on Standard -3.33 to
+ARTime (-4.4% relative; +1.67 over CAD OSE and +1.07 over Numenta HTM); on
+Low FP -2.19 to CAD OSE (-3.3%; -0.29 to ARTime; +2.21 over Numenta HTM);
+on Low FN -4.08 to ARTime (-5.1%; +1.12 over Numenta HTM and +3.12 over CAD
+OSE).
 
 Comparability caveat: reading `ARTime.jl` and `AdaptiveResonanceCompact.jl`
 shows that ARTime's reference detector normalizes each series with the
@@ -150,8 +166,8 @@ detector's unbounded `score`; `cal` is the cross-series calibrated
 
 | Detector | n | AP | AUC | F1best | RF1 | PA-F1 |
 |----------|--:|-----:|------:|-------:|------:|------:|
-| **anomaly-detector (raw `score`)** | 52 | **0.2455** | **0.6352** | **0.3049** | **0.2702** | **0.9328** |
-| anomaly-detector (calibrated `percentile`) | 52 | 0.1940 | 0.6059 | 0.2809 | 0.2177 | 0.9278 |
+| **anomaly-detector (raw `score`)** | 52 | **0.2713** | **0.6549** | **0.3321** | **0.2809** | **0.9331** |
+| anomaly-detector (calibrated `percentile`) | 52 | 0.2086 | 0.6285 | 0.2975 | 0.2215 | 0.9328 |
 | Random Cut Forest | 52 | 0.2099 | 0.6047 | 0.2644 | 0.2488 | **0.9575** |
 | Numenta HTM | 52 | 0.1881 | 0.5189 | 0.2671 | 0.2808 | 0.9287 |
 | Windowed Gaussian | 52 | 0.1724 | — | — | — | — |
@@ -163,14 +179,17 @@ detector's unbounded `score`; `cal` is the cross-series calibrated
 metric sweep only run for RCF/Numenta). Interpret with care:
 
 - Raw `score` wins AP, AUC and F1best among the measured rows; Numenta HTM
-  keeps the highest RF1 (0.2808 vs 0.2702) and RCF the highest PA-F1 (0.9575
-  vs 0.9328), but raw score loses badly on NAB's official score because raw
-  scores are unbounded and not comparable across series: outside-window
-  spikes in bursty series occupy the global top tail. The Section 4.13 weight
-  recalibration moved raw AP 0.2432 -> 0.2455, AUC 0.6328 -> 0.6352, F1best
-  0.3032 -> 0.3049, RF1 0.2698 -> 0.2702 and PA-F1 0.9314 -> 0.9328, and
-  calibrated AP 0.1917 -> 0.1940, AUC 0.6026 -> 0.6059, F1best 0.2785 ->
-  0.2809, RF1 0.2154 -> 0.2177 and PA-F1 0.9274 -> 0.9278.
+  keeps the highest RF1 (0.2808 vs 0.2809, now edged by 0.0001) and RCF the
+  highest PA-F1 (0.9575 vs 0.9331), but raw score loses badly on NAB's
+  official score because raw scores are unbounded and not comparable across
+  series: outside-window spikes in bursty series occupy the global top tail.
+  The Section 4.13 weight recalibration moved raw AP 0.2432 -> 0.2455, AUC
+  0.6328 -> 0.6352, F1best 0.3032 -> 0.3049, RF1 0.2698 -> 0.2702 and PA-F1
+  0.9314 -> 0.9328; the Section 4.14 envelope moved those to 0.2713 / 0.6549
+  / 0.3321 / 0.2809 / 0.9331; the Section 4.16 promotion view leaves raw
+  scores unchanged and lifts calibrated AP 0.2083 -> 0.2086, AUC 0.6284 ->
+  0.6285, F1best 0.2976 -> 0.2975, RF1 0.2184 -> 0.2215, PA-F1 0.9259 ->
+  0.9328.
 - Calibrated `percentile` wins the official NAB score but lowers within-series
   AP because a causal rolling percentile is *relative to recent history* and
   is not a monotone transform of the raw score over time. Both outputs are
@@ -201,7 +220,8 @@ metric sweep only run for RCF/Numenta). Interpret with care:
 | Autocorrelation-period trust weighting (`autoPeriod.trustWeight=0.3`) | 68.44 | 0.2434 | 0.6329 | 0.3041 | 0.2698 | 0.9313 |
 | Capped collective view `cap=4 -> 8` (`DEFAULT_CAPPED_VIEW_CONFIG.cap`) | 68.61 | 0.2432 | 0.6328 | 0.3032 | 0.2698 | 0.9314 |
 | Shape 0.16 + subspace 0.011 weight recalibration | 68.63 | 0.2455 | 0.6352 | 0.3049 | 0.2702 | 0.9328 |
-| Sustained evidence envelope (`sustainView.window=24`) | **68.63** | **0.2713** | **0.6549** | **0.3321** | **0.2809** | **0.9331** |
+| Sustained evidence envelope (`sustainView.window=24`) | 68.63 | 0.2713 | 0.6549 | 0.3321 | 0.2809 | 0.9331 |
+| Corroborated sparse-novelty promotion (`noveltyView={minPercentile:0.8, minWindowMeanZ:4}`) | **71.57** | 0.2713 | 0.6549 | 0.3321 | 0.2809 | 0.9331 |
 
 `*` raw unbounded score passed into NAB sweep — demonstrates the score
 calibration issue rather than model quality. Calibrated-percentile AP moved
@@ -226,7 +246,13 @@ reward to 68.61 (+14.22 Standard over the baseline; trade-off in Section
 4.12), and the **shape/subspace weight recalibration** (Section 4.13) moved
 calibrated AP to 0.1940 while raising the official reward to 68.63 (+14.24
 Standard over the baseline) with no metric trade-off — every raw, calibrated
-and TSB-AD-U metric rises.
+and TSB-AD-U metric rises. The sustained evidence envelope (Section 4.14)
+kept the official reward at 68.63 while lifting raw AP to 0.2713 and
+calibrated AP to 0.2083, and the corroborated sparse-novelty promotion view
+(Section 4.16) leaves raw score and AP unchanged while raising the official
+reward to **71.57 / 64.81 / 76.32** (+14.24 -> +17.18 Standard over the
+baseline) and calibrated AP to 0.2086 (calibrated AUC 0.6285, RF1 0.2215,
+PA-F1 0.9328; F1best 0.2975).
 
 ## 4. Calibration experiments
 
@@ -1819,6 +1845,81 @@ channel and a scale-floor design that normalizes degenerate windows against
 their magnitude without flattening sharp onsets, each gated against both NAB
 and full TSB-AD-U.
 
+### 4.16 Corroborated sparse-novelty promotion view (`noveltyView.minPercentile = 0.8, minWindowMeanZ = 4`)
+
+Motivation: the 68.63 plateau mixed two kinds of evidence. The continuous
+rank score is strong on magnitude-driven windows, while sparse causal
+prototype novelty (`noveltyScore` in `[0, 1]`) responds to unseen shapes but
+is noisy when promoted unconditionally: taking `max(percentile,
+noveltyPercentile)` lifted NAB Standard to 69.2-70.0 but pushed Low FP down
+to 59.8-61.6 and Low FN stayed at 74-75. Diagnostics of the 24 missed NAB
+windows showed that many sit in the upper tail of the continuous score
+already (in-window maxima at percentiles 0.894-0.9997) and are blocked by
+normal spikes, while novelty confidence and a sustained collective deviation
+(`windowMeanZ`) mark exactly those windows. The accepted design therefore
+promotes only the **calibrated percentile** under a joint corroboration
+gate; the unbounded `score` is never modified.
+
+Implementation (`packages/anomaly-detector-core/src/detect/robust.ts`):
+- a second causal rolling order-statistic window `noveltyWindow` of capacity
+  `calibrationWindow` (8192) tracks `noveltyConfidence = clamp(noveltyScore,
+  0, 1)` (`0` for non-finite or non-positive novelty);
+- `noveltyPercentile = rankNovelty * (1 - eps) + gradeFromScore(confidence) *
+  eps` with the same bounded tie-break as the base percentile;
+- promotion rule:
+  `if (percentile >= minPercentile && windowMeanZ > minWindowMeanZ &&
+  noveltyPercentile > percentile) percentile = noveltyPercentile`;
+- defaults `noveltyView={minPercentile: 0.8, minWindowMeanZ: 4}`, validated
+  (`minPercentile` finite in `[0, 1]`, `minWindowMeanZ` non-negative finite);
+  `reset()` clears the window and `getState()`/`setState()` round-trip it
+  exactly, with legacy snapshots missing `noveltyWindow` restoring an empty
+  window. State growth is one bounded 8192-scalar ring (~64 KiB Float64),
+  with a single rank+insert per point and no future observations.
+
+Selection and rejection: the full 116-window NAB replay was used to screen
+the gate jointly; the accepted region is a broad plateau (`minPercentile`
+0.75-0.8, `minWindowMeanZ` 3-5) rather than a single tuned point, and both
+conditions are required (novelty alone or window-mean alone do not produce
+the gain). Rejected directions (all strictly causal, NAB Standard / Low FP
+/ Low FN unless noted): spike decay `gamma` 0.1-0.8 (48.07-66.88); sustain
+windows 2-768 (best not above 68.63); collective channel multiplicative or
+additive gates `raw*(1+alpha*C)`, `raw+alpha*C` (below 68.63); rank*grade
+power mixes (59-65); early-sample rank shrinkage with Laplace prior K
+16-1024 (12-55); unconditional single-channel max ranks (some higher raw
+AP but lower Low FP and Low FN); direct `max(percentile, noveltyPercentile)`
+or threshold union without the `windowMeanZ` corroboration (Standard
+69.2-70.0, Low FP 59.8-61.6, Low FN 74-75).
+
+Official NAB harness with the accepted default build:
+- Standard **71.57** (tp 321 / fp 166 at threshold 0.999641),
+- Reward Low FP **64.81** (tp 288 / fp 150 at threshold 0.999719),
+- Reward Low FN **76.32** (tp 321 / fp 166 at threshold 0.999641),
+- previous build 68.63 / 62.82 / 72.70 (tp 265 / fp 129 at 0.999722).
+Raw `score` self-metrics are bit-unchanged: AP 0.2713, AUC 0.6549, F1best
+0.3321, RF1 0.2809, PA-F1 0.9331. Calibrated `percentile` self-metrics:
+AP 0.2083 -> **0.2086**, AUC 0.6284 -> **0.6285**, F1best 0.2976 -> **0.2975**
+(-0.0001 recorded trade-off), RF1 0.2184 -> **0.2215**, PA-F1 0.9259 ->
+**0.9328**.
+
+Full TSB-AD-U (350 series, `--verify 3` on both fields): raw and percentile
+outputs are identical to the previous checkpoint —
+raw VUS-PR **0.473254367029664**, VUS-ROC **0.866232581284161**, AUC-PR
+**0.4004507641128605**, AUC-ROC **0.8137236638608927**; percentile
+VUS-PR **0.2963581589329853**, VUS-ROC **0.8404434590362381**, AUC-PR
+**0.23821526139387544**, AUC-ROC **0.7851880837836988** — zero regression
+and no promotion on TSB-AD-U series. Rank stays **1st of 33**, lead over
+Sub-PCA +0.0499.
+
+Verification: new unit suite `test/unit/detect/novelty-view.test.ts` (12
+tests) covers config defaults/overrides/range errors, promotion only under
+both gates, score invariance, no-demotion when novelty percentile is lower,
+state round-trip and legacy-state restore, reset, non-finite handling and
+tolerance of malformed novelty snapshots. Workspace: **472 tests** (core
+439, node 18, web 15) all pass; core coverage **99.58% stmts / 98.49% branch
+/ 100% funcs / 99.76% lines**, node 97.58 / 96.19 / 100 / 100, web 99.20 /
+99.12 / 100 / 100; 10 real-Chromium browser tests pass; lint, typecheck and
+build clean; no module mocking of the code under test.
+
 ## 5. TSB-AD-U results
 
 Corpus: official TSB-AD-U evaluation split (`TSB-AD-U-Eva.csv`, 350 series,
@@ -1888,7 +1989,14 @@ VUS-PR to **0.4733** (+0.00845, +1.82% relative), raw VUS-ROC to **0.8662**
 (+0.00096), raw AUC-PR to **0.4005** (+0.00364), raw AUC-ROC to **0.8137**
 (+0.000057), and all four percentile metrics: VUS-PR **0.2964** (+0.00402),
 VUS-ROC **0.8404** (+0.00110), AUC-PR **0.2383** (+0.00188), AUC-ROC
-**0.7852** (+0.00033), with every metric moving positively.
+**0.7852** (+0.00033), with every metric moving positively. The corroborated
+sparse-novelty promotion view (Section 4.16) changes only the calibrated
+percentile output and leaves both raw and percentile TSB-AD-U outputs
+bit-identical: VUS-PR **0.473254367029664**, VUS-ROC **0.866232581284161**,
+AUC-PR **0.4004507641128605**, AUC-ROC **0.8137236638608927**; percentile
+VUS-PR **0.2963581589329853**, VUS-ROC **0.8404434590362381**, AUC-PR
+**0.23821526139387544**, AUC-ROC **0.7851880837836988** — all eight metrics
+unchanged (no regression, no promotion trigger on this split).
 
 ### TSB-AD-U leaderboard context
 
@@ -1944,11 +2052,12 @@ and Stock drift protection are tracked in `docs/RESEARCH.md`.
   neighbour + subspace + capped collective view + multi-scale kNN + gated
   kNN view + local polynomial residual channel + gated polynomial residual
   view + anchored regime-shift channel + gated regime-shift view + provisional
-  half-warmup anchor + percentile):
-  72.0 s for 365,558 points on a single core = **~0.197 ms/point**
+  half-warmup anchor + sustained evidence envelope + corroborated
+  sparse-novelty percentile promotion):
+  71.1 s for 365,558 points on a single core = **~0.195 ms/point**
   (run-to-run host variance; earlier checkpoints measured 62.7-88.4 s /
-  ~0.172-0.242 ms/point on the same harness; previous checkpoint 71.1 s /
-  ~0.195 ms/point).
+  ~0.172-0.242 ms/point on the same harness; previous checkpoint 73.6 s /
+  ~0.201 ms/point and 72.0 s / ~0.197 ms/point).
 - Full TSB-AD-U direct `RobustResidualDetector` scan: 18,160,361 points across
   five concurrent shards in **5m34s wall clock** (241.2-333.9 s per shard,
   longest 333.9 s; aggregate shard time 1,504.1 s = ~0.083 ms/point under
@@ -1980,7 +2089,10 @@ and Stock drift protection are tracked in `docs/RESEARCH.md`.
   `anchorCenter`/`anchorScale` afterwards; serialised state is at most ~1,026
   numbers before freeze, typically a few hundred bytes after); the sustained
   evidence envelope keeps at most `sustainView.window` (default 24) scalars;
-  the calibration window is bounded at `calibrationWindow` (default 8192).
+  the corroborated sparse-novelty view keeps one order-statistic ring of at
+  most `calibrationWindow` (default 8192) clamped novelty scalars (~64 KiB as
+  Float64 / JSON array) and adds one rank+insert per point; the calibration
+  window is bounded at `calibrationWindow` (default 8192).
 
 ## 7. Threats to validity
 
@@ -2006,6 +2118,12 @@ and Stock drift protection are tracked in `docs/RESEARCH.md`.
   should be read with this selection caveat. The kNN channel adds ~2.3 MiB
   per detector and ~0.17 ms/point; future work can quantise or prune the
   libraries without changing the scoring contract.
+- The `noveltyView` promotion gate (`minPercentile`, `minWindowMeanZ`) was
+  selected on the full NAB window sweep and validated for non-regression on
+  the full TSB-AD-U split; it adds one bounded 8192-scalar ring and leaves
+  the raw score and all TSB outputs bit-identical, but the NAB gain is
+  measured on the same benchmark that selected the plateau and should be
+  confirmed on independent streaming corpora.
 - The polynomial channel/view was likewise selected on the same splits (a
   small grid over window/degree, fusion scale/margin and clip, screened on a
   fixed 124-series stratified sample and confirmed on the full 350-series

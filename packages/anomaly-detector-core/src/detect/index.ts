@@ -21,6 +21,8 @@ export {
   DEFAULT_REGIME_VIEW_CONFIG,
   normalizeSustainViewConfig,
   DEFAULT_SUSTAIN_VIEW_CONFIG,
+  normalizeNoveltyViewConfig,
+  DEFAULT_NOVELTY_VIEW_CONFIG,
 } from './robust.js'
 export type {
   CappedViewConfig,
@@ -33,6 +35,8 @@ export type {
   RegimeViewConfigInput,
   SustainViewConfig,
   SustainViewConfigInput,
+  NoveltyViewConfig,
+  NoveltyViewConfigInput,
   RobustConfig,
   RobustWeights,
   RobustSignal,
