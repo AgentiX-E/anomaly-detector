@@ -42,7 +42,8 @@ real production code paths; browser WASM loading is verified through a real
    order of magnitude above the pre-injection median z (unit-tested).
 5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2730
    (calibrated percentile AP 0.2116; trade-offs in BENCHMARK §4.7-4.19,
-   current §4.19).
+   current §4.19; the §4.20 high-tail threshold and view-clip variants were
+   rejected because they regressed the calibrated TSB-AD-U split).
 6. Average detection latency on NAB scan <= 1 ms/point; current ~0.205 ms/point
    through `createDetector()` (fresh full harness run, 75.0 s for 365,558
    points) and ~0.073 ms/point CPU on the TSB-AD-U direct scan.

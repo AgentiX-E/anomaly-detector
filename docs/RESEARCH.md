@@ -654,6 +654,15 @@ clip:4}`, and a warmup ramp capped at `min(period, minHistory)`; outputs are:
     lint/typecheck/build clean, fresh end-to-end NAB harness run reproduced
     73.42 / 66.29 / 78.39 in 75.0 s (~0.205 ms/point).
 
+Rejected in this iteration (BENCHMARK §4.20): raising the
+`statsKnnView.highTailPercentile` extreme-tail gate from 0.995 to 0.999 lifts
+NAB to 73.60 / 66.66 / 78.51 (+0.18 / +0.37 / +0.12) with raw metrics
+unchanged, but the full 350-series TSB-AD-U split shows calibrated percentile
+VUS-PR 0.3098 -> 0.3083 (-0.47%) and AUC-PR 0.2623 -> 0.2610 (-0.49%); the
+combined `polyView.clip=6 + regimeView.clip=4` variant also regressed the
+70-series TSB screen. All were reverted; only threshold-independent structural
+channels are eligible for acceptance.
+
 ## 4. Quantified gaps to SOTA and replication plan
 
 | Capability / metric | Current | SOTA reference | Gap | Competitor to study | Concrete replication plan (with acceptance gate) |

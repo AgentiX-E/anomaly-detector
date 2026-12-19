@@ -2290,6 +2290,64 @@ Workspace: **519 tests** (core 486, node 18, web 15) pass; core coverage
 browser tests pass; lint, typecheck and build clean; no module mocks of the
 code under test.
 
+### 4.20 Rejected high-tail promotion threshold and view-clip variants
+
+**Motivation.** The window-statistics kNN promotion gate (Section 4.17)
+promotes the calibrated percentile above `highTailPercentile = 0.995` whenever
+the statistics kNN percentile is higher, and the capped collective view adds a
+calibrated absolute floor (`cap=8`). On NAB the high-tail branch is sparse, so
+tightening it to `0.999` was screened as a candidate to remove a small number
+of high-ranked false positives. The offline replay used the exact channel
+trajectories of the current build and reproduced every score (max abs diff
+`1.7e-12`) and percentile (diff `0`) before changing any gate.
+
+**NAB sweep (full 58-series official harness formulas, offline exact replay).**
+
+| `highTailPercentile` | NAB Standard | NAB Low FP | NAB Low FN | Decision |
+|---------------------:|-------------:|-----------:|-----------:|----------|
+| `0.990` | 73.32 | 66.11 | 78.33 | worse |
+| `0.995` (current) | 73.42 | 66.29 | 78.39 | reference |
+| `0.997` | 73.51 | 66.47 | 78.45 | NAB-only gain |
+| `0.9985` | 73.55 | 66.57 | 78.48 | NAB-only gain |
+| `0.9990` | 73.60 | 66.66 | 78.51 | plateau |
+| `0.9992` | 72.82 | 65.88 | 77.72 | drops |
+| `0.9995` | 72.82 | 65.88 | 77.72 | drops |
+| `0.9998` | 72.84 | 65.89 | 77.73 | drops |
+
+The `0.999` plateau (0.9988-0.9991) gives tp 363 / fp 170 at 0.999641 and
+tp 330 / fp 155 at 0.999719; the official NAB harness confirms **73.60 /
+66.66 / 78.51**, with raw self-metrics unchanged (AP 0.2730, AUC 0.6566,
+F1best 0.3337, RF1 0.2816, PA-F1 0.9331) and calibrated self-metrics AP
+0.2118, AUC 0.6316, F1best 0.3004, RF1 0.2227, PA-F1 0.9361. Combining the
+NAB-favourable `polyView.clip=6` and `regimeView.clip=4` with `0.999`
+reached 73.64 / 66.84 / 78.54 on NAB.
+
+**TSB-AD-U validation.**
+
+- 70-series screening sample at `0.999`: raw metrics bit-identical; percentile
+  VUS-PR 0.308015 -> 0.307950 (-0.000065), VUS-ROC 0.847451 -> 0.847440,
+  AUC-PR 0.247996 -> 0.248325 (+0.000329), AUC-ROC 0.788863 -> 0.788852.
+- `0.999 + polyView.clip=6 + regimeView.clip=4` on the 70-series screen: raw
+  VUS-PR 0.490813 -> 0.489572 (-0.001241), raw AUC-PR 0.419734 -> 0.419498,
+  percentile VUS-PR 0.308015 -> 0.305221 (-0.002794), percentile AUC-PR
+  0.247996 -> 0.245282; rejected on the screen.
+- Full 350-series TSB-AD-U (`--verify 3` both fields) at `0.999`: all four raw
+  metrics bit-identical (VUS-PR 0.48154271156800926, VUS-ROC
+  0.8705821386045224, AUC-PR 0.4203615639888897, AUC-ROC 0.8241595698300352);
+  percentile VUS-PR 0.30976117487549987 -> 0.3082911412033755 (-0.001470,
+  -0.47%), VUS-ROC 0.846444947729567 -> 0.8464063864794529 (-0.000039),
+  AUC-PR 0.26231471648222865 -> 0.26101709444961124 (-0.001298, -0.49%),
+  AUC-ROC 0.7978748273331768 -> 0.7978311465599385 (-0.000044).
+
+**Decision.** Rejected and default reverted to `highTailPercentile = 0.995`
+(`polyView.clip=4`, `regimeView.clip=5`). The NAB gain is real but the
+full-split calibrated TSB-AD-U metrics regress by up to 0.49% relative; under
+the campaign's no-regression rule a NAB-only trade-off is not accepted. The
+result also confirms that threshold-only tuning of promotion gates sits on a
+NAB-vs-TSB frontier; closing the remaining NAB gap (74/67/78) and the
+weak-family deficits requires new causal evidence channels rather than
+threshold moves.
+
 ## 5. TSB-AD-U results
 
 Corpus: official TSB-AD-U evaluation split (`TSB-AD-U-Eva.csv`, 350 series,
