@@ -19,6 +19,8 @@ export {
   DEFAULT_POLY_VIEW_CONFIG,
   normalizeRegimeViewConfig,
   DEFAULT_REGIME_VIEW_CONFIG,
+  normalizeSustainViewConfig,
+  DEFAULT_SUSTAIN_VIEW_CONFIG,
 } from './robust.js'
 export type {
   CappedViewConfig,
@@ -29,6 +31,8 @@ export type {
   PolyViewConfigInput,
   RegimeViewConfig,
   RegimeViewConfigInput,
+  SustainViewConfig,
+  SustainViewConfigInput,
   RobustConfig,
   RobustWeights,
   RobustSignal,

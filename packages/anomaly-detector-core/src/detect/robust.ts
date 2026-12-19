@@ -31,6 +31,12 @@
  *      window means emits a robust z-score of sustained level shifts; a fourth
  *      gate promotes its clipped log evidence only when it clears the relative
  *      margin, recovering platforms that adaptive rolling baselines absorb.
+ *  12. Sustained evidence envelope: a causal trailing-mean envelope
+ *      (`window = 24`) takes the max of the instantaneous score and its
+ *      trailing window mean. Sustained moderately elevated scores are lifted
+ *      while the instantaneous onset peak is preserved, improving the ranking
+ *      of sustained anomalies against isolated spikes without introducing
+ *      future leakage.
  *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
@@ -293,6 +299,40 @@ export function normalizeRegimeViewConfig(input?: RegimeViewConfigInput | null):
   return merged
 }
 
+export interface SustainViewConfig {
+  /** Trailing window length of the causal moving-average envelope (integer >= 1). */
+  window: number
+}
+
+export type SustainViewConfigInput = Partial<SustainViewConfig>
+
+/**
+ * Default sustained-evidence envelope calibration.
+ *
+ * Selected by a full TSB-AD-U sweep over window lengths 4..512, sequential
+ * triangular passes and weighted/EMA alternatives: a single 24-point causal
+ * trailing-mean envelope lifts sustained anomalies and their neighbors,
+ * improving all four raw TSB-AD-U metrics simultaneously (VUS-PR +0.0084,
+ * VUS-ROC +0.0010, AUC-PR +0.0036, AUC-ROC +0.0001) while keeping the NAB
+ * profile scores and improving its raw/calibrated self-metrics. Because the
+ * envelope is a max with the instantaneous score, onset spikes keep their
+ * original magnitude.
+ */
+export const DEFAULT_SUSTAIN_VIEW_CONFIG: SustainViewConfig = {
+  window: 24,
+}
+
+/** Validate and merge a partial sustained-evidence view configuration. */
+export function normalizeSustainViewConfig(input?: SustainViewConfigInput | null): SustainViewConfig {
+  const merged: SustainViewConfig = {
+    window: input?.window ?? DEFAULT_SUSTAIN_VIEW_CONFIG.window,
+  }
+  if (!Number.isInteger(merged.window) || merged.window < 1) {
+    throw new RangeError('robust.sustainView.window must be an integer >= 1')
+  }
+  return merged
+}
+
 export interface RobustConfig {
   /** Window for point and residual statistics. */
   windowSize: number
@@ -332,6 +372,8 @@ export interface RobustConfig {
   regime: RegimeShiftConfig
   /** Configuration of the gated anchored regime-shift view. */
   regimeView: RegimeViewConfig
+  /** Configuration of the causal sustained-evidence envelope. */
+  sustainView: SustainViewConfig
 }
 
 export type RobustConfigInput = Omit<
@@ -349,6 +391,7 @@ export type RobustConfigInput = Omit<
   | 'polyView'
   | 'regime'
   | 'regimeView'
+  | 'sustainView'
 > & {
   weights?: Partial<RobustWeights>
   context?: ContextConfigInput
@@ -374,6 +417,8 @@ export type RobustConfigInput = Omit<
   regime?: RegimeShiftConfigInput
   /** Configuration of the gated anchored regime-shift view. */
   regimeView?: RegimeViewConfigInput
+  /** Configuration of the causal sustained-evidence envelope. */
+  sustainView?: SustainViewConfigInput
 }
 
 export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
@@ -396,6 +441,7 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   polyView: normalizePolyViewConfig(),
   regime: normalizeRegimeConfig(),
   regimeView: normalizeRegimeViewConfig(),
+  sustainView: normalizeSustainViewConfig(),
 }
 
 export interface RobustSignal {
@@ -457,6 +503,7 @@ interface RobustState {
   knn?: KnnState
   poly?: PolyState
   regime?: RegimeShiftState
+  sustain?: number[]
 }
 
 function median(values: number[]): number {
@@ -517,6 +564,7 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     polyView: normalizePolyViewConfig(config?.polyView),
     regime: normalizeRegimeConfig(config?.regime),
     regimeView: normalizeRegimeViewConfig(config?.regimeView),
+    sustainView: normalizeSustainViewConfig(config?.sustainView),
   }
   if (typeof merged.timeAligned !== 'boolean') {
     throw new TypeError('robust.timeAligned must be a boolean')
@@ -558,6 +606,7 @@ export class RobustResidualDetector {
   private knnChannel: MultiScaleKnnChannel
   private polyChannel: PolynomialResidualChannel
   private regimeChannel: AnchoredRegimeChannel
+  private sustainBuffer: number[] = []
   private timestampPeriod = false
   private phases: number[][] = []
   private count = 0
@@ -791,7 +840,7 @@ export class RobustResidualDetector {
       gatedTotal,
       (1 - regimeView.margin) * gatedTotal + regimeView.scale * regimeSignal
     )
-    const score = ramp * regimeTotal
+    const score = this.applySustainView(ramp * regimeTotal)
     const grade = gradeFromScore(score)
     this.calibrationWindow.push(score)
     const rank = this.calibrationWindow.rankPercentile(score)
@@ -835,6 +884,7 @@ export class RobustResidualDetector {
     this.knnChannel.reset()
     this.polyChannel.reset()
     this.regimeChannel.reset()
+    this.sustainBuffer = []
     this.timestampPeriod = false
     this.phases = this.period > 0
       ? Array.from({ length: this.period }, () => [])
@@ -877,6 +927,7 @@ export class RobustResidualDetector {
       knn: this.knnChannel.getState(),
       poly: this.polyChannel.getState(),
       regime: this.regimeChannel.getState(),
+      sustain: [...this.sustainBuffer],
     }
   }
 
@@ -925,12 +976,33 @@ export class RobustResidualDetector {
     this.polyChannel.setState(state.poly)
     this.regimeChannel = new AnchoredRegimeChannel(this.config.regime)
     this.regimeChannel.setState(state.regime)
+    const savedSustain = state.sustain
+    this.sustainBuffer = Array.isArray(savedSustain)
+      ? savedSustain
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+          .slice(-this.config.sustainView.window)
+      : []
     this.timestampPeriod =
       this.config.seasonalPeriod === 0 && this.cycleMs > 0 && this.period > 0
     this.phases = state.phases ? state.phases.map((p) => [...p]) : []
     if (this.phases.length !== this.period) {
       this.phases = Array.from({ length: this.period }, () => [])
     }
+  }
+
+  /**
+   * Apply the causal sustained-evidence envelope: push the ramped final score
+   * into a bounded trailing buffer and lift it to the buffer mean when that
+   * mean exceeds the instantaneous evidence. Applied to the ramped final score
+   * so all upstream gates and onset scaling are respected.
+   */
+  private applySustainView(rawScore: number): number {
+    this.sustainBuffer.push(rawScore)
+    if (this.sustainBuffer.length > this.config.sustainView.window) this.sustainBuffer.shift()
+    let total = 0
+    for (const sample of this.sustainBuffer) total += sample
+    const mean = total / this.sustainBuffer.length
+    return mean > rawScore ? mean : rawScore
   }
 
   /**

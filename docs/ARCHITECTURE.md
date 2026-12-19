@@ -171,6 +171,12 @@ core/src/
      `regime={warmupSize:1024, windowLength:64}` and
      `regimeView={scale:0.6, margin:0.35, clip:5}`; `regimeView.scale=0`
      disables the view completely;
+   - **sustained evidence envelope** (`sustainView` config): applied to the
+     ramped final score as
+     `score = max(raw, mean(raw[t-23..t]))` with `window=24`, lifting
+     sustained moderately elevated evidence and its neighbors while keeping
+     instantaneous onset peaks unchanged; one bounded ring of at most
+     `window` scalars is serialized; `window=1` disables the envelope exactly;
    - warmup ramp `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`;
    - `linearTotal = sum(w_i * log1p(z_i)) + sum(w_c * c)` with no hard cap
      (`novelty` is bounded in `[0, 1]`, `neighbor` is a non-negative
@@ -179,10 +185,11 @@ core/src/
      by autocorrelation (no timestamp cycle and no explicit
      `seasonalPeriod`), and `w.seasonal` otherwise; gated with the capped view, the kNN
      novelty view, the polynomial residual view and the anchored regime-shift
-     view above; every internal channel z-score (`point`, `diff`, `seasonal`,
-     `seasonalDiff` and all collective channels) is saturated at `1e6`
-     before scoring so no channel can dominate through log-scale overflow;
-     the returned signal clamps the same fields identically;
+     view above and then passed through the sustained evidence envelope; every
+     internal channel z-score (`point`, `diff`, `seasonal`, `seasonalDiff`
+     and all collective channels) is saturated at `1e6` before scoring so no
+     channel can dominate through log-scale overflow; the returned signal
+     clamps the same fields identically;
    - `grade = 1 - exp(-score)`;
    - `percentile` = causal average percentile rank over the last
      `calibrationWindow` (default 8192) raw scores, tie-broken with `grade`
@@ -193,10 +200,11 @@ core/src/
 State (`TrcfDetector.getState()` / `Engine.getState()`) serializes all
 detector windows (including calibration history, context channels,
 subsequence-neighbour prototypes, causal subspace channel, multi-scale kNN
-libraries, polynomial residual channel, anchored regime-shift anchor and
-prototype-novelty ensemble memory, plus the capped-view, kNN-view,
-polynomial-view and regime-view configs) and calibration parameters with
-schema version checks and backward-compatible fallbacks.
+libraries, polynomial residual channel, anchored regime-shift anchor,
+prototype-novelty ensemble memory and sustained evidence ring, plus the
+capped-view, kNN-view, polynomial-view, regime-view and sustain-view configs)
+and calibration parameters with schema version checks and backward-compatible
+fallbacks.
 
 ## Forecasting and fallback
 
@@ -228,15 +236,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 449 tests across 3 packages (core 416, node 18, web 15),
+- **Unit**: 460 tests across 3 packages (core 427, node 18, web 15),
   no module mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.57% stmts / 98.46% branch / 100% funcs / 99.75% lines; node 97.58 / 96.19 / 100 / 100; web
+- **Coverage**: core 99.57% stmts / 98.47% branch / 100% funcs / 99.75% lines; node 97.58 / 96.19 / 100 / 100; web
   99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (68.44 / 62.42 / 72.57) and
-  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4609, VUS-ROC
-  0.8644, rank 1/33)
+- **Benchmark**: NAB harness in `benchmarks/nab/` (68.63 / 62.82 / 72.70) and
+  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4733, VUS-ROC
+  0.8662, rank 1/33)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

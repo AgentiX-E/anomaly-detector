@@ -573,6 +573,7 @@ describe('anchored regime-shift view in RobustResidualDetector', () => {
       knnView: { scale: 1.5, margin: 0.25 },
       polyView: { scale: 1.2, margin: 0.25, clip: 4 },
       regimeView: { scale: 1.2, margin: 0.25, clip: 4 },
+      sustainView: { window: 1 },
     }
     const det = new RobustResidualDetector(config)
     let active = 0
@@ -623,6 +624,7 @@ describe('anchored regime-shift view in RobustResidualDetector', () => {
       knn,
       regime,
       cappedView: { cap: 4, margin: 0.3, windowMeanScale: 5, subspaceScale: 20 },
+      sustainView: { window: 1 },
     }
     const reference = new RobustResidualDetector({
       ...base,

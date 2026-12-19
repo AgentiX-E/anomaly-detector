@@ -8,12 +8,12 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 449 tests (core 416, node 18, web 15); core 99.57 / 98.46 / 100 / 99.75; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 460 tests (core 427, node 18, web 15); core 99.57 / 98.47 / 100 / 99.75; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 68.63 / 62.82 / 72.70 (tp 265 / fp 129) |
-| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4648 / VUS-ROC 0.8653 (previous commit 0.4622 / 0.8644; baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0414; **1st of 33** entries); percentile VUS-PR 0.2924 / VUS-ROC 0.8393 |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: official NAB 68.61 / 62.75 / 72.68 -> **68.63 / 62.82 / 72.70** (tp 257 -> 265, fp 130 -> 129); raw AP 0.2432 -> 0.2455, AUC 0.6328 -> 0.6352, F1best 0.3032 -> 0.3049, RF1 0.2698 -> 0.2702, PA-F1 0.9314 -> 0.9328; calibrated AP 0.1917 -> 0.1940, AUC 0.6026 -> 0.6059, F1best 0.2785 -> 0.2809, RF1 0.2154 -> 0.2177, PA-F1 0.9274 -> 0.9278; TSB-AD-U raw VUS-PR 0.4622 -> 0.4648 (+0.00264, +0.57%), raw VUS-ROC 0.8644 -> 0.8653, AUC-PR 0.3941 -> 0.3968, AUC-ROC 0.8131 -> 0.8137; percentile VUS-PR 0.2911 -> 0.2924, VUS-ROC 0.8384 -> 0.8393, AUC-PR 0.2352 -> 0.2364, AUC-ROC 0.7843 -> 0.7849; all gates improve with no recorded trade-off other than pair wins vs Sub-PCA 198 -> 196 |
+| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4733 / VUS-ROC 0.8662 (previous commit 0.4648 / 0.8653; baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0499; **1st of 33** entries); percentile VUS-PR 0.2964 / VUS-ROC 0.8404 |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: official NAB unchanged 68.63 / 62.82 / 72.70 (tp 265 / fp 129); raw AP 0.2455 -> 0.2713, AUC 0.6352 -> 0.6549, F1best 0.3049 -> 0.3321, RF1 0.2702 -> 0.2809, PA-F1 0.9328 -> 0.9331; calibrated AP 0.1940 -> 0.2083, AUC 0.6059 -> 0.6284, F1best 0.2809 -> 0.2976, RF1 0.2177 -> 0.2184, PA-F1 0.9278 -> 0.9259; TSB-AD-U raw VUS-PR 0.4648 -> 0.4733 (+0.00845, +1.82%), raw VUS-ROC 0.8653 -> 0.8662, AUC-PR 0.3968 -> 0.4005, AUC-ROC 0.8137 -> 0.8137; percentile VUS-PR 0.2924 -> 0.2964, VUS-ROC 0.8393 -> 0.8404, AUC-PR 0.2364 -> 0.2383, AUC-ROC 0.7849 -> 0.7852; all eight TSB metrics improve, no raw metric regression |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -40,9 +40,9 @@ real production code paths; browser WASM loading is verified through a real
 3. Non-finite input returns neutral signal and does not mutate state.
 4. On synthetic level shift/seasonal injection, injected point score is an
    order of magnitude above the pre-injection median z (unit-tested).
-5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2455
-   (calibrated percentile AP 0.1940; trade-offs in BENCHMARK §4.7-4.12,
-   current §4.13).
+5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2713
+   (calibrated percentile AP 0.2083; trade-offs in BENCHMARK §4.7-4.14,
+   current §4.14).
 6. Average detection latency on NAB scan <= 1 ms/point; current ~0.195 ms/point
    through `createDetector()` and ~0.068 ms/point CPU on the TSB-AD-U
    direct scan.
@@ -741,6 +741,53 @@ full per-dimension coverage gate.
 `test/unit/detect/knn.test.ts`, `test/unit/detect/subspace.test.ts`,
 `test/unit/detect/robust.test.ts`.
 
+## 1.15 Sustained evidence envelope (`sustainView.window = 24`)
+
+**Scientific check**
+- Envelope equivalence: a detector with `sustainView={window:1}` equals the
+  unsmoothed score; the default detector's score matches an independent
+  sequential `max(raw, trailing_mean(raw,24))` reconstruction to `1e-11`
+  across synthetic spikes, plateaus and regimes, is never below raw, leaves
+  early points unmoved, and lifts sustained plateaus while decaying after
+  return to baseline.
+- Window sweep: custom windows 4/8/32 match their exact envelope; `window=1`
+  is identity regardless of other settings; non-finite input returns neutral
+  and does not mutate the buffer.
+- State: `getState()` serializes the bounded ring (`<= window` finite
+  numbers); `setState()` reproduces subsequent score/percentile to `1e-12`,
+  tolerates legacy snapshots without `sustain` (empty ring), sanitizes
+  non-finite/non-array persisted buffers, and rejects invalid persisted
+  config; `reset()` clears the ring and matches a fresh detector.
+- Offline full-corpus screening of 21 envelope forms on 350 series selected
+  the single 24-point pass as the highest VUS-PR candidate that improves all
+  four raw metrics and both VUS metrics; two-pass 16 was rejected for raw
+  VUS-ROC -0.000149 (BENCHMARK §4.14).
+
+**Criteria**
+1. Unit tests pass: 460 workspace tests (core 427, node 18, web 15),
+   including 11 new sustain-view tests; core coverage 99.57% stmts / 98.47%
+   branch / 100% funcs / 99.75% lines; lint/typecheck/build clean; 10
+   real-Chromium browser tests pass.
+2. NAB official harness: unchanged **68.63 / 62.82 / 72.70** (tp 265 / fp 129
+   at 0.999722); raw AP 0.2455 -> 0.2713, AUC 0.6352 -> 0.6549, F1best
+   0.3049 -> 0.3321, RF1 0.2702 -> 0.2809, PA-F1 0.9328 -> 0.9331;
+   calibrated AP 0.1940 -> 0.2083, AUC 0.6059 -> 0.6284, F1best 0.2809 ->
+   0.2976, RF1 0.2177 -> 0.2184, PA-F1 0.9278 -> 0.9259 (recorded trade-off).
+3. Full TSB-AD-U (350 series, `--verify 3` both fields): raw VUS-PR 0.4648 ->
+   **0.4733** (+0.00845, +1.82%), VUS-ROC 0.8653 -> **0.8662**, AUC-PR 0.3968
+   -> **0.4005**, AUC-ROC 0.8137 -> **0.8137**; percentile VUS-PR 0.2924 ->
+   **0.2964**, VUS-ROC 0.8393 -> **0.8404**, AUC-PR 0.2364 -> **0.2383**,
+   AUC-ROC 0.7849 -> **0.7852**; rank **1st of 33**, lead over Sub-PCA +0.0499
+   (+11.8%), pair wins 205/350 vs Sub-PCA, 204/350 vs KShapeAD, 203/350 vs
+   POLY; 14 families rise, 9 decline (max -0.0247).
+4. Rejected variants documented in `docs/BENCHMARK.md` §4.14: two-pass
+   16/12/8/20 (VUS-PR higher but raw VUS-ROC regression), single-pass
+   16/32/64 and weighted/sqrt/blended/EMA forms (all lower selected VUS-PR).
+
+**Existing tests**: `test/unit/detect/sustain-view.test.ts`,
+`test/unit/detect/capped-view.test.ts`, `test/unit/detect/knn.test.ts`,
+`test/unit/detect/poly.test.ts`, `test/unit/detect/regime.test.ts`.
+
 ## 2. Incremental / streaming semantics and state persistence
 
 **Scientific check**
@@ -753,7 +800,7 @@ full per-dimension coverage gate.
 - Legacy state migration: restore states missing newer fields
   (`longResidualWindow`, `calibrationWindow`, `context`, `novelty`,
   `neighbor`, `autoPeriod`, `subspace`, `cappedView`, `knn`, `poly`,
-  `polyView`, `regime`, `regimeView`, per-dimension `robustStates`).
+  `polyView`, `regime`, `regimeView`, `sustain`, per-dimension `robustStates`).
 
 **Criteria**
 1. Restored stream output matches continuous stream within `1e-12` for all

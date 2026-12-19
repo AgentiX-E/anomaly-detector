@@ -88,16 +88,22 @@ verified series (`--verify 3` on both fields). The current raw score ranks
 **1st of 33** entries when inserted into the pinned official TSB-AD-U
 leaderboard (32 official algorithms), up from 3rd at the 0.3919 checkpoint,
 5th at 0.3862, 13th at 0.3425, 16th at 0.2987, 17th at 0.2943 and 25th for
-the baseline. We now lead Sub-PCA (0.4234 mean VUS-PR, +0.0414), KShapeAD
-(0.4008, +0.0640), POLY (0.3898, +0.0751), Series2Graph (0.3881, +0.0767),
-MOMENT (FT) (0.3857, +0.0791), MOMENT (ZS) (0.3790, +0.0858), KMeansAD
+the baseline. We now lead Sub-PCA (0.4234 mean VUS-PR, +0.0499), KShapeAD
+(0.4008, +0.0725), POLY (0.3898, +0.0835), Series2Graph (0.3881, +0.0852),
+MOMENT (FT) (0.3857, +0.0875), MOMENT (ZS) (0.3790, +0.0942), KMeansAD
 (0.3664), USAD (0.3612), Sub-KNN (0.3501), MatrixProfile (0.3496), SAND
 (0.3437), CNN (0.3429), LSTMAD (0.3250), SR, TimesFM, IForest (0.2980) and
 OmniAnomaly (0.2914). Official leaderboard entries are batch/offline
 methods with full-series lookahead; our detector is strictly causal
-streaming. Against official per-series CSVs we beat Sub-PCA on 196/350
-series, KShapeAD on 203/350 and POLY on 200/350. Shape 0.16 + subspace 0.011
-weight recalibration (Section 4.13 of `docs/BENCHMARK.md`) lifted raw
+streaming. Against official per-series CSVs we beat Sub-PCA on 205/350
+series, KShapeAD on 204/350 and POLY on 203/350. The sustained evidence
+envelope (`sustainView.window=24`, Section 4.14 of `docs/BENCHMARK.md`)
+lifted raw VUS-PR by +0.00845 (+1.82%) from 0.4648 to 0.4733, VUS-ROC
+0.8653 -> 0.8662, AUC-PR 0.3968 -> 0.4005, AUC-ROC 0.8137 -> 0.8137
+(+0.00006), and every percentile metric: VUS-PR 0.2924 -> 0.2964, VUS-ROC
+0.8393 -> 0.8404, AUC-PR 0.2364 -> 0.2383, AUC-ROC 0.7849 -> 0.7852, with
+NAB unchanged at 68.63 / 62.82 / 72.70 (tp 265 / fp 129). The earlier shape
+0.16 + subspace 0.011 weight recalibration (Section 4.13) had lifted raw
 VUS-PR by +0.00264 (+0.57%) from 0.4622 to 0.4648, VUS-ROC 0.8644 -> 0.8653,
 AUC-PR 0.3941 -> 0.3968, AUC-ROC 0.8131 -> 0.8137, and every percentile
 metric: VUS-PR 0.2911 -> 0.2924, VUS-ROC 0.8384 -> 0.8393, AUC-PR 0.2352 ->
