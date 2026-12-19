@@ -78,10 +78,10 @@ detector avoids the multivariate RRCF cost on 18M+ points.
 
 | Metric | Baseline raw score | Previous commit raw | Current raw score | Current percentile |
 |--------|-------------------:|--------------------:|------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.4648 | **0.4733** | 0.2964 |
-| VUS-ROC | 0.7673 | 0.8653 | **0.8662** | 0.8404 |
-| AUC-PR | 0.2167 | 0.3968 | **0.4005** | 0.2383 |
-| AUC-ROC | 0.7082 | 0.8137 | **0.8137** | 0.7852 |
+| VUS-PR | 0.2476 | 0.4648 | **0.4733** | **0.3022** |
+| VUS-ROC | 0.7673 | 0.8653 | **0.8662** | **0.8411** |
+| AUC-PR | 0.2167 | 0.3968 | **0.4005** | **0.2504** |
+| AUC-ROC | 0.7082 | 0.8137 | **0.8137** | **0.7857** |
 
 `fast_vus` matched official `get_metrics` to floating-point tolerance on all
 verified series (`--verify 3` on both fields). The current raw score ranks
@@ -103,13 +103,18 @@ lifted raw VUS-PR by +0.00845 (+1.82%) from 0.4648 to 0.4733, VUS-ROC
 (+0.00006), and every percentile metric: VUS-PR 0.2924 -> 0.2964, VUS-ROC
 0.8393 -> 0.8404, AUC-PR 0.2364 -> 0.2383, AUC-ROC 0.7849 -> 0.7852. The
 corroborated sparse-novelty promotion view (Section 4.16 of
-`docs/BENCHMARK.md`) changes only the calibrated percentile and was
-verified on the full 350-series split (`--verify 3`, both fields) to leave
-all eight raw/percentile outputs bit-identical: raw VUS-PR
-0.473254367029664, VUS-ROC 0.866232581284161, AUC-PR 0.4004507641128605,
-AUC-ROC 0.8137236638608927; percentile VUS-PR 0.2963581589329853, VUS-ROC
-0.8404434590362381, AUC-PR 0.23821526139387544, AUC-ROC 0.7851880837836988;
-NAB moved to 71.57 / 64.81 / 76.32 (tp 321 / fp 166 and 288 / fp 150).
+`docs/BENCHMARK.md`) left all eight raw/percentile outputs bit-identical on
+the full 350-series split (`--verify 3`, both fields) and moved NAB to
+71.57 / 64.81 / 76.32. The window-statistics kNN calibrated-percentile
+promotion view (Section 4.17 of `docs/BENCHMARK.md`) was verified on the full
+split (`--verify 3`, both fields): raw score outputs remain bit-identical
+(raw VUS-PR 0.473254367029664, VUS-ROC 0.866232581284161, AUC-PR
+0.4004507641128605, AUC-ROC 0.8137236638608927), while percentile outputs
+improve to VUS-PR **0.3022066313792032**, VUS-ROC **0.8411052117068638**,
+AUC-PR **0.2504419345650257**, AUC-ROC **0.7856707408374268** from
+0.2963581589329853 / 0.8404434590362381 / 0.23821526139387544 /
+0.7851880837836988; NAB moved to 72.98 / 65.63 / 78.10 (tp 368 / fp 180 and
+333 / fp 164).
 Earlier checkpoints: the shape 0.16 + subspace 0.011 weight recalibration
 (Section 4.13) had lifted raw VUS-PR by +0.00264 (+0.57%) from 0.4622 to
 0.4648, VUS-ROC 0.8644 -> 0.8653, AUC-PR 0.3941 -> 0.3968, AUC-ROC 0.8131

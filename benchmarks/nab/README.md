@@ -49,21 +49,22 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 
 | Profile | Score |
 |---------|------:|
-| Standard | **71.57** |
-| Reward Low FP | **64.81** |
-| Reward Low FN | **76.32** |
+| Standard | **72.98** |
+| Reward Low FP | **65.63** |
+| Reward Low FN | **78.10** |
 
-Standard and Low FN select tp 321 / fp 166 at threshold 0.999641; Low FP
-selects tp 288 / fp 150 at threshold 0.999719 (previous sustained-envelope
-iteration: tp 265 / fp 129 at 0.999722 for 68.63 / 62.82 / 72.70). Raw-score
-self-metrics (52 anomaly-bearing series) are unchanged by the promotion
-view: AP 0.2713, AUC 0.6549, F1best 0.3321, RF1 0.2809, PA-F1 0.9331.
-Calibrated-percentile self-metrics: AP 0.2086, AUC 0.6285, F1best 0.2975,
-RF1 0.2215, PA-F1 0.9328. The corroborated sparse-novelty promotion view
-(`noveltyView={minPercentile:0.8, minWindowMeanZ:4}`, `docs/BENCHMARK.md`
-Section 4.16) changes only the calibrated percentile; raw score is
-unchanged and full TSB-AD-U metrics are bit-identical to the previous
-checkpoint.
+Standard and Low FN select tp 368 / fp 180 at threshold 0.999641; Low FP
+selects tp 333 / fp 164 at threshold 0.999719 (previous sparse-novelty
+iteration: tp 321 / fp 166 at 0.999641 and tp 288 / fp 150 at 0.999719 for
+71.57 / 64.81 / 76.32). Raw-score self-metrics (52 anomaly-bearing series)
+are unchanged by the promotion views: AP 0.2713, AUC 0.6549, F1best 0.3321,
+RF1 0.2809, PA-F1 0.9331. Calibrated-percentile self-metrics: AP 0.2111, AUC
+0.6308, F1best 0.3004, RF1 0.2225, PA-F1 0.9366. The window-statistics kNN
+calibrated-percentile promotion view (`statsKnnView={minPercentile:0.8,
+minWindowMeanZ:4, minStatsPercentile:0.9, highTailPercentile:0.995}`,
+`docs/BENCHMARK.md` Section 4.17) changes only the calibrated percentile;
+raw score is unchanged and full TSB-AD-U raw metrics are bit-identical to
+the previous checkpoint while percentile metrics improve.
 
 Current default channel weights: `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.16, trend=0.05, novelty=5,
@@ -83,9 +84,13 @@ inference with `autoPeriod={history:1024, updateInterval:256, minLag:4,
 maxLag:128, threshold:0.9, minWindow:128, trustWeight:0.3}` (seasonal
 evidence for autocorrelation-inferred periods is scaled by `trustWeight`
 while explicit/timestamp periods keep full weight), the sustained evidence
-envelope `sustainView={window:24}` and the corroborated sparse-novelty
-promotion `noveltyView={minPercentile:0.8, minWindowMeanZ:4}`; all internal
-channel z-scores are saturated consistently at `1e6` before scoring (see
+envelope `sustainView={window:24}`, the corroborated sparse-novelty
+promotion `noveltyView={minPercentile:0.8, minWindowMeanZ:4}`, the causal
+window-statistics kNN channel `statsKnn={scales:[16/1,32/2,64/4,128/8,256/16,512/32],
+librarySize:128, neighbors:3, distanceWindow:1024, minHistory:16}` and its
+calibrated-percentile promotion view `statsKnnView={minPercentile:0.8,
+minWindowMeanZ:4, minStatsPercentile:0.9, highTailPercentile:0.995}`; all
+internal channel z-scores are saturated consistently at `1e6` before scoring (see
 `docs/BENCHMARK.md` Section 4.2 for the neighbour/trend selection table,
 Section 4.5 for the causal window-subspace residual channel, Section 4.6
 for the capped collective view, Section 4.7 for the multi-scale kNN channel
@@ -95,7 +100,8 @@ regime-shift channel and gated regime-shift view, Section 4.10 for the
 internal saturation clamp fix and provisional half-warmup anchor, Section
 4.11 for the autocorrelation-period trust weighting, Section 4.12 for the
 capped-view `cap=8` selection, Section 4.14 for the sustained evidence
-envelope and Section 4.16 for the corroborated sparse-novelty promotion).
+envelope, Section 4.16 for the corroborated sparse-novelty promotion and
+Section 4.17 for the window-statistics kNN calibrated-percentile promotion).
 
 Reference submissions on the same scorer: Random Cut Forest 51.7 / 38.4 /
 59.7; CAD OSE leaderboard entry 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4

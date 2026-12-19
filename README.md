@@ -64,12 +64,17 @@ returns synchronously:
   full anchor), gated capped-collective / kNN-novelty /
   polynomial-residual / regime-shift scoring views, a causal sustained
   evidence envelope (`sustainView.window=24`, max of the instantaneous score
-  and its trailing 24-point mean) and a corroborated sparse-novelty
-  promotion view (`noveltyView.minPercentile=0.8,
-  minWindowMeanZ=4`, lifting the calibrated percentile only in the upper
-  tail when sustained collective evidence confirms novelty), with every
-  internal channel z-score saturated consistently at `1e6` before scoring;
-  capped warmup ramp; ~0.20 ms/point on NAB including all channels
+  and its trailing 24-point mean), a corroborated sparse-novelty promotion
+  view (`noveltyView.minPercentile=0.8, minWindowMeanZ=4`), and a causal
+  window-statistics kNN channel (`WindowStatsKnnChannel`: six dyadic window
+  scales, five window statistics `[std, range, max, min, mean]`, Welford
+  feature normalisation and a bounded 128-summary library) feeding a
+  calibrated-percentile promotion view (`statsKnnView`: extreme-tail or
+  sustained-collective corroboration with `highTailPercentile=0.995`,
+  `minPercentile=0.8`, `minStatsPercentile=0.9`, `minWindowMeanZ=4`), which
+  never changes `score`; every internal channel z-score is saturated
+  consistently at `1e6` before scoring; capped warmup ramp; ~0.20 ms/point on
+  NAB including all channels
 - **Causal score calibration** — percentile output in `[0, 1]` with tie-break,
   persisted in state; raised official NAB Standard score from 1.67 (raw score)
   to 54.39 (percentile), 58.65 (context channels), 64.65 (single-scale
@@ -86,10 +91,12 @@ returns synchronously:
   subspace 0.011 calibration; TSB-AD-U raw VUS-PR 0.4622 -> **0.4648**),
   **68.63** with improved self-metrics (sustained evidence envelope
   `sustainView.window=24`; TSB-AD-U raw VUS-PR 0.4648 -> **0.4733**, all four
-  raw and all four percentile metrics up), and **71.57 / 64.81 / 76.32**
-  with corroborated sparse-novelty promotion (`noveltyView`; raw score and
-  all TSB-AD-U metrics unchanged, calibrated AP 0.2086, RF1 0.2215, PA-F1
-  0.9328)
+  raw and all four percentile metrics up), **71.57 / 64.81 / 76.32** with
+  corroborated sparse-novelty promotion (`noveltyView`), and **72.98 / 65.63 /
+  78.10** with window-statistics kNN calibrated-percentile promotion
+  (`statsKnnView`; raw score unchanged, calibrated AP 0.2111, AUC 0.6308,
+  F1best 0.3004, RF1 0.2225, PA-F1 0.9366; TSB-AD-U percentile VUS-PR 0.2964
+  -> **0.3022** with raw metrics bit-identical)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -107,14 +114,14 @@ returns synchronously:
 
 | Resource | Result |
 |----------|--------|
-| NAB official (Standard / Low FP / Low FN) | **71.57 / 64.81 / 76.32** (Standard/Low FN tp 321 / fp 166 at 0.999641; Low FP tp 288 / fp 150 at 0.999719; RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4) |
+| NAB official (Standard / Low FP / Low FN) | **72.98 / 65.63 / 78.10** (Standard/Low FN tp 368 / fp 180 at 0.999641; Low FP tp 333 / fp 164 at 0.999719; RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4) |
 | NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2713 / 0.6549 / 0.3321 / 0.2809 / 0.9331 |
-| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.2086 / 0.6285 / 0.2975 / 0.2215 / 0.9328 |
-| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4733 / 0.8662** (leader Sub-PCA 0.4234, lead +0.0499; **1st of 33 entries**; causal percentile VUS-PR 0.2964) |
-| Unit tests | 472 tests across 3 packages (core 439, node 18, web 15), zero module mocks of SUT |
-| Coverage (core) | 99.58% stmts / 98.49% branch / 100% funcs / 99.76% lines |
+| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.2111 / 0.6308 / 0.3004 / 0.2225 / 0.9366 |
+| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4733 / 0.8662** (leader Sub-PCA 0.4234, lead +0.0499; **1st of 33 entries**; causal percentile VUS-PR / VUS-ROC 0.3022 / 0.8411, AUC-PR/AUC-ROC 0.2504 / 0.7857) |
+| Unit tests | 489 tests across 3 packages (core 456, node 18, web 15), zero module mocks of SUT |
+| Coverage (core) | 99.60% stmts / 98.48% branch / 100% funcs / 99.77% lines |
 | Browser tests | 10 tests in real headless Chromium |
-| Performance | ~0.195 ms/point (NAB harness, 71.1 s for 365,558 points); TSB-AD-U direct scan 5 concurrent shards, 5m34s wall (longest shard 333.9 s) |
+| Performance | ~0.199 ms/point (NAB harness, 72.7 s for 365,558 points); TSB-AD-U direct scan 5 concurrent shards, 5m57s wall (261.1-356.9 s per shard; ~0.073 ms/point CPU) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md) and
@@ -138,7 +145,7 @@ anomaly-detector/
 │   │   │   ├── detect/           # TrcfDetector, RobustResidualDetector, ContextChannels,
 │   │   │   │                      # ShapeNeighborChannel, SubspaceResidualChannel,
 │   │   │   │                      # MultiScaleKnnChannel, PolynomialResidualChannel,
-│   │   │   │                      # AnchoredRegimeChannel,
+│   │   │   │                      # AnchoredRegimeChannel, WindowStatsKnnChannel,
 │   │   │   │                      # PrototypeNoveltyEnsemble, AutoPeriodEstimator,
 │   │   │   │                      # Attribution, Drift
 │   │   │   ├── forecast/         # AnofoxForecaster + Browser adapter + AutoModelSelector

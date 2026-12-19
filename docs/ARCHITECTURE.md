@@ -49,6 +49,7 @@ core/src/
 │   ├── regime.ts          AnchoredRegimeChannel (frozen warmup window-mean anchor)
 │   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
+│   ├── window-stats-knn.ts WindowStatsKnnChannel (causal window-statistics kNN)
 │   ├── trcf-detector.ts   RRCF + robust fusion + attribution + drift wiring
 │   ├── attribution.ts     DimensionAttributor (leave-one-out Shapley)
 │   └── drift.ts           ADWIN + KSWIN detectors
@@ -185,6 +186,27 @@ core/src/
      `windowMeanZ > minWindowMeanZ` (default `4`) and the novelty percentile
      is strictly higher. `score` is never modified; the novelty window
      round-trips in state and legacy snapshots restore empty;
+   - **causal window-statistics kNN channel** (`WindowStatsKnnChannel`):
+     six dyadic raw-window scales (`16/1`, `32/2`, `64/4`, `128/8`,
+     `256/16`, `512/32`; window length / stride), `librarySize=128`,
+     `neighbors=3`, `distanceWindow=1024`, `minHistory=16`. Each sampled
+     window is summarised by `[std, range, max, min, mean]`, standardised by
+     causal Welford running mean/variance, compared with a bounded FIFO
+     library via the mean squared Euclidean distance to the `neighbors`
+     closest summaries, and robustly z-scored against the causal history of
+     previous distances (clamped to `[0,1e6]`). The channel emits the
+     maximum per-scale z-score (`statsKnnScore`); scoring happens before
+     insert, so no future window ever affects a score;
+   - **window-statistics calibrated-percentile promotion view**
+     (`statsKnnView` config): a second bounded causal order-statistic window
+     (`statsWindow`, capacity `calibrationWindow=8192`) ranks clamped
+     `statsKnnScore` with the same average-rank tie-break; the base
+     `percentile` is replaced by `statsPercentile` only when
+     `statsPercentile > percentile` and either
+     `percentile >= highTailPercentile` (default `0.995`) or
+     (`percentile >= minPercentile` (0.8),
+     `statsPercentile >= minStatsPercentile` (0.9) and
+     `windowMeanZ > minWindowMeanZ` (4)). `score` is never modified;
    - warmup ramp `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`;
    - `linearTotal = sum(w_i * log1p(z_i)) + sum(w_c * c)` with no hard cap
      (`novelty` is bounded in `[0, 1]`, `neighbor` is a non-negative
@@ -203,7 +225,8 @@ core/src/
      `calibrationWindow` (default 8192) raw scores, tie-broken with `grade`
      inside same-percentile buckets, always in `[0, 1]`; optionally promoted
      to the causal sparse-novelty percentile under the corroborated
-     `noveltyView` gate above.
+     `noveltyView` gate above, and then to the causal window-statistics
+     percentile under the `statsKnnView` gate.
 3. **Adaptive threshold** on `grade`: `max(0.5, quantile(1 - anomalyRate))`
    of recent grade history (0.8 during cold start).
 
@@ -211,10 +234,10 @@ State (`TrcfDetector.getState()` / `Engine.getState()`) serializes all
 detector windows (including calibration history, context channels,
 subsequence-neighbour prototypes, causal subspace channel, multi-scale kNN
 libraries, polynomial residual channel, anchored regime-shift anchor,
-prototype-novelty ensemble memory, sustained evidence ring and novelty
-percentile window, plus the
-capped-view, kNN-view, polynomial-view, regime-view, sustain-view and
-novelty-view configs)
+prototype-novelty ensemble memory, sustained evidence ring, novelty
+percentile window, window-statistics kNN channel and stats percentile window,
+plus the capped-view, kNN-view, polynomial-view, regime-view, sustain-view,
+novelty-view, stats-kNN and stats-kNN-view configs)
 and calibration parameters with schema version checks and backward-compatible
 fallbacks.
 
@@ -248,15 +271,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 472 tests across 3 packages (core 439, node 18, web 15),
+- **Unit**: 489 tests across 3 packages (core 456, node 18, web 15),
   no module mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.58% stmts / 98.49% branch / 100% funcs / 99.76% lines; node 97.58 / 96.19 / 100 / 100; web
+- **Coverage**: core 99.60% stmts / 98.48% branch / 100% funcs / 99.77% lines; node 97.58 / 96.19 / 100 / 100; web
   99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (71.57 / 64.81 / 76.32) and
+- **Benchmark**: NAB harness in `benchmarks/nab/` (72.98 / 65.63 / 78.10) and
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4733, VUS-ROC
-  0.8662, rank 1/33)
+  0.8662, rank 1/33; calibrated percentile VUS-PR 0.3022)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

@@ -23,6 +23,8 @@ export {
   DEFAULT_SUSTAIN_VIEW_CONFIG,
   normalizeNoveltyViewConfig,
   DEFAULT_NOVELTY_VIEW_CONFIG,
+  normalizeStatsKnnViewConfig,
+  DEFAULT_STATS_KNN_VIEW_CONFIG,
 } from './robust.js'
 export type {
   CappedViewConfig,
@@ -37,6 +39,8 @@ export type {
   SustainViewConfigInput,
   NoveltyViewConfig,
   NoveltyViewConfigInput,
+  StatsKnnViewConfig,
+  StatsKnnViewConfigInput,
   RobustConfig,
   RobustWeights,
   RobustSignal,
@@ -95,6 +99,18 @@ export {
   normalizeNoveltyConfig,
   normalizeNoveltyEnsembleConfig,
 } from './novelty.js'
+export {
+  WindowStatsKnnChannel,
+  normalizeWindowStatsKnnConfig,
+  DEFAULT_WINDOW_STATS_KNN_CONFIG,
+} from './window-stats-knn.js'
+export type {
+  WindowStatsKnnConfig,
+  WindowStatsKnnConfigInput,
+  WindowStatsKnnScaleConfig,
+  WindowStatsKnnScaleState,
+  WindowStatsKnnState,
+} from './window-stats-knn.js'
 export type {
   NoveltyConfig,
   NoveltyConfigInput,
