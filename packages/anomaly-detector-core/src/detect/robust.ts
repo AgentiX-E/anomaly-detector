@@ -724,6 +724,13 @@ export class RobustResidualDetector {
 
     const w = this.config.weights
     const view = this.config.cappedView
+    // Autocorrelation-inferred periods carry identification uncertainty, so
+    // their seasonal channel evidence is down-weighted relative to explicit
+    // or timestamp-derived calendar periods.
+    const seasonalWeight =
+      this.timestampPeriod || this.config.seasonalPeriod > 0
+        ? w.seasonal
+        : w.seasonal * this.config.autoPeriod.trustWeight
     // Cap the cold-start ramp at minHistory: once the rolling windows are
     // populated the score is already calibrated causally by the percentile
     // history, and a full-season ramp (e.g. 288 or 2016 samples) would bias
@@ -732,7 +739,7 @@ export class RobustResidualDetector {
     const ramp = Math.min(1, this.count / warmup)
     const linearTotal =
       w.point * saturateZ(pointZ) +
-      w.seasonal * saturateZ(seasonalZ) +
+      seasonalWeight * saturateZ(seasonalZ) +
       w.diff * saturateZ(diffZ) +
       w.seasonalDiff * saturateZ(seasonalDiffZ) +
       w.windowMean * saturateZ(contextSignal.windowMeanZ) +
@@ -744,7 +751,7 @@ export class RobustResidualDetector {
     const cappedSignal = (z: number): number => Math.min(saturateZ(z), view.cap)
     const cappedTotal =
       w.point * cappedSignal(pointZ) +
-      w.seasonal * cappedSignal(seasonalZ) +
+      seasonalWeight * cappedSignal(seasonalZ) +
       w.diff * cappedSignal(diffZ) +
       w.seasonalDiff * cappedSignal(seasonalDiffZ) +
       w.windowMean * view.windowMeanScale * cappedSignal(contextSignal.windowMeanZ) +

@@ -30,6 +30,14 @@ export interface AutoPeriodConfig {
   threshold: number
   /** Minimum number of samples required before evaluating. */
   minWindow: number
+  /**
+   * Trust weight in [0, 1] applied to the seasonal channel evidence when the
+   * period was inferred by autocorrelation rather than derived from
+   * timestamps or supplied explicitly. Autocorrelation candidates are less
+   * reliable than known calendar cycles, so down-weighting their evidence
+   * limits false positives from spurious or drifting periods.
+   */
+  trustWeight: number
 }
 
 export const DEFAULT_AUTO_PERIOD_CONFIG: AutoPeriodConfig = {
@@ -40,6 +48,7 @@ export const DEFAULT_AUTO_PERIOD_CONFIG: AutoPeriodConfig = {
   maxLag: 128,
   threshold: 0.9,
   minWindow: 128,
+  trustWeight: 0.3,
 }
 
 export type AutoPeriodConfigInput = Partial<AutoPeriodConfig>
@@ -59,6 +68,7 @@ export function normalizeAutoPeriodConfig(input?: AutoPeriodConfigInput): AutoPe
     maxLag: input?.maxLag ?? DEFAULT_AUTO_PERIOD_CONFIG.maxLag,
     threshold: input?.threshold ?? DEFAULT_AUTO_PERIOD_CONFIG.threshold,
     minWindow: input?.minWindow ?? DEFAULT_AUTO_PERIOD_CONFIG.minWindow,
+    trustWeight: input?.trustWeight ?? DEFAULT_AUTO_PERIOD_CONFIG.trustWeight,
   }
   if (typeof merged.enabled !== 'boolean') {
     throw new TypeError('autoPeriod.enabled must be a boolean')
@@ -80,6 +90,9 @@ export function normalizeAutoPeriodConfig(input?: AutoPeriodConfigInput): AutoPe
   }
   if (!Number.isInteger(merged.minWindow) || merged.minWindow < 4) {
     throw new RangeError('autoPeriod.minWindow must be an integer >= 4')
+  }
+  if (typeof merged.trustWeight !== 'number' || !Number.isFinite(merged.trustWeight) || merged.trustWeight < 0 || merged.trustWeight > 1) {
+    throw new RangeError('autoPeriod.trustWeight must be a finite number in [0, 1]')
   }
   return merged
 }

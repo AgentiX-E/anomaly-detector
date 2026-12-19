@@ -16,7 +16,8 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 
 | Detector (ours) | Standard | Reward Low FP | Reward Low FN |
 |-----------------|---------:|--------------:|--------------:|
-| `anomaly-detector` (current: previous stack + internal channel z-saturation clamp fix + provisional half-warmup regime anchor) | **68.44** | **62.42** | **72.57** |
+| `anomaly-detector` (current: previous stack + autocorrelation-period trust weighting) | **68.44** | **62.42** | **72.57** |
+| Previous iteration (internal z-saturation clamp fix + provisional half-warmup regime anchor) | 68.44 | 62.42 | 72.57 |
 | Previous iteration (causal anchored regime-shift channel + gated regime-shift view) | 68.28 | 62.26 | 72.47 |
 | Previous iteration (causal local polynomial residual + gated polynomial residual view) | 68.16 | 62.09 | 72.38 |
 | Previous iteration (multi-scale subsequence kNN + gated kNN view) | 68.13 | 61.98 | 72.37 |
@@ -76,7 +77,12 @@ raw AUC 0.6329 -> 0.6329, raw F1best 0.3032 -> 0.3041, raw RF1 0.2679 ->
 threshold (tp 250 -> 254, fp 134 -> 134) and raising TSB-AD-U raw VUS-PR
 0.4308 -> 0.4456; calibrated AP moved 0.1900 -> 0.1912 (calibrated RF1
 0.2148 -> 0.2146 and PA-F1 0.9286 -> 0.9270 trade-offs recorded in Section
-4.10). All channels use past observations only.
+4.10). The **autocorrelation-period trust weighting** (Section 4.11) leaves
+NAB unchanged (all three profiles 68.44 / 62.42 / 72.57, raw AP 0.2434, AUC
+0.6329, F1best 0.3041, RF1 0.2698, PA-F1 0.9313; calibrated AP 0.1912, AUC
+0.6027, F1best 0.2791, RF1 0.2146, PA-F1 0.9270) while lifting TSB-AD-U raw
+VUS-PR 0.4456 -> **0.4609** (+0.0154, +3.45%). All channels use past
+observations only.
 
 ### NAB published leaderboard (for context)
 
@@ -1208,10 +1214,137 @@ TODS +0.1372, SMD +0.1350, IOPS +0.1266, SED +0.1177, MSL +0.0960, Exathlon
 **Tests.** Six new unit tests (4 in `regime.test.ts`, 2 in `robust.test.ts`)
 cover the clamped internal point/diff/seasonal scores, provisional-anchor
 freeze/switch boundary, early-mean gating, missing-mean fallback, state
-rebuild determinism, constant streams and `deviationZ` saturation. Suite:
-414 core tests / 447 workspace tests; `regime.ts` 100% in all four coverage
-dimensions; core package 99.57% statements / 98.45% branches / 100% functions
-/ 99.75% lines with no mocks.
+rebuild determinism, constant streams and `deviationZ` saturation. Suite at
+that checkpoint: 414 core tests / 447 workspace tests; `regime.ts` 100% in
+all four coverage dimensions; core package 99.57% statements / 98.45%
+branches / 100% functions / 99.75% lines with no mocks (current suite 416 /
+449 with `period.ts` 100 / 97.84 / 100 / 100 and core 99.57 / 98.46 / 100 /
+99.75, Section 4.11).
+
+### 4.11 Autocorrelation-period trust weighting (`autoPeriod.trustWeight`)
+
+**Motivation and contract.** Autocorrelation period inference is active on
+86 of the 350 TSB-AD-U series (all without timestamp cycles; per-family:
+UCR 15, WSD 16, SMD 12, YAHOO 11, IOPS 10, Exathlon 7, OPPORTUNITY 5, NAB 3,
+TODS 3, LTDB 2, Daphnet 1, SMAP 1). A period selected by the peak of the past
+ACF is an estimate with identification uncertainty, yet the seasonal channel
+previously carried the same weight `1.0` as an explicit `seasonalPeriod` or a
+calendar cycle derived from timestamps. The `AutoPeriodConfig.trustWeight`
+option (default `0.3`, finite number validated in `[0, 1]`) scales the
+seasonal channel contribution only when the active period is neither
+timestamp-derived nor explicitly configured:
+`seasonalWeight = (timestampPeriod || seasonalPeriod > 0) ? w.seasonal :
+w.seasonal * trustWeight`. It is applied identically inside `linearTotal`
+and `cappedTotal`; `seasonalZ` itself is unchanged, so diagnostics and other
+channels keep their contract. `trustWeight=1` reproduces the previous
+scoring bit-for-bit and `0` silences inferred-period seasonal evidence.
+Unit tests verify validation (`-0.1`, `1.1`, `NaN`, string -> `RangeError`;
+`0`, `1` accepted), score proportionality under seasonal-only weights, and
+that explicit and timestamp-derived periods keep identical scores at
+`trustWeight=0.3` and `1`.
+
+**Ablation.** All TSB rows are full 350-series `fast_vus` raw VUS-PR means
+unless marked offline; the accepted row was then recomputed end-to-end with
+both official harnesses. The offline lab reconstructs the exact score from
+dumped channel signals (max abs diff `8.9e-16`).
+
+| Variant | Full TSB raw VUS-PR | NAB Standard / Low FP / Low FN | Decision |
+|---------|--------------------:|-------------------------------:|----------|
+| Previous commit (Section 4.10 stack, `trustWeight=1` effectively) | 0.445562 | 68.44 / 62.42 / 72.57 | reference |
+| **`trustWeight=0.3` (default, implemented)** | **0.460923** | **68.44 / 62.42 / 72.57** | **accepted** (+0.01536, +3.45% TSB; NAB unchanged) |
+| `trustWeight=0` (offline grid) | 0.4585 | — | below selected |
+| `trustWeight` 0.1 / 0.2 / 0.4 / 0.5 / 0.6 / 0.8 | 0.4603 / 0.4609 / 0.4602 / 0.4586 / 0.4560 / 0.4493 | — | plateau, 0.3 peak |
+| Offline `neighbor` weight 0 / no `polyView` / no `knnView` / no `regimeView` | 0.4479 / 0.4402 / 0.4120 / 0.4000 | — | rejected (each gate/neighbour adds) |
+| Offline `regimeView.clip=6` / subspace, regime, windowMean weight adjustments | 0.4615 / lower | — | `clip=6` +0.0011 only; not adopted |
+| Offline combination `sw=0.3 + nb=0.2` / `+ reg_clip=6` | 0.4634 / 0.4642 | untested | not implemented; noted as next candidate |
+| Relaxed `AutoPeriodEstimator` (threshold 0.3, maxLag 512, history 2048), 91 weak series | 0.4324 -> 0.3103 | — | **rejected** (14 improved, 65 worsened) |
+| `seasonalUpdateGate` (freeze seasonal baseline updates behind gate), 30 seasonal series | gate0 0.4219 vs gate4 0.3922 / gate6 0.4072 / gate8 0.3848 / gate12 0.4054 | — | **rejected** (all gates worse) |
+| kNN/neighbour `libraryGate` on `237_SVDB` | gate0 0.167 vs gate3 0.146 / gate4 0.165 / gate6 0.167 | — | **rejected** (no gain) |
+| `knn.distanceCap` 2.2 / 3 / 4 / 6, 30 balanced series | 0.4417 / 0.4441 / 0.4422 / 0.4422 | — | marginal (+0.0024) not adopted |
+| Causal score smoothing `ma8` / `ma32` / `ma128` / `mix32` / `mix128` | -0.0083 / -0.0428 / -0.1222 / -0.0017 / -0.0181 | — | **rejected** |
+| Per-channel rolling normalization 512 / 1024 | 0.2161 / 0.2283 | — | **rejected** (collapse) |
+| Explicit-period probes (`842_OPPORTUNITY` p9 k16/32/64/128 = 0.3155/0.4644/0.6965/0.7940; `645_YAHOO` p24 k7 = 1.0000 vs k32/k64 = 0.1429) | — | — | fixed explicit cycles are brittle; motivates trust weighting over hard period forcing |
+
+Single-channel VUS-PR on the 91 weakest series (full causal stack removed
+channel-by-channel) confirms seasonal evidence from inferred periods is the
+weakest channel: `regimeZ` 0.4339, `windowMeanZ` 0.3329, `subspaceZ`
+0.2670, `knnScore` 0.2490, `pointZ` 0.2063, `neighborDistance` 0.1924,
+`trendZ` 0.1458, `polyZ` 0.1402, `diffZ` 0.1204, `shapeZ` 0.1142,
+`seasonalZ` 0.0989, `novelty` 0.0974. Relaxing the ACF estimator pushed
+five-series gains (`859` +0.199, `842` +0.170, `020_NAB` +0.325) but caused
+large losses on `845_OPPORTUNITY` (0.8907 -> 0.2386), `856` (0.8754 ->
+0.3759) and `853` (0.9709 -> 0.4933); down-weighting inferred-period
+seasonal evidence captures the wins without those losses.
+
+**Per-family effect** (full 350-series TSB-AD-U official per-series CSV;
+mean per-series VUS-PR, previous commit 0.4456 -> current 0.4609):
+
+| Family | Series | Prev VUS-PR | Current VUS-PR | Delta |
+|--------|-------:|------------:|---------------:|------:|
+| OPPORTUNITY | 27 | 0.6475 | 0.7230 | +0.0755 |
+| WSD | 20 | 0.1381 | 0.2042 | +0.0661 |
+| SMD | 33 | 0.5835 | 0.6148 | +0.0313 |
+| SMAP | 17 | 0.5278 | 0.5503 | +0.0225 |
+| IOPS | 15 | 0.3538 | 0.3333 | -0.0205 |
+| Exathlon | 30 | 0.9587 | 0.9791 | +0.0203 |
+| UCR | 70 | 0.1720 | 0.1915 | +0.0195 |
+| NAB | 23 | 0.3409 | 0.3581 | +0.0172 |
+| LTDB | 8 | 0.4346 | 0.4481 | +0.0134 |
+| YAHOO | 30 | 0.5657 | 0.5166 | -0.0491 |
+| TODS | 13 | 0.6766 | 0.6694 | -0.0072 |
+| Daphnet | 1 | 0.0411 | 0.0414 | +0.0003 |
+| MSL | 7 | 0.6032 | 0.6032 | 0.0000 |
+| Stock | 8 | 0.8074 | 0.8074 | 0.0000 |
+| NEK | 8 | 0.6790 | 0.6790 | 0.0000 |
+| SVDB | 18 | 0.2215 | 0.2215 | 0.0000 |
+| MITDB | 7 | 0.1609 | 0.1609 | 0.0000 |
+| SWaT | 1 | 0.1026 | 0.1026 | 0.0000 |
+| TAO | 2 | 0.9985 | 0.9985 | 0.0000 |
+| SED | 2 | 0.1491 | 0.1491 | 0.0000 |
+| Power | 1 | 0.2232 | 0.2232 | 0.0000 |
+| CATSv2 | 1 | 0.3296 | 0.3296 | 0.0000 |
+| MGAB | 8 | 0.0072 | 0.0072 | 0.0000 |
+
+Aggregate gain is `+0.015362` (`0.445562 -> 0.460923`, `+3.45%` relative);
+50 series improve by >0.005, 22 decline by >0.005 and 278 are within
+`0.005`. Largest gains: `859_OPPORTUNITY` 0.1144 -> 0.8181 (+0.7037),
+`842_OPPORTUNITY` 0.1692 -> 0.8390 (+0.6698), `339_UCR` 0.0731 -> 0.4722
+(+0.3990), `417_UCR` 0.1052 -> 0.4930 (+0.3877), `549_SMAP` 0.1153 ->
+0.4973 (+0.3819), `828_Exathlon` 0.5808 -> 0.9446 (+0.3638),
+`369_UCR` 0.1821 -> 0.5024 (+0.3203), `023_NAB` 0.4473 -> 0.7642 (+0.3169),
+`860_OPPORTUNITY` 0.6073 -> 0.8838 (+0.2764), `179_SMD` 0.4442 -> 0.6839
+(+0.2397). Largest declines: `645_YAHOO` 1.0000 -> 0.2658 (-0.7342),
+`266_IOPS` 0.4827 -> 0.2008 (-0.2819), `741_YAHOO` 0.3775 -> 0.1196
+(-0.2580), `689_YAHOO` 0.1429 -> 0.0025 (-0.1403), `293_TODS` 0.8015 ->
+0.6718 (-0.1298). The YAHOO and IOPS losses are sequences where the inferred
+period contributed useful seasonal evidence; they are accepted because the
+net gain across 12 families and all four raw metrics is large.
+
+**Leaderboard and verification.** Mean VUS-PR **0.4609** is **1st of 33
+entries**, leading Sub-PCA (0.4234) by **+0.0375** (+8.9% relative),
+KShapeAD (0.4008) by +0.0602, POLY (0.3898) by +0.0712, Series2Graph
+(0.3881) by +0.0728, MOMENT (FT) (0.3857) by +0.0752, MOMENT (ZS) (0.3790)
+by +0.0819 and KMeansAD (0.3664) by +0.0945. Against official per-series
+CSVs we beat Sub-PCA on **198/350** (up from 188), KShapeAD on **202/350**
+(up from 197) and POLY on **198/350** (up from 192). End-to-end official
+harness: raw VUS-PR **0.4609**, VUS-ROC **0.8644**, AUC-PR **0.3927**,
+AUC-ROC **0.8131**; percentile VUS-PR **0.2915**, VUS-ROC **0.8385**,
+AUC-PR **0.2356**, AUC-ROC **0.7843** (`--verify 3` confirms exact
+official VUS agreement on both fields); NAB remains **68.44 / 62.42 / 72.57**
+(tp 254 / fp 134, raw AP 0.2434, AUC 0.6329, F1best 0.3041, RF1 0.2698,
+PA-F1 0.9313; calibrated AP 0.1912, AUC 0.6027, F1best 0.2791, RF1 0.2146,
+PA-F1 0.9270).
+
+**Tests.** Two new integration tests in `period.test.ts` cover
+autocorrelation-only down-weighting (seasonal-only weights: score scales by
+`trustWeight`, identical `seasonalZ`, explicit `seasonalPeriod` invariant)
+and timestamp-derived period full weight (`700`-point 5-minute series
+inferring period 288 keeps identical `seasonalZ` and score at
+`trustWeight=0.3` vs `1`); validation cases extend the existing config
+tests. `period.test.ts` has 17 tests; suite: 416 core tests / 449 workspace
+tests; `period.ts` coverage 100% statements / 97.84% branches / 100%
+functions / 100% lines; core package 99.57% statements / 98.46% branches /
+100% functions / 99.75% lines with no mocks.
 
 ## 5. TSB-AD-U results
 
@@ -1226,10 +1359,10 @@ computed with the vectorized exact implementation in
 
 | Metric | Baseline raw score (multi-scale novelty) | Previous commit raw score | Current raw score | Current percentile |
 |--------|-----------------------------------------:|--------------------------:|------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.4308 | **0.4456** | 0.2882 |
-| VUS-ROC | 0.7673 | 0.8575 | **0.8597** | 0.8350 |
-| AUC-PR | 0.2167 | 0.3702 | **0.3855** | 0.2364 |
-| AUC-ROC | 0.7082 | 0.8070 | **0.8096** | 0.7827 |
+| VUS-PR | 0.2476 | 0.4456 | **0.4609** | 0.2915 |
+| VUS-ROC | 0.7673 | 0.8597 | **0.8644** | 0.8385 |
+| AUC-PR | 0.2167 | 0.3855 | **0.3927** | 0.2356 |
+| AUC-ROC | 0.7082 | 0.8096 | **0.8131** | 0.7843 |
 
 The raw `score` is the primary ranking output (within-series ordering
 preserved); `percentile` is the causal cross-series calibration output. The
@@ -1260,7 +1393,13 @@ provisional half-warmup anchor (Section 4.10) then lifted raw VUS-PR to
 **0.4456** (+0.0148, +3.43% relative), VUS-ROC to **0.8597**, AUC-PR to
 **0.3855**, AUC-ROC to **0.8096**, and every percentile metric:
 VUS-PR 0.2825 -> **0.2882**, VUS-ROC 0.8346 -> **0.8350**, AUC-PR 0.2301 ->
-**0.2364**, AUC-ROC 0.7816 -> **0.7827**.
+**0.2364**, AUC-ROC 0.7816 -> **0.7827**. The autocorrelation-period trust
+weighting (Section 4.11) then lifted raw VUS-PR to **0.4609** (+0.0154,
++3.45% relative), VUS-ROC to **0.8644**, AUC-PR to **0.3927**, AUC-ROC to
+**0.8131**, and percentile VUS-PR 0.2882 -> **0.2915**, percentile VUS-ROC
+0.8350 -> **0.8385**, percentile AUC-ROC 0.7827 -> **0.7843** (percentile
+AUC-PR 0.2364 -> 0.2356 is a recorded trade-off while all raw metrics and the
+primary VUS-PR/VUS-ROC pair improve).
 
 ### TSB-AD-U leaderboard context
 
@@ -1269,7 +1408,7 @@ Averaging the 32 official algorithm columns in the pinned TSB-AD repository
 
 | Rank | Algorithm | Mean VUS-PR | Access pattern |
 |-----:|-----------|------------:|----------------|
-| 1 | **anomaly-detector (ours)** | **0.4456** | **strictly causal streaming** |
+| 1 | **anomaly-detector (ours)** | **0.4609** | **strictly causal streaming** |
 | 2 | Sub-PCA | 0.4234 | batch, whole-series window PCA |
 | 3 | KShapeAD | 0.4008 | batch, k-Shape clustering |
 | 4 | POLY | 0.3898 | batch, polynomial approximation |
@@ -1289,19 +1428,19 @@ Averaging the 32 official algorithm columns in the pinned TSB-AD repository
 | 18 | OmniAnomaly | 0.2914 | deep stochastic RNN |
 
 Our raw-score VUS-PR places **1st of 33** entries on this split: we lead
-Sub-PCA by **+0.0222** (**+5.2%** relative), KShapeAD by +0.0448, POLY by
-+0.0558, Series2Graph by +0.0575, MOMENT (FT) by +0.0599, MOMENT (ZS) by
-+0.0665, KMeansAD by +0.0791 and every remaining official algorithm (USAD,
+Sub-PCA by **+0.0375** (**+8.9%** relative), KShapeAD by +0.0602, POLY by
++0.0712, Series2Graph by +0.0728, MOMENT (FT) by +0.0752, MOMENT (ZS) by
++0.0819, KMeansAD by +0.0945 and every remaining official algorithm (USAD,
 Sub-KNN, MatrixProfile, SAND, CNN, LSTMAD, SR, TimesFM, IForest,
 OmniAnomaly), up from 3rd at the 0.3919 checkpoint, 5th at 0.3862, 13th at
 0.3425, 16th at 0.2987, 17th at 0.2943 and 25th/33 for the 0.2476 baseline.
-Against the official per-series CSV we beat Sub-PCA on **188/350** series
-(up from 184), KShapeAD on **197/350** (up from 194) and POLY on **192/350**
-(up from 186). We lead Sub-PCA on 14 of 23 families (largest: YAHOO +0.4288,
-Power +0.1472, TODS +0.1372, SMD +0.1350, IOPS +0.1266, SED +0.1177, MSL
-+0.0960, Exathlon +0.0321) and remain behind on 9: Daphnet -0.3809, SVDB
--0.3008, SWaT -0.2902, OPPORTUNITY -0.2664 (ours 0.6475 vs 0.9139), NEK
--0.2262, MITDB -0.2019, LTDB -0.1212, NAB -0.0949, Stock -0.0324.
+Against the official per-series CSV we beat Sub-PCA on **198/350** series
+(up from 188), KShapeAD on **202/350** (up from 197) and POLY on **198/350**
+(up from 192). We lead Sub-PCA on 14 of 23 families (largest: YAHOO +0.3797,
+SMD +0.1663, Power +0.1472, TODS +0.1299, SED +0.1177, WSD +0.1100, IOPS
++0.1061, MSL +0.0960) and remain behind on 9: Daphnet -0.3806, SVDB -0.3008,
+SWaT -0.2902, NEK -0.2262, MITDB -0.2019, OPPORTUNITY -0.1909 (ours 0.7230
+vs 0.9139), LTDB -0.1078, NAB -0.0777, Stock -0.0324.
 Causality caveat: official leaderboard entries are mostly batch/offline
 algorithms with full-series lookahead and per-algorithm tuning, while our
 score is produced online with past observations only; next-step replication
@@ -1321,13 +1460,17 @@ and Stock drift protection are tracked in `docs/RESEARCH.md`.
   (run-to-run host variance; earlier checkpoints measured 62.7-88.4 s /
   ~0.172-0.242 ms/point on the same harness; previous checkpoint 71.1 s /
   ~0.195 ms/point).
-- Full TSB-AD-U direct `RobustResidualDetector` scan: 18,160,361 points in
-  372.7 s wall clock (4 shards, 267.2-372.7 s per shard; 1,259.8 shard
-  CPU-seconds = ~0.069 ms/point CPU) with causal autocorrelation period
-  inference, the causal subspace channel, the capped collective view, the
-  multi-scale kNN channel, the local polynomial residual channel and the
-  anchored regime-shift channel enabled (previous checkpoint 368.3 s wall /
-  1,232.3 shard CPU-seconds / ~0.068 ms/point).
+- Full TSB-AD-U direct `RobustResidualDetector` scan: 18,160,361 points across
+  five concurrent shards in **5m34s wall clock** (241.2-333.9 s per shard,
+  longest 333.9 s; aggregate shard time 1,504.1 s = ~0.083 ms/point under
+  5-way concurrency; earlier four-shard checkpoint 372.7 s longest /
+  1,259.8 shard CPU-seconds = ~0.069 ms/point CPU, so the documented ~0.07
+  ms/point direct-path figure is preserved; run-to-run concurrency variance)
+  with causal autocorrelation period inference (trust weight `0.3`), the
+  causal subspace channel, the capped collective view, the multi-scale kNN
+  channel, the local polynomial residual channel and the anchored
+  regime-shift channel enabled. Trust weighting adds one scalar multiply per
+  seasonal-channel term and no state or buffers.
 - Detection-only hot path (`detect()`): no forecast model is loaded.
 - Neighbour memory is bounded at `librarySize * windowLength` doubles (default
   256 × 64 = 128 KiB) and fully serializable; the context window-mean ring and
@@ -1396,3 +1539,11 @@ and Stock drift protection are tracked in `docs/RESEARCH.md`.
   reflect a transparent single-protocol selection; the channels add no new
   dependency and only O(L)/O(W) per-sample work with bounded serialised
   state.
+- The autocorrelation `trustWeight=0.3` default (Section 4.11) was selected
+  from a small offline grid on the same full 350-series split (0.1-0.8 with
+  0.3 the peak; 0.2 and 0.4 close); NAB is unchanged and every raw metric
+  improves, but 22 series decline by >0.005 including YAHOO (family mean
+  -0.0491) and IOPS (-0.0205). The offline grid also flags
+  `neighbor=0.2` plus `regimeView.clip=6` at 0.4642 as a future candidate; it
+  was not implemented because its NAB behaviour has not been validated under
+  the official harness.

@@ -57,7 +57,9 @@ Raw-score self-metrics (52 anomaly-bearing series): AP 0.2434, AUC 0.6329,
 F1best 0.3041, RF1 0.2698, PA-F1 0.9313. Calibrated-percentile self-metrics:
 AP 0.1912, AUC 0.6027, F1best 0.2791, RF1 0.2146, PA-F1 0.9270 (the raw
 PA-F1 / calibrated RF1 trade-offs are analysed in `docs/BENCHMARK.md`
-Sections 4.9 and 4.10).
+Sections 4.9 and 4.10; autocorrelation-period trust weighting in Section
+4.11 leaves NAB unchanged at 68.44 / 62.42 / 72.57 with raw AP 0.2434 and
+calibrated AP 0.1912).
 
 Current default channel weights: `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.2, trend=0.05, novelty=5,
@@ -72,15 +74,20 @@ clip:4}`, and the causal anchored regime-shift channel
 `regime={warmupSize:1024, windowLength:64}` (frozen full anchor plus the
 deterministic provisional half-warmup anchor frozen at 512 samples, scale
 inflated by `sqrt(1024/512)`) with gated regime-shift view
-`regimeView={scale:0.6, margin:0.35, clip:5}`; all internal channel
+`regimeView={scale:0.6, margin:0.35, clip:5}`, and autocorrelation period
+inference with `autoPeriod={history:1024, updateInterval:256, minLag:4,
+maxLag:128, threshold:0.9, minWindow:128, trustWeight:0.3}` (seasonal
+evidence for autocorrelation-inferred periods is scaled by `trustWeight`
+while explicit/timestamp periods keep full weight); all internal channel
 z-scores are saturated consistently at `1e6` before scoring (see
 `docs/BENCHMARK.md` Section 4.2 for the neighbour/trend selection table,
 Section 4.5 for the causal window-subspace residual channel, Section 4.6
 for the capped collective view, Section 4.7 for the multi-scale kNN channel
 and gated novelty view, Section 4.8 for the local polynomial residual
 channel and gated polynomial residual view, Section 4.9 for the anchored
-regime-shift channel and gated regime-shift view and Section 4.10 for the
-internal saturation clamp fix and provisional half-warmup anchor).
+regime-shift channel and gated regime-shift view, Section 4.10 for the
+internal saturation clamp fix and provisional half-warmup anchor and
+Section 4.11 for the autocorrelation-period trust weighting).
 
 Reference submissions on the same scorer: Random Cut Forest 51.7 / 38.4 /
 59.7; CAD OSE leaderboard entry 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4

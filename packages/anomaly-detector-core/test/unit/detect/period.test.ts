@@ -35,6 +35,12 @@ describe('normalizeAutoPeriodConfig', () => {
     expect(() => normalizeAutoPeriodConfig({ threshold: Number.NaN })).toThrow(RangeError)
     expect(() => normalizeAutoPeriodConfig({ minWindow: 3 })).toThrow(RangeError)
     expect(() => normalizeAutoPeriodConfig({ minWindow: 4.5 })).toThrow(RangeError)
+    expect(() => normalizeAutoPeriodConfig({ trustWeight: -0.1 })).toThrow(RangeError)
+    expect(() => normalizeAutoPeriodConfig({ trustWeight: 1.1 })).toThrow(RangeError)
+    expect(() => normalizeAutoPeriodConfig({ trustWeight: Number.NaN })).toThrow(RangeError)
+    expect(() => normalizeAutoPeriodConfig({ trustWeight: '0.3' as never })).toThrow(RangeError)
+    expect(normalizeAutoPeriodConfig({ trustWeight: 0 }).trustWeight).toBe(0)
+    expect(normalizeAutoPeriodConfig({ trustWeight: 1 }).trustWeight).toBe(1)
   })
 
   it('exposes a defensive config copy', () => {
@@ -240,5 +246,90 @@ describe('RobustResidualDetector auto period integration', () => {
 
   it('validates configuration through the detector', () => {
     expect(() => new RobustResidualDetector({ autoPeriod: { history: 1 } })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ autoPeriod: { trustWeight: 2 } })).toThrow(RangeError)
+  })
+
+  const seasonalOnlyWeights = {
+    point: 0,
+    seasonal: 1,
+    diff: 0,
+    seasonalDiff: 0,
+    windowMean: 0,
+    shape: 0,
+    novelty: 0,
+    neighbor: 0,
+    trend: 0,
+    subspace: 0,
+  }
+  const seasonalOnlyGates = {
+    knnView: { scale: 0 },
+    polyView: { scale: 0 },
+    regimeView: { scale: 0 },
+  }
+
+  function spikeSeries(): number[] {
+    const values = sine(300, 10, 5, 10)
+    values.push(50)
+    return values
+  }
+
+  function scoreSpike(
+    options: Record<string, unknown>,
+    timestampStep = 0,
+    values = spikeSeries(),
+  ): { score: number; seasonalZ: number; period: number } {
+    const detector = new RobustResidualDetector({
+      weights: seasonalOnlyWeights,
+      ...seasonalOnlyGates,
+      ...options,
+    } as never)
+    let last = { score: 0, seasonalZ: 0, period: 0 }
+    for (let i = 0; i < values.length; i++) {
+      const signal = detector.update(values[i]!, i * timestampStep)
+      last = { score: signal.score, seasonalZ: signal.seasonalZ, period: signal.period }
+    }
+    return last
+  }
+
+  const baseAutoPeriod = { history: 64, updateInterval: 16, minWindow: 32, minLag: 2, maxLag: 32, threshold: 0.8 }
+
+  it('down-weights seasonal evidence for autocorrelation periods only', () => {
+    const full = scoreSpike({ autoPeriod: { ...baseAutoPeriod, trustWeight: 1 } })
+    const reduced = scoreSpike({ autoPeriod: { ...baseAutoPeriod, trustWeight: 0.3 } })
+    expect(full.period).toBe(10)
+    expect(reduced.period).toBe(10)
+    expect(full.seasonalZ).toBeGreaterThan(0)
+    expect(reduced.seasonalZ).toBe(full.seasonalZ)
+    expect(full.score).toBeCloseTo(reduced.score / 0.3, 9)
+
+    const explicitReduced = scoreSpike({
+      seasonalPeriod: 10,
+      autoPeriod: { ...baseAutoPeriod, trustWeight: 0.3 },
+    })
+    const explicitFull = scoreSpike({
+      seasonalPeriod: 10,
+      autoPeriod: { ...baseAutoPeriod, trustWeight: 1 },
+    })
+    expect(explicitReduced.seasonalZ).toBeGreaterThan(0)
+    expect(explicitReduced.seasonalZ).toBe(explicitFull.seasonalZ)
+    expect(explicitReduced.score).toBeCloseTo(explicitFull.score, 9)
+  })
+
+  it('keeps full seasonal weight for timestamp-inferred periods', () => {
+    const values = [...sine(700, 24, 5, 10), 50]
+    const timestamped = scoreSpike(
+      { autoPeriod: { ...baseAutoPeriod, trustWeight: 0.3 } },
+      5 * 60_000,
+      values,
+    )
+    const full = scoreSpike(
+      { autoPeriod: { ...baseAutoPeriod, trustWeight: 1 } },
+      5 * 60_000,
+      values,
+    )
+    expect(timestamped.period).toBe(288)
+    expect(timestamped.seasonalZ).toBeGreaterThan(0)
+    expect(timestamped.seasonalZ).toBe(full.seasonalZ)
+    expect(timestamped.score).toBeCloseTo(full.score, 9)
   })
 })

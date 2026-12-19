@@ -80,7 +80,9 @@ core/src/
      inferred online from timestamp deltas (24h, 7d, 1h candidates); when no
      timestamp cycle exists, a causal autocorrelation estimator
      (`AutoPeriodEstimator`, default `history=1024`, `updateInterval=256`,
-     `maxLag=128`, peak `threshold=0.9`) discovers the dominant repeating lag
+     `maxLag=128`, peak `threshold=0.9`; autocorrelation-inferred period
+     evidence is weighted by `trustWeight=0.3` in the seasonal channel while
+     explicit or timestamp-derived periods keep full weight) discovers the dominant repeating lag
      from past values only and backfills phases from already-observed history;
      fast and 8x-subsampled long residual windows combined by `max`;
    - difference deviation: robust z of first differences;
@@ -171,7 +173,10 @@ core/src/
    - warmup ramp `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`;
    - `linearTotal = sum(w_i * log1p(z_i)) + sum(w_c * c)` with no hard cap
      (`novelty` is bounded in `[0, 1]`, `neighbor` is a non-negative
-     distance passed through `log1p`), gated with the capped view, the kNN
+     distance passed through `log1p`); the seasonal term weight is
+     `w.seasonal * autoPeriod.trustWeight` when the period was inferred only
+     by autocorrelation (no timestamp cycle and no explicit
+     `seasonalPeriod`), and `w.seasonal` otherwise; gated with the capped view, the kNN
      novelty view, the polynomial residual view and the anchored regime-shift
      view above; every internal channel z-score (`point`, `diff`, `seasonal`,
      `seasonalDiff` and all collective channels) is saturated at `1e6`
@@ -222,15 +227,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 447 tests across 3 packages (core 414, node 18, web 15),
+- **Unit**: 449 tests across 3 packages (core 416, node 18, web 15),
   no module mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.57% stmts / 98.45% branch / 100% funcs / 99.75% lines; node 97.58 / 96.19 / 100 / 100; web
+- **Coverage**: core 99.57% stmts / 98.46% branch / 100% funcs / 99.75% lines; node 97.58 / 96.19 / 100 / 100; web
   99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (68.44 / 62.42 / 72.57) and
-  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4456, VUS-ROC
-  0.8597, rank 1/33)
+  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4609, VUS-ROC
+  0.8644, rank 1/33)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

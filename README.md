@@ -53,7 +53,9 @@ returns synchronously:
 - **Streaming anomaly detection** — RRCF (`trcf-ts`) + causal robust residual
   detector: rolling median/IQR point z, seasonal phase residual with online
   period inference (24h / 7d / 1h from timestamps, or causal autocorrelation
-  lag discovery when timestamps carry no cycle), fast+long dual residual
+  lag discovery when timestamps carry no cycle; autocorrelation-inferred
+  period evidence is down-weighted by `autoPeriod.trustWeight` default `0.3`
+  while explicit or timestamp-derived periods keep full weight), fast+long dual residual
   windows, first-difference shift z, contextual window-mean/shape/linear-trend
   channels, causal subsequence-neighbour distance, causal window-subspace
   residual, multi-scale causal fuzzy-ART prototype-novelty ensemble,
@@ -73,7 +75,8 @@ returns synchronously:
   (causal local polynomial residual channel + gated polynomial residual view),
   **68.28** (causal anchored regime-shift channel + gated regime-shift view)
   and **68.44** (internal z saturation clamp fix + provisional half-warmup
-  anchor)
+  anchor; TSB-AD-U raw VUS-PR 0.4456 -> **0.4609** via autocorrelation-period
+  trust weighting)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -94,11 +97,11 @@ returns synchronously:
 | NAB official (Standard / Low FP / Low FN) | **68.44 / 62.42 / 72.57** (RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4) |
 | NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2434 / 0.6329 / 0.3041 / 0.2698 / 0.9313 |
 | NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1912 / 0.6027 / 0.2791 / 0.2146 / 0.9270 |
-| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4456 / 0.8597** (leader Sub-PCA 0.4234, lead +0.0222; **1st of 33 entries**; causal percentile VUS-PR 0.2882) |
-| Unit tests | 447 tests across 3 packages (core 414, node 18, web 15), zero module mocks of SUT |
-| Coverage (core) | 99.57% stmts / 98.45% branch / 100% funcs / 99.75% lines |
+| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4609 / 0.8644** (leader Sub-PCA 0.4234, lead +0.0375; **1st of 33 entries**; causal percentile VUS-PR 0.2915) |
+| Unit tests | 449 tests across 3 packages (core 416, node 18, web 15), zero module mocks of SUT |
+| Coverage (core) | 99.57% stmts / 98.46% branch / 100% funcs / 99.75% lines |
 | Browser tests | 10 tests in real headless Chromium |
-| Performance | ~0.197 ms/point (NAB harness, 72.0 s for 365,558 points); ~0.069 ms/point CPU on TSB-AD-U direct scan (372.7 s longest shard, 4 shards) |
+| Performance | ~0.197 ms/point (NAB harness, 72.0 s for 365,558 points); TSB-AD-U direct scan 5 concurrent shards, 5m34s wall (longest shard 333.9 s) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md) and

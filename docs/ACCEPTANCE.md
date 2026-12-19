@@ -8,12 +8,12 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 447 tests (core 414, node 18, web 15); core 99.57 / 98.45 / 100 / 99.75; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 449 tests (core 416, node 18, web 15); core 99.57 / 98.46 / 100 / 99.75; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 68.44 / 62.42 / 72.57 (tp 254 / fp 134) |
-| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4456 / VUS-ROC 0.8597 (previous commit 0.4308 / 0.8575; baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0222; **1st of 33** entries); percentile VUS-PR 0.2882 / VUS-ROC 0.8350 |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: NAB improved 68.28 -> 68.44 / 62.26 -> 62.42 / 72.47 -> 72.57 (tp 250 -> 254, fp 134 -> 134) and raw AP 0.2426 -> 0.2434; TSB-AD-U raw VUS-PR 0.4308 -> 0.4456 (+0.0148, +3.4%), raw AUC-PR 0.3702 -> 0.3855, raw VUS-ROC 0.8575 -> 0.8597, percentile VUS-PR 0.2825 -> 0.2882 (calibrated AP 0.1900 -> 0.1912; raw PA-F1 0.9314 -> 0.9313 and calibrated PA-F1 0.9286 -> 0.9270 trade-offs recorded in BENCHMARK §4.10; official NAB and raw-score gates pass) |
+| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4609 / VUS-ROC 0.8644 (previous commit 0.4456 / 0.8597; baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0375; **1st of 33** entries); percentile VUS-PR 0.2915 / VUS-ROC 0.8385 |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: NAB unchanged 68.44 / 62.42 / 72.57 (tp 254 / fp 134) and raw AP 0.2434 / calibrated AP 0.1912 unchanged; TSB-AD-U raw VUS-PR 0.4456 -> 0.4609 (+0.0154, +3.45%), raw VUS-ROC 0.8597 -> 0.8644, raw AUC-PR 0.3855 -> 0.3927, raw AUC-ROC 0.8096 -> 0.8131, percentile VUS-PR 0.2882 -> 0.2915, percentile VUS-ROC 0.8350 -> 0.8385, percentile AUC-ROC 0.7827 -> 0.7843; percentile AUC-PR 0.2364 -> 0.2356 recorded trade-off in BENCHMARK §4.11; official NAB and raw-score gates pass |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -157,8 +157,8 @@ real production code paths; browser WASM loading is verified through a real
    0.8136; percentile VUS-PR 0.2245, VUS-ROC 0.7958 (18th at that checkpoint;
    17th at the 0.2943 / 0.8055 checkpoint; 16th at the 0.2987 / 0.8085
    checkpoint; 13th at the 0.3425 / 0.8293 checkpoint; 5th at the 0.3862 /
-   0.8439 checkpoint; 3rd at the 0.3919 / 0.8449 checkpoint; **1st at the
-   current 0.4456 / 0.8597 checkpoint**).
+   0.8439    checkpoint; 3rd at the 0.3919 / 0.8449 checkpoint; **1st at the
+   0.4456 / 0.8597 and current 0.4609 / 0.8644 checkpoints**).
 4. Rejected configurations recorded (trend=0.1 NAB 62.88; neighbor>=0.45
    hurts TSB sample). Default `neighbor=0.4, trend=0.05` selects the Pareto
    point; documented in `docs/BENCHMARK.md` §4.2.
@@ -187,15 +187,19 @@ real production code paths; browser WASM loading is verified through a real
   without `autoPeriod` restore with an empty estimator, and continuing from a
   restored state reproduces future scores exactly.
 - Config validation rejects non-boolean `enabled`, history < 8, non-positive or
-  fractional intervals/lags/windows, `maxLag < minLag`, and threshold outside
-  `(0, 1]`.
+  fractional intervals/lags/windows, `maxLag < minLag`, threshold outside
+  `(0, 1]` and `trustWeight` outside `[0, 1]` (non-finite/non-number too).
 
 **Criteria**
 1. All synthetic checks and state round-trips above pass without mocks
-   (`test/unit/detect/period.test.ts`, 15 tests).
+   (`test/unit/detect/period.test.ts`, 17 tests).
 2. Defaults: `enabled=true`, `history=1024`, `updateInterval=256`, `minLag=4`,
-   `maxLag=128`, `threshold=0.9`, `minWindow=128`; exposed through
-   `robustConfig.autoPeriod` and validated at the detector boundary.
+   `maxLag=128`, `threshold=0.9`, `minWindow=128`, `trustWeight=0.3`; exposed
+   through `robustConfig.autoPeriod` and validated at the detector boundary.
+   Autocorrelation-inferred periods scale seasonal-channel evidence by
+   `trustWeight` in both linear and capped scoring views, while explicit
+   `seasonalPeriod` and timestamp-derived periods keep full weight (`>=` is
+   never altered for those paths); see §1.12.
 3. Fixed 82-series screens: sample B 0.3103 -> 0.3312 VUS-PR and sample 80
    0.3404 -> 0.3422; thresholds 0.65/0.75/0.85/0.88/0.95 are recorded as
    rejected or inferior in `docs/BENCHMARK.md` §4.3.
@@ -497,8 +501,8 @@ full per-dimension coverage gate.
    `test/unit/detect/regime.test.ts` (26 tests incl. provisional anchors),
    `poly.test.ts`, `capped-view.test.ts`, `knn.test.ts` and
    `robust.test.ts`; `regime.ts` coverage is 100% statements / 100% branches
-   / 100% functions / 100% lines and the core package is 99.57 / 98.45 / 100
-   / 99.75 (36 files, 414 core tests; 447 workspace tests).
+   / 100% functions / 100% lines and the core package is 99.57 / 98.46 / 100
+   / 99.75 (36 files, 416 core tests; 449 workspace tests).
 2. Defaults `regime={warmupSize:1024, windowLength:64}` and
    `regimeView={scale:0.6, margin:0.35, clip:5}`, exported with
    `normalizeRegimeConfig` / `normalizeRegimeViewConfig`,
@@ -557,9 +561,9 @@ full per-dimension coverage gate.
 **Criteria**
 1. Both regression suites pass with real channels (no mocks):
    `test/unit/detect/robust.test.ts` (new internal clamp tests) and
-   `test/unit/detect/regime.test.ts` (26 tests); core 414 tests, workspace
-   447 tests; `regime.ts` 100% in all four coverage dimensions and core
-   package 99.57 / 98.45 / 100 / 99.75.
+   `test/unit/detect/regime.test.ts` (26 tests); core 416 tests, workspace
+   449 tests; `regime.ts` 100% in all four coverage dimensions and core
+   package 99.57 / 98.46 / 100 / 99.75.
 2. NAB ablation (official harness): the clamp fix alone moved 68.28 / 62.26
    / 72.47 -> 68.44 / 62.42 / 72.57 (tp 250 -> 254, fp 134 -> 134) and raw
    AP 0.2426 -> 0.2434; the provisional anchor preserves the same official
@@ -579,6 +583,54 @@ full per-dimension coverage gate.
 
 **Existing tests**: `test/unit/detect/robust.test.ts`,
 `test/unit/detect/regime.test.ts`.
+
+## 1.12 Autocorrelation-period trust weighting (`autoPeriod.trustWeight`)
+
+**Scientific check**
+- Config contract: `trustWeight` defaults to `0.3`; finite numbers in `[0, 1]`
+  are accepted (`0`, `1` boundaries included); negative, >1, `NaN`/infinite
+  and non-number values throw `RangeError` both via `normalizeAutoPeriodConfig`
+  and `new RobustResidualDetector({ autoPeriod: { trustWeight } })`.
+- Scoring semantics: when the active period comes from causal autocorrelation
+  only (`timestampPeriod === 0 && seasonalPeriod === 0`), the seasonal channel
+  enters both `linearTotal` and `cappedTotal` with weight
+  `w.seasonal * trustWeight`; with seasonal-only weights the score scales
+  linearly with `trustWeight` while `seasonalZ` is bit-identical. Explicit
+  `seasonalPeriod` and timestamp-derived periods keep `w.seasonal` unchanged
+  (identical `seasonalZ` and score at `trustWeight=0.3` vs `1`). `trustWeight=1`
+  reproduces the previous scoring exactly and `trustWeight=0` removes
+  inferred-period seasonal evidence only; no state schema changes.
+- Numerical/equivalence checks: deterministic synthetic series (`sine(300, 10,
+  5, 10)` plus a spike; `sine(700, 24, 5, 10)` plus a spike with 5-minute
+  timestamps inferring period 288) exercise inferred vs explicit/timestamp
+  paths without mocks.
+
+**Criteria**
+1. All checks above pass in `test/unit/detect/period.test.ts` (17 tests);
+   suite 416 core / 449 workspace tests, core coverage 99.57 / 98.46 / 100 /
+   99.75 (`period.ts` 100 / 97.84 / 100 / 100; `robust.ts` 99.33 / 99.24 /
+   100 / 100), no mocks.
+2. NAB is unchanged: 68.44 / 62.42 / 72.57 (tp 254 / fp 134), raw AP 0.2434 /
+   AUC 0.6329 / F1best 0.3041 / RF1 0.2698 / PA-F1 0.9313 and calibrated AP
+   0.1912 / AUC 0.6027 / F1best 0.2791 / RF1 0.2146 / PA-F1 0.9270.
+3. Full TSB-AD-U (350 series): raw VUS-PR 0.4456 -> **0.4609** (+0.0154,
+   +3.45%), VUS-ROC **0.8644**, AUC-PR **0.3927**, AUC-ROC **0.8131**;
+   percentile VUS-PR **0.2915**, VUS-ROC **0.8385**, AUC-PR **0.2356**
+   (recorded trade-off), AUC-ROC **0.7843**; `--verify 3` confirms exact
+   official VUS agreement on both fields; rank **1st of 33** ahead of Sub-PCA
+   0.4234 by **+0.0375**, pair wins 198/350 vs Sub-PCA, 202/350 vs KShapeAD,
+   198/350 vs POLY; 50 series improve >0.005 and 22 decline >0.005.
+4. Rejected variants recorded in `docs/BENCHMARK.md` §4.11: relaxed
+   autocorrelation estimator (91 weak series 0.4324 -> 0.3103), seasonal
+   update gate (all gates worse 0.3848-0.4219), kNN/neighbour library gate
+   (no gain on `237_SVDB`), `knn.distanceCap` alternatives (marginal),
+   causal score smoothing (all negative), per-channel rolling normalization
+   (collapse to 0.216-0.228), and fixed explicit-period probes (brittle
+   across window lengths). Offline `neighbor=0.2` + `regimeView.clip=6`
+   (0.4642) is noted as untested future candidate, not implemented.
+
+**Existing tests**: `test/unit/detect/period.test.ts` (17 tests),
+`test/unit/detect/robust.test.ts`.
 
 ## 2. Incremental / streaming semantics and state persistence
 
