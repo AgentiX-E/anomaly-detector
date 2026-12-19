@@ -152,10 +152,14 @@ core/src/
      the first `warmupSize=1024` samples, then emits
      `min(|mu_t - center| / scale, 1e6)` for every subsequent trailing window
      mean (zero before the anchor freezes, or when fewer than 8 warmup means
-     exist; non-finite inputs hold `lastZ`). Normalising by the warmup
-     window-mean dispersion instead of the point MAD keeps periodic baselines
-     quiet while preserving sustained level shifts that adaptive rolling
-     baselines absorb;
+     exist; non-finite inputs hold `lastZ`). A deterministic provisional
+     anchor frozen at half warmup (`floor(warmupSize / 2)`, enabled when at
+     least 8 early means exist) covers early-onset shifts before the full
+     anchor is available; its scale is inflated by
+     `sqrt(warmupSize / earlyWarmupSize)` and rebuilt from the retained
+     `warmupMeans` on `setState`. Normalising by the warmup window-mean
+     dispersion instead of the point MAD keeps periodic baselines quiet while
+     preserving sustained level shifts that adaptive rolling baselines absorb;
    - **gated regime-shift view** (`regimeView` config): promotes the clipped
      log anchored z only when it clears a relative margin:
      `regimeSignal = min(log1p(regimeZ), clip)`,
@@ -169,7 +173,10 @@ core/src/
      (`novelty` is bounded in `[0, 1]`, `neighbor` is a non-negative
      distance passed through `log1p`), gated with the capped view, the kNN
      novelty view, the polynomial residual view and the anchored regime-shift
-     view above;
+     view above; every internal channel z-score (`point`, `diff`, `seasonal`,
+     `seasonalDiff` and all collective channels) is saturated at `1e6`
+     before scoring so no channel can dominate through log-scale overflow;
+     the returned signal clamps the same fields identically;
    - `grade = 1 - exp(-score)`;
    - `percentile` = causal average percentile rank over the last
      `calibrationWindow` (default 8192) raw scores, tie-broken with `grade`
@@ -215,15 +222,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 441 tests across 3 packages (core 408, node 18, web 15),
+- **Unit**: 447 tests across 3 packages (core 414, node 18, web 15),
   no module mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.57% stmts / 98.43% branch / 100% funcs / 99.75% lines; node 97.58 / 96.19 / 100 / 100; web
+- **Coverage**: core 99.57% stmts / 98.45% branch / 100% funcs / 99.75% lines; node 97.58 / 96.19 / 100 / 100; web
   99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (68.28 / 62.26 / 72.47) and
-  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4308, VUS-ROC
-  0.8575, rank 1/33)
+- **Benchmark**: NAB harness in `benchmarks/nab/` (68.44 / 62.42 / 72.57) and
+  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4456, VUS-ROC
+  0.8597, rank 1/33)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

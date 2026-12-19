@@ -600,7 +600,7 @@ export class RobustResidualDetector {
     if (!Number.isFinite(value) || this.pointWindow.size < this.config.minHistory) return 0
     const med = this.pointWindow.median()
     const scale = this.pointWindow.robustScale()
-    return Math.abs(value - med) / scale
+    return Math.min(Math.abs(value - med) / scale, 1e6)
   }
 
   /**
@@ -639,7 +639,7 @@ export class RobustResidualDetector {
     if (this.pointWindow.size >= this.config.minHistory) {
       const med = this.pointWindow.median()
       const scale = this.pointWindow.robustScale()
-      pointZ = Math.abs(value - med) / scale
+      pointZ = Math.min(Math.abs(value - med) / scale, 1e6)
     }
 
     // First-difference robust z.
@@ -649,7 +649,7 @@ export class RobustResidualDetector {
       if (this.diffWindow.size >= this.config.minHistory) {
         const med = this.diffWindow.median()
         const scale = this.diffWindow.robustScale()
-        diffZ = Math.abs(delta - med) / scale
+        diffZ = Math.min(Math.abs(delta - med) / scale, 1e6)
       }
       this.diffWindow.push(delta)
     }
@@ -679,14 +679,19 @@ export class RobustResidualDetector {
         const baseline = median(history)
         const residual = value - baseline
         if (this.residualWindow.size >= this.config.minHistory) {
-          seasonalZ = Math.abs(residual - this.residualWindow.median()) / this.residualWindow.robustScale()
+          seasonalZ = Math.min(
+            Math.abs(residual - this.residualWindow.median()) / this.residualWindow.robustScale(),
+            1e6,
+          )
         }
         // A sampled long-horizon window complements the fast window: it spans
         // several times the base window so sustained anomalies cannot inflate
         // the scale quickly, while the fast window preserves onset accuracy.
         if (this.longResidualWindow.size >= this.config.minHistory) {
-          const longZ =
-            Math.abs(residual - this.longResidualWindow.median()) / this.longResidualWindow.robustScale()
+          const longZ = Math.min(
+            Math.abs(residual - this.longResidualWindow.median()) / this.longResidualWindow.robustScale(),
+            1e6,
+          )
           if (longZ > seasonalZ) seasonalZ = longZ
         }
         this.residualWindow.push(residual)
@@ -697,7 +702,7 @@ export class RobustResidualDetector {
         if (this.seasonalDiffWindow.size >= this.config.minHistory) {
           const med = this.seasonalDiffWindow.median()
           const scale = this.seasonalDiffWindow.robustScale()
-          seasonalDiffZ = Math.abs(sdiff - med) / scale
+          seasonalDiffZ = Math.min(Math.abs(sdiff - med) / scale, 1e6)
         }
         this.seasonalDiffWindow.push(sdiff)
       }

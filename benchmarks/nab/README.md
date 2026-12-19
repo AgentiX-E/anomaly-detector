@@ -49,15 +49,15 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 
 | Profile | Score |
 |---------|------:|
-| Standard | **68.28** |
-| Reward Low FP | **62.26** |
-| Reward Low FN | **72.47** |
+| Standard | **68.44** |
+| Reward Low FP | **62.42** |
+| Reward Low FN | **72.57** |
 
-Raw-score self-metrics (52 anomaly-bearing series): AP 0.2426, AUC 0.6329,
-F1best 0.3032, RF1 0.2679, PA-F1 0.9314. Calibrated-percentile self-metrics:
-AP 0.1900, AUC 0.6013, F1best 0.2773, RF1 0.2148, PA-F1 0.9286 (the raw
-PA-F1 trade-off is analysed in `docs/BENCHMARK.md` Section 4.9, and the raw
-RF1 / calibrated RF1 trade-off in Section 4.8).
+Raw-score self-metrics (52 anomaly-bearing series): AP 0.2434, AUC 0.6329,
+F1best 0.3041, RF1 0.2698, PA-F1 0.9313. Calibrated-percentile self-metrics:
+AP 0.1912, AUC 0.6027, F1best 0.2791, RF1 0.2146, PA-F1 0.9270 (the raw
+PA-F1 / calibrated RF1 trade-offs are analysed in `docs/BENCHMARK.md`
+Sections 4.9 and 4.10).
 
 Current default channel weights: `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.2, trend=0.05, novelty=5,
@@ -69,14 +69,18 @@ five-scale causal subsequence kNN `knn` (scales `64/4/512, 128/4/256,
 channel `poly={windowLength:64, degree:2, scaleWindow:512, minHistory:32}`
 with gated polynomial residual view `polyView={scale:0.5, margin:0.5,
 clip:4}`, and the causal anchored regime-shift channel
-`regime={warmupSize:1024, windowLength:64}` with gated regime-shift view
-`regimeView={scale:0.6, margin:0.35, clip:5}` (see `docs/BENCHMARK.md`
-Section 4.2 for the neighbour/trend selection table, Section 4.5 for the
-causal window-subspace residual channel, Section 4.6 for the capped
-collective view, Section 4.7 for the multi-scale kNN channel and gated
-novelty view, Section 4.8 for the local polynomial residual channel and
-gated polynomial residual view and Section 4.9 for the anchored
-regime-shift channel and gated regime-shift view).
+`regime={warmupSize:1024, windowLength:64}` (frozen full anchor plus the
+deterministic provisional half-warmup anchor frozen at 512 samples, scale
+inflated by `sqrt(1024/512)`) with gated regime-shift view
+`regimeView={scale:0.6, margin:0.35, clip:5}`; all internal channel
+z-scores are saturated consistently at `1e6` before scoring (see
+`docs/BENCHMARK.md` Section 4.2 for the neighbour/trend selection table,
+Section 4.5 for the causal window-subspace residual channel, Section 4.6
+for the capped collective view, Section 4.7 for the multi-scale kNN channel
+and gated novelty view, Section 4.8 for the local polynomial residual
+channel and gated polynomial residual view, Section 4.9 for the anchored
+regime-shift channel and gated regime-shift view and Section 4.10 for the
+internal saturation clamp fix and provisional half-warmup anchor).
 
 Reference submissions on the same scorer: Random Cut Forest 51.7 / 38.4 /
 59.7; CAD OSE leaderboard entry 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4

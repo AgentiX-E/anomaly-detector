@@ -16,7 +16,8 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 
 | Detector (ours) | Standard | Reward Low FP | Reward Low FN |
 |-----------------|---------:|--------------:|--------------:|
-| `anomaly-detector` (current: robust + context + multi-scale prototype novelty + neighbour/trend + causal subspace residual + capped collective view + multi-scale subsequence kNN / gated kNN view + causal local polynomial residual / gated polynomial residual view + causal anchored regime-shift channel / gated regime-shift view, `context.windowHistory=8192`) | **68.28** | **62.26** | **72.47** |
+| `anomaly-detector` (current: previous stack + internal channel z-saturation clamp fix + provisional half-warmup regime anchor) | **68.44** | **62.42** | **72.57** |
+| Previous iteration (causal anchored regime-shift channel + gated regime-shift view) | 68.28 | 62.26 | 72.47 |
 | Previous iteration (causal local polynomial residual + gated polynomial residual view) | 68.16 | 62.09 | 72.38 |
 | Previous iteration (multi-scale subsequence kNN + gated kNN view) | 68.13 | 61.98 | 72.37 |
 | Previous iteration (capped collective view) | 67.76 | 61.50 | 72.12 |
@@ -29,8 +30,9 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 | Previous iteration (causal percentile only) | 54.39 | 47.05 | 59.62 |
 | Original released baseline (z capped at 1e6, raw score) | 1.67 | — | 2.22 |
 
-Best threshold raw score: all three profiles select tp=250, fp=134 at
-threshold=0.999723 (previous iteration: tp=241, fp=135). The jump from 1.67 to
+Best threshold raw score: all three profiles select tp=254, fp=134 at
+threshold=0.999723 (previous iteration: tp=250, fp=134; before that tp=241,
+fp=135). The jump from 1.67 to
 54.39 came from **causal percentile calibration** (Section 4); context
 channels added +4.26 Standard, the causal single-scale prototype-novelty
 channel added +6.00 Standard, the multi-scale fuzzy-ART ensemble added a
@@ -66,8 +68,15 @@ F1best 0.2973 -> 0.3032, raw RF1 0.2644 -> 0.2679 and raw PA-F1 0.9366 ->
 0.9314 while improving both sides of the threshold (tp 241 -> 250, fp 135 ->
 134) and raising TSB-AD-U raw VUS-PR 0.3919 -> 0.4308; calibrated AP moved
 0.1771 -> 0.1900 and every calibrated self-metric improved as well (raw
-PA-F1 trade-off analysed in Section 4.9). All channels use past observations
-only.
+PA-F1 trade-off analysed in Section 4.9), and the **internal z-saturation
+clamp fix plus provisional half-warmup regime anchor** (Section 4.10) added
++0.16 Standard / +0.16 Low FP / +0.10 Low FN with raw AP 0.2426 -> 0.2434,
+raw AUC 0.6329 -> 0.6329, raw F1best 0.3032 -> 0.3041, raw RF1 0.2679 ->
+0.2698 and raw PA-F1 0.9314 -> 0.9313 while improving both sides of the
+threshold (tp 250 -> 254, fp 134 -> 134) and raising TSB-AD-U raw VUS-PR
+0.4308 -> 0.4456; calibrated AP moved 0.1900 -> 0.1912 (calibrated RF1
+0.2148 -> 0.2146 and PA-F1 0.9286 -> 0.9270 trade-offs recorded in Section
+4.10). All channels use past observations only.
 
 ### NAB published leaderboard (for context)
 
@@ -77,7 +86,7 @@ only.
 | ARTime (markNZed/ARTimeNAB.jl) | 74.9 | 65.1 | 80.4 |
 | Numenta HTM (NuPIC) | 70.5-69.7 | 62.6-61.7 | 75.2-74.2 |
 | CAD OSE (smirmik/CAD) | 69.9 | 67.0 | 73.2 |
-| **anomaly-detector (ours)** | **68.28** | **62.26** | **72.47** |
+| **anomaly-detector (ours)** | **68.44** | **62.42** | **72.57** |
 | earthgecko Skyline | 58.2 | 46.2 | 63.9 |
 | KNN CAD | 58.0 | 43.4 | 64.8 |
 | Relative Entropy | 54.6 | 47.6 | 58.8 |
@@ -93,9 +102,9 @@ only.
 We rank **4th of 15** published rows on all three profiles (Standard, Low
 FP, Low FN), above Skyline, KNN CAD, Relative Entropy, RCF, Twitter ADVec,
 Windowed Gaussian, Etsy Skyline, Bayesian Changepoint and EXPoSE. Gap to the
-best published entry (ARTime): -6.62 Standard (-8.8% relative), -2.84 Low
-FP, -7.93 Low FN. Gap to the best reproducible open-source entry (CAD OSE):
--1.62 Standard, -4.74 Low FP, -0.73 Low FN.
+best published entry (ARTime): -6.46 Standard (-8.6% relative), -2.68 Low
+FP, -7.83 Low FN. Gap to the best reproducible open-source entry (CAD OSE):
+-1.46 Standard, -4.58 Low FP, -0.63 Low FN.
 
 Comparability caveat: reading `ARTime.jl` and `AdaptiveResonanceCompact.jl`
 shows that ARTime's reference detector normalizes each series with the
@@ -115,8 +124,8 @@ detector's unbounded `score`; `cal` is the cross-series calibrated
 
 | Detector | n | AP | AUC | F1best | RF1 | PA-F1 |
 |----------|--:|-----:|------:|-------:|------:|------:|
-| **anomaly-detector (raw `score`)** | 52 | **0.2426** | **0.6329** | **0.3032** | **0.2679** | 0.9314 |
-| anomaly-detector (calibrated `percentile`) | 52 | 0.1900 | 0.6013 | 0.2773 | 0.2148 | 0.9286 |
+| **anomaly-detector (raw `score`)** | 52 | **0.2434** | **0.6329** | **0.3041** | **0.2698** | 0.9313 |
+| anomaly-detector (calibrated `percentile`) | 52 | 0.1912 | 0.6027 | 0.2791 | 0.2146 | 0.9270 |
 | Random Cut Forest | 52 | 0.2099 | 0.6047 | 0.2644 | 0.2488 | **0.9575** |
 | Numenta HTM | 52 | 0.1881 | 0.5189 | 0.2671 | 0.2808 | 0.9287 |
 | Windowed Gaussian | 52 | 0.1724 | — | — | — | — |
@@ -128,7 +137,7 @@ detector's unbounded `score`; `cal` is the cross-series calibrated
 metric sweep only run for RCF/Numenta). Interpret with care:
 
 - Raw `score` wins AP, AUC, F1best and RF1 among the measured rows; Numenta
-  HTM keeps the highest RF1 (0.2808 vs 0.2679) and RCF the highest PA-F1
+  HTM keeps the highest RF1 (0.2808 vs 0.2698) and RCF the highest PA-F1
   (0.9575), but raw score loses badly on NAB's official score because raw
   scores are unbounded and not comparable across series: outside-window
   spikes in bursty series occupy the global top tail.
@@ -157,7 +166,8 @@ metric sweep only run for RCF/Numenta). Interpret with care:
 | Capped collective view (`cap=4, margin=0.3`) | 67.76 | 0.2335 | 0.6221 | 0.2944 | 0.2669 | 0.9392 |
 | Multi-scale subsequence kNN channel + gated kNN view (`scale=0.82, margin=0.52`) | 68.13 | 0.2360 | 0.6240 | 0.2954 | 0.2647 | 0.9366 |
 | Causal local polynomial residual channel + gated polynomial residual view (`scale=0.5, margin=0.5, clip=4`) | 68.16 | 0.2367 | 0.6267 | 0.2973 | 0.2644 | 0.9366 |
-| Causal anchored regime-shift channel + gated regime-shift view (`warmupSize=1024, windowLength=64, scale=0.6, margin=0.35, clip=5`) | **68.28** | **0.2426** | **0.6329** | **0.3032** | **0.2679** | 0.9314 |
+| Causal anchored regime-shift channel + gated regime-shift view (`warmupSize=1024, windowLength=64, scale=0.6, margin=0.35, clip=5`) | 68.28 | 0.2426 | 0.6329 | 0.3032 | 0.2679 | 0.9314 |
+| Internal z-saturation clamp fix + provisional half-warmup regime anchor (`sqrt(2)` scale inflation) | **68.44** | **0.2434** | **0.6329** | **0.3041** | **0.2698** | 0.9313 |
 
 `*` raw unbounded score passed into NAB sweep — demonstrates the score
 calibration issue rather than model quality. Calibrated-percentile AP moved
@@ -170,9 +180,12 @@ calibrated AP to 0.1769 while raising the official reward by +13.74 Standard
 over the percentile-only baseline (54.39 -> 68.13; trade-off in Section 4.7),
 the gated polynomial residual view moved calibrated AP to 0.1771 while raising
 the official reward to 68.16 (+13.77 Standard over the baseline; trade-off in
-Section 4.8), and the gated regime-shift view moved calibrated AP to 0.1900
+Section 4.8), the gated regime-shift view moved calibrated AP to 0.1900
 while raising the official reward to 68.28 (+13.89 Standard over the baseline;
-trade-off in Section 4.9).
+trade-off in Section 4.9), and the internal z-saturation clamp fix plus
+provisional half-warmup anchor moved calibrated AP to 0.1912 while raising
+the official reward to 68.44 (+14.05 Standard over the baseline; trade-off in
+Section 4.10).
 
 ## 4. Calibration experiments
 
@@ -1050,16 +1063,155 @@ CSVs we exceed Sub-PCA on 184/350 series, KShapeAD on 194/350 and POLY on
 algorithms with whole-series lookahead, while our detector is strictly causal
 streaming.
 
-**Tests.** `regime.test.ts` (22 tests) covers configuration validation and
+**Tests.** `regime.test.ts` (22 tests at this checkpoint, 26 after Section
+4.10 adds provisional-anchor coverage) covers configuration validation and
 defensive copies, a NumPy/pandas-matched warmup-plus-shift fixture, MAD -> IQR
 -> population-std -> unit fallbacks, fewer-than-8-means silence, deferred
 anchors restored mid-stream, clamping/non-finite handling, reset, full/mid/
 partial state round-trips, malformed/oversized/legacy snapshot sanitisation,
 and detector integration of the gated formula in active and inactive regimes
 plus `regimeView.scale=0` isolation. `regime.ts` reaches 100%
-statement/branch/function/line coverage; the core package is 99.57 / 98.43 /
-100 / 99.75 (36 files, 408 tests; 441 tests across the workspace) with no
+statement/branch/function/line coverage; the core package is 99.57 / 98.45 /
+100 / 99.75 (36 files, 414 tests; 447 tests across the workspace) with no
 mocks.
+
+### 4.10 Internal z-saturation clamp fix and provisional half-warmup regime anchor
+
+**Root-cause audit: inconsistent internal channel saturation.** The
+`RobustResidualDetector` contract states every channel z-score is clamped to
+`1e6` before scaling, and `clampFinite` enforced that on the returned
+`RobustSignal` fields and on the collective channels (`windowMean`, `shape`,
+`trend`, `subspace`, `knn`, `poly`, `regime`). A code audit found that the
+four core residual channels (`pointZ`, `diffZ`, `seasonalZ`,
+`seasonalDiffZ`) and `deviationZ()` were **not** clamped internally before
+`log1p` entered `linearTotal`/`cappedTotal`; they were only clamped when
+returned. On degenerate or near-constant windows (robust scale floor `1e-9`)
+raw deviations reached `1e9-1e16`, so `log1p(z)` kept growing far past
+`log1p(1e6)` and could dominate within-series ordering for isolated spikes.
+Diagnostic counts on the TSB-AD-U signal cache (`z >= 1e5`) confirmed
+real-world exposure: `polyZ 105,558` points, `seasonalZ 59,194`,
+`diffZ 60,857`, `trendZ 35,871`, `seasonalDiffZ 24,383`, `windowMeanZ
+3,003`, `pointZ 2,629` and `shapeZ 648`. The fix clamps each internal
+deviation to `[0, 1e6]` in `deviationZ`, `pointZ`, `diffZ`, `seasonalZ`
+(including the long-horizon residual) and `seasonalDiffZ`, matching the
+public return fields and collective channels. After the fix, an independent
+NumPy composition of the TypeScript signals matches the TypeScript score to
+floating-point tolerance (max diff `4.44e-16`; previously the OPPORTUNITY
+series `843_...` at index 114 differed by `7.495` vs `6.217`).
+
+**Provisional half-warmup anchor.** The anchored regime channel freezes its
+full anchor at `warmupSize=1024`, so sustained platforms that start between
+sample 512 and 1024 (e.g. early OPPORTUNITY shifts) were silent. The channel
+now derives an `earlyAnchorPlan(config)`: `earlyWarmup = floor(warmupSize/2)`,
+`meansCount = earlyWarmup - windowLength + 1`, enabled only when
+`earlyWarmup >= windowLength` and `meansCount >= 8`. At
+`count == earlyWarmup` it freezes `center = median(first meansCount window
+means)` and `scale = robustScale(first meansCount window means)` (MAD -> IQR ->
+population std -> 1.0), inflating the scale by
+`sqrt(warmupSize / earlyWarmup)` (`sqrt(2)` at defaults) to compensate for the
+smaller sample. From `earlyWarmup + 1` until `warmupSize` it emits
+`min(|mean - center| / (scale * inflation), 1e6)`; after the full anchor
+freezes it switches to the full anchor exactly as before. The provisional
+anchor adds no persisted fields: `setState` rebuilds it deterministically
+from the retained `warmupMeans` when `count >= earlyWarmup` and enough early
+means survive, and malformed snapshots with too few early means fall through
+silently to the full anchor. Constant streams stay at zero and `deviationZ`
+stays bounded.
+
+**Ablation and rejected alternatives.** All TSB rows are full 350-series
+`fast_vus` raw VUS-PR means; NAB rows are official sweeper results on the
+percentile profile. The clamp fix alone was accepted first (0.441631, NAB
+68.44 / 62.42 / 72.57), then the provisional anchor was evaluated on top.
+
+| Variant | Full TSB raw VUS-PR | NAB Standard / Low FP / Low FN | Decision |
+|---------|--------------------:|-------------------------------:|----------|
+| Previous commit (Section 4.9 stack) | 0.4308 | 68.28 / 62.26 / 72.47 | reference |
+| Internal z clamp fix only (`1e6` for point/diff/seasonal/seasonalDiff) | 0.441631 | 68.44 / 62.42 / 72.57 | **accepted** (bug fix; +0.0108 TSB, NAB non-regression) |
+| Clamp fix + provisional anchor `p512/1.414` (implemented `sqrt(2)`) | **0.445562** | **68.44 / 62.42 / 72.57** | **accepted** (+0.0039 TSB, NAB neutral) |
+| `p512/1.5` / `p512/1.6` | 0.445564 / 0.445614 | 68.44 / 62.42 / 72.57 | plateau; `sqrt(2)` chosen for sample-size rationale |
+| `p512/1.0` / `p512/2.0` / `p512/3.0` / `p512/4.0` | 0.444380 / 0.445472 / 0.444815 / 0.444427 | — | below selected |
+| `p384/2.0`, `p384/3.0`, `p640/1.0`, `p640/2.0`, `p768/1.0`, `p768/2.0` | 0.443099 / 0.443032 / 0.444667 / 0.444298 / 0.442929 / 0.442617 | — | below selected |
+| Twin max anchors (`max(z1024, z512)` / `max(z1024, z384)`) | 0.437970 / 0.439154 | — | rejected (lower) |
+| Provisional warmup 384 or 768 (no full-window scaling) | 0.435598 / 0.444187 | — | rejected (lower) |
+| Global internal z cap `100` (all channels) | higher | 66.61 / 58.90 / 72.25 (tp276 / fp172) | rejected (NAB collapse) |
+| Global internal z cap `1000` | higher | 67.98 / 62.32 / 72.02 (tp250 / fp126) | rejected (NAB regression) |
+| Global internal z cap `2500` / `5000` | — | 67.71 / — | rejected (NAB regression) |
+| Saturation-only cap `50` (core residual channels) | 0.446296 | 68.10 / — | rejected (NAB regression) |
+| Detrended anchor (OLS / robust slope, weights 0.25-0.75) | 0.390582-0.410994 | — | rejected (large TSB drop) |
+| Soft-threshold regime `max(0, z - th)`, `th=0.5..4.0` | 0.444335-0.439364 | — | rejected (below selected) |
+| Regime grid `warm=384/512/640/768/1280/1536`, `W=32/48/96/128` | 0.432898-0.444187 | — | rejected (selected `1024/64` remains peak) |
+| NAB percentile calibration `W=4096` / `W=16384`, larger `eps` | — | 66.23 / 67.56 / lower | rejected (selected `W=8192`) |
+
+The selected row was confirmed end-to-end by both official harnesses: NAB
+percentile is **68.44 / 62.42 / 72.57** (tp 254 / fp 134 at threshold
+0.999723), raw self-metrics AP `0.2434`, AUC `0.6329`, F1best `0.3041`, RF1
+`0.2698`, PA-F1 `0.9313`; calibrated-percentile self-metrics AP `0.1912`,
+AUC `0.6027`, F1best `0.2791`, RF1 `0.2146`, PA-F1 `0.9270`. Full
+TSB-AD-U raw metrics: VUS-PR **0.4456**, VUS-ROC **0.8597**, AUC-PR
+**0.3855**, AUC-ROC **0.8096**; percentile VUS-PR **0.2882**, VUS-ROC
+**0.8350**, AUC-PR **0.2364**, AUC-ROC **0.7827** (`--verify 3` confirms
+exact official VUS agreement on both fields). Every raw and percentile
+TSB-AD-U metric improves over 0.4308 / 0.8575 / 0.3702 / 0.8070 and 0.2825 /
+0.8346 / 0.2301 / 0.7816. Calibrated PA-F1 moves 0.9286 -> 0.9270 and
+calibrated RF1 0.2148 -> 0.2146 (PA-F1/RF1 trade-offs transparently
+recorded; raw AP and AUC improve).
+
+**Per-family effect** (full 350-series TSB-AD-U official per-series CSV;
+mean per-series VUS-PR, previous commit 0.4308 -> current 0.4456):
+
+| Family | Series | Prev VUS-PR | Current VUS-PR | Delta |
+|--------|-------:|------------:|---------------:|------:|
+| Exathlon | 30 | 0.8465 | 0.9587 | +0.1122 |
+| OPPORTUNITY | 27 | 0.5897 | 0.6475 | +0.0578 |
+| MSL | 7 | 0.5822 | 0.6032 | +0.0210 |
+| SMAP | 17 | 0.5179 | 0.5278 | +0.0099 |
+| NEK | 8 | 0.6767 | 0.6790 | +0.0023 |
+| NAB | 23 | 0.3393 | 0.3409 | +0.0016 |
+| SMD | 33 | 0.5827 | 0.5835 | +0.0008 |
+| SWaT | 1 | 0.1023 | 0.1026 | +0.0003 |
+| Stock | 8 | 0.8074 | 0.8074 | 0.0000 |
+| Daphnet | 1 | 0.0411 | 0.0411 | 0.0000 |
+| TAO | 2 | 0.9985 | 0.9985 | 0.0000 |
+| CATSv2 | 1 | 0.3296 | 0.3296 | 0.0000 |
+| MITDB | 7 | 0.1609 | 0.1609 | -0.0000 |
+| MGAB | 8 | 0.0072 | 0.0072 | -0.0000 |
+| SED | 2 | 0.1491 | 0.1491 | -0.0000 |
+| UCR | 70 | 0.1720 | 0.1720 | -0.0000 |
+| LTDB | 8 | 0.4347 | 0.4346 | -0.0000 |
+| SVDB | 18 | 0.2216 | 0.2215 | -0.0001 |
+| YAHOO | 30 | 0.5662 | 0.5657 | -0.0004 |
+| Power | 1 | 0.2242 | 0.2232 | -0.0009 |
+| WSD | 20 | 0.1391 | 0.1381 | -0.0010 |
+| IOPS | 15 | 0.3553 | 0.3538 | -0.0015 |
+| TODS | 13 | 0.6840 | 0.6766 | -0.0074 |
+
+Aggregate gain is `+0.014771` (`0.430790 -> 0.445562`, `+3.43%` relative);
+54 series improve, 72 decline and 224 tie within `1e-6`. Clamp-fix gains
+concentrate on Exathlon (`+0.1122`, four series `+0.59`) and the provisional
+anchor on OPPORTUNITY (`+0.0531` of its `+0.0578` total) and MSL (`+0.0123`),
+while TODS (`-0.0074`) and small `-0.001..-0.0001` drifts are the main
+costs.
+
+**Leaderboard.** Mean VUS-PR **0.4456** is **1st of 33 entries** on the
+TSB-AD-U leaderboard, leading Sub-PCA (0.4234) by **+0.0222** (+5.2%
+relative), KShapeAD (0.4008) by +0.0448, POLY (0.3898) by +0.0558,
+Series2Graph (0.3881) by +0.0575, MOMENT (FT) (0.3857) by +0.0599, MOMENT
+(ZS) (0.3790) by +0.0665 and KMeansAD (0.3664) by +0.0791. Against official
+per-series CSVs we beat Sub-PCA on **188/350** series (up from 184),
+KShapeAD on **197/350** (up from 194) and POLY on **192/350** (up from 186).
+We lead Sub-PCA on 14 of 23 families (largest: YAHOO +0.4288, Power +0.1472,
+TODS +0.1372, SMD +0.1350, IOPS +0.1266, SED +0.1177, MSL +0.0960, Exathlon
++0.0321) and remain behind on 9: Daphnet (-0.3809), SVDB (-0.3008), SWaT
+(-0.2902), OPPORTUNITY (-0.2664), NEK (-0.2262), MITDB (-0.2019), LTDB
+(-0.1212), NAB (-0.0949) and Stock (-0.0324).
+
+**Tests.** Six new unit tests (4 in `regime.test.ts`, 2 in `robust.test.ts`)
+cover the clamped internal point/diff/seasonal scores, provisional-anchor
+freeze/switch boundary, early-mean gating, missing-mean fallback, state
+rebuild determinism, constant streams and `deviationZ` saturation. Suite:
+414 core tests / 447 workspace tests; `regime.ts` 100% in all four coverage
+dimensions; core package 99.57% statements / 98.45% branches / 100% functions
+/ 99.75% lines with no mocks.
 
 ## 5. TSB-AD-U results
 
@@ -1074,10 +1226,10 @@ computed with the vectorized exact implementation in
 
 | Metric | Baseline raw score (multi-scale novelty) | Previous commit raw score | Current raw score | Current percentile |
 |--------|-----------------------------------------:|--------------------------:|------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.3919 | **0.4308** | 0.2825 |
-| VUS-ROC | 0.7673 | 0.8449 | **0.8575** | 0.8346 |
-| AUC-PR | 0.2167 | 0.3348 | **0.3702** | 0.2301 |
-| AUC-ROC | 0.7082 | 0.7934 | **0.8070** | 0.7816 |
+| VUS-PR | 0.2476 | 0.4308 | **0.4456** | 0.2882 |
+| VUS-ROC | 0.7673 | 0.8575 | **0.8597** | 0.8350 |
+| AUC-PR | 0.2167 | 0.3702 | **0.3855** | 0.2364 |
+| AUC-ROC | 0.7082 | 0.8070 | **0.8096** | 0.7827 |
 
 The raw `score` is the primary ranking output (within-series ordering
 preserved); `percentile` is the causal cross-series calibration output. The
@@ -1103,7 +1255,12 @@ channel with gated regime-shift view (Section 4.9) then lifted raw VUS-PR to
 **0.4308** (+0.0389, +9.9% relative), raw VUS-ROC to **0.8575**, AUC-PR to
 **0.3702**, AUC-ROC to **0.8070**, and improved every percentile metric as
 well: VUS-PR 0.2652 -> 0.2825, VUS-ROC 0.8204 -> 0.8346, AUC-PR 0.2119 ->
-0.2301, AUC-ROC 0.7672 -> 0.7816.
+0.2301, AUC-ROC 0.7672 -> 0.7816. The internal z-saturation clamp fix and
+provisional half-warmup anchor (Section 4.10) then lifted raw VUS-PR to
+**0.4456** (+0.0148, +3.43% relative), VUS-ROC to **0.8597**, AUC-PR to
+**0.3855**, AUC-ROC to **0.8096**, and every percentile metric:
+VUS-PR 0.2825 -> **0.2882**, VUS-ROC 0.8346 -> **0.8350**, AUC-PR 0.2301 ->
+**0.2364**, AUC-ROC 0.7816 -> **0.7827**.
 
 ### TSB-AD-U leaderboard context
 
@@ -1112,7 +1269,7 @@ Averaging the 32 official algorithm columns in the pinned TSB-AD repository
 
 | Rank | Algorithm | Mean VUS-PR | Access pattern |
 |-----:|-----------|------------:|----------------|
-| 1 | **anomaly-detector (ours)** | **0.4308** | **strictly causal streaming** |
+| 1 | **anomaly-detector (ours)** | **0.4456** | **strictly causal streaming** |
 | 2 | Sub-PCA | 0.4234 | batch, whole-series window PCA |
 | 3 | KShapeAD | 0.4008 | batch, k-Shape clustering |
 | 4 | POLY | 0.3898 | batch, polynomial approximation |
@@ -1132,43 +1289,45 @@ Averaging the 32 official algorithm columns in the pinned TSB-AD repository
 | 18 | OmniAnomaly | 0.2914 | deep stochastic RNN |
 
 Our raw-score VUS-PR places **1st of 33** entries on this split: we lead
-Sub-PCA by +0.0074 (+1.7% relative), KShapeAD by +0.0300, POLY by +0.0410,
-Series2Graph by +0.0427, MOMENT (FT) by +0.0451, MOMENT (ZS) by +0.0518,
-KMeansAD by +0.0644 and every remaining official algorithm (USAD, Sub-KNN,
-MatrixProfile, SAND, CNN, LSTMAD, SR, TimesFM, IForest, OmniAnomaly), up from
-3rd at the 0.3919 checkpoint, 5th at 0.3862, 13th at 0.3425, 16th at 0.2987,
-17th at 0.2943 and 25th/33 for the 0.2476 baseline. Against the official
-per-series CSV we beat Sub-PCA on 184/350 series, KShapeAD on 194/350 and
-POLY on 186/350; 161/350 series improve over the 0.3919 checkpoint (68 tie,
-132 decline). Remaining per-family deficits relative to Sub-PCA still
-concentrate on long periodic human-activity and facility series
-(OPPORTUNITY: ours 0.5897 vs 0.9139; SVDB 0.2216 vs 0.5223; Exathlon 0.8465
-vs 0.9266; NAB 0.3393 vs 0.4358; NEK/MITDB/LTDB), while our detector leads on
-YAHOO, UCR, SMD, TODS, Stock, IOPS and other families. Causality caveat:
-official leaderboard entries are mostly batch/offline algorithms with
-full-series lookahead and per-algorithm tuning, while our score is produced
-online with past observations only; next-step replication plans for Sub-PCA
-(phase-aligned window PCA, eigenvalue-tail weighting and more components) and
-KShapeAD/SAND (k-Shape/SBD centroid prototypes), plus Stock/SED drift
-protection for the new anchor, are tracked in `docs/RESEARCH.md`.
+Sub-PCA by **+0.0222** (**+5.2%** relative), KShapeAD by +0.0448, POLY by
++0.0558, Series2Graph by +0.0575, MOMENT (FT) by +0.0599, MOMENT (ZS) by
++0.0665, KMeansAD by +0.0791 and every remaining official algorithm (USAD,
+Sub-KNN, MatrixProfile, SAND, CNN, LSTMAD, SR, TimesFM, IForest,
+OmniAnomaly), up from 3rd at the 0.3919 checkpoint, 5th at 0.3862, 13th at
+0.3425, 16th at 0.2987, 17th at 0.2943 and 25th/33 for the 0.2476 baseline.
+Against the official per-series CSV we beat Sub-PCA on **188/350** series
+(up from 184), KShapeAD on **197/350** (up from 194) and POLY on **192/350**
+(up from 186). We lead Sub-PCA on 14 of 23 families (largest: YAHOO +0.4288,
+Power +0.1472, TODS +0.1372, SMD +0.1350, IOPS +0.1266, SED +0.1177, MSL
++0.0960, Exathlon +0.0321) and remain behind on 9: Daphnet -0.3809, SVDB
+-0.3008, SWaT -0.2902, OPPORTUNITY -0.2664 (ours 0.6475 vs 0.9139), NEK
+-0.2262, MITDB -0.2019, LTDB -0.1212, NAB -0.0949, Stock -0.0324.
+Causality caveat: official leaderboard entries are mostly batch/offline
+algorithms with full-series lookahead and per-algorithm tuning, while our
+score is produced online with past observations only; next-step replication
+plans for Sub-PCA (phase-aligned window PCA, eigenvalue-tail weighting and
+more components), KShapeAD/SAND (k-Shape/SBD centroid prototypes), the
+remaining OPPORTUNITY/SVDB/NEK/MITDB/LTDB/NAB periodic activity-series gaps
+and Stock drift protection are tracked in `docs/RESEARCH.md`.
 
 ## 6. Performance
 
 - Full NAB scan through `createDetector()` (RRCF + robust/context/novelty +
   neighbour + subspace + capped collective view + multi-scale kNN + gated
   kNN view + local polynomial residual channel + gated polynomial residual
-  view + anchored regime-shift channel + gated regime-shift view + percentile):
-  71.1 s for 365,558 points on a single core = **~0.195 ms/point**
+  view + anchored regime-shift channel + gated regime-shift view + provisional
+  half-warmup anchor + percentile):
+  72.0 s for 365,558 points on a single core = **~0.197 ms/point**
   (run-to-run host variance; earlier checkpoints measured 62.7-88.4 s /
-  ~0.172-0.242 ms/point on the same harness; previous checkpoint 71.6 s /
-  ~0.196 ms/point).
+  ~0.172-0.242 ms/point on the same harness; previous checkpoint 71.1 s /
+  ~0.195 ms/point).
 - Full TSB-AD-U direct `RobustResidualDetector` scan: 18,160,361 points in
-  368.3 s wall clock (4 shards, 259.0-368.3 s per shard; 1,232.3 shard
-  CPU-seconds = ~0.068 ms/point CPU) with causal autocorrelation period
+  372.7 s wall clock (4 shards, 267.2-372.7 s per shard; 1,259.8 shard
+  CPU-seconds = ~0.069 ms/point CPU) with causal autocorrelation period
   inference, the causal subspace channel, the capped collective view, the
   multi-scale kNN channel, the local polynomial residual channel and the
-  anchored regime-shift channel enabled (previous checkpoint 370.8 s wall /
-  1,272.1 shard CPU-seconds / ~0.070 ms/point).
+  anchored regime-shift channel enabled (previous checkpoint 368.3 s wall /
+  1,232.3 shard CPU-seconds / ~0.068 ms/point).
 - Detection-only hot path (`detect()`): no forecast model is loaded.
 - Neighbour memory is bounded at `librarySize * windowLength` doubles (default
   256 × 64 = 128 KiB) and fully serializable; the context window-mean ring and
@@ -1226,7 +1385,11 @@ protection for the new anchor, are tracked in `docs/RESEARCH.md`.
   multiplicative) and scale/margin/clip; the accepted point is a NAB-strict
   Pareto improvement (tp and fp both improve) and neighbouring settings
   still preserve or improve NAB, but leaderboard numbers should still be read
-  with this selection caveat. Its anchor assumes the warmup window represents
+  with this selection caveat. The provisional half-warmup anchor (Section
+  4.10) was selected on the same full split; its factor plateau
+  (`sqrt(2)`..`1.6`, 0.4456-0.4457) and warmup variants were checked against
+  NAB, and the accepted `sqrt(2)` follows the sample-size rationale rather
+  than a fitted constant. Its anchor assumes the warmup window represents
   the normal regime; warmup anomalies or long-term drift can bias the anchor,
   and Stock/SED declined (-0.078/-0.070 family mean VUS-PR). Reported
   leaderboard rank (1st of 33 on mean raw VUS-PR) and NAB 4th of 15 therefore

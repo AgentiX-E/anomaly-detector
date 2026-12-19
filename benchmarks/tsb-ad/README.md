@@ -77,28 +77,32 @@ detector avoids the multivariate RRCF cost on 18M+ points.
 
 | Metric | Baseline raw score | Previous commit raw | Current raw score | Current percentile |
 |--------|-------------------:|--------------------:|------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.3919 | **0.4308** | 0.2825 |
-| VUS-ROC | 0.7673 | 0.8449 | **0.8575** | 0.8346 |
-| AUC-PR | 0.2167 | 0.3348 | **0.3702** | 0.2301 |
-| AUC-ROC | 0.7082 | 0.7934 | **0.8070** | 0.7816 |
+| VUS-PR | 0.2476 | 0.4308 | **0.4456** | 0.2882 |
+| VUS-ROC | 0.7673 | 0.8575 | **0.8597** | 0.8350 |
+| AUC-PR | 0.2167 | 0.3702 | **0.3855** | 0.2364 |
+| AUC-ROC | 0.7082 | 0.8070 | **0.8096** | 0.7827 |
 
 `fast_vus` matched official `get_metrics` to floating-point tolerance on all
 verified series (`--verify 3` on both fields). The current raw score ranks
 **1st of 33** entries when inserted into the pinned official TSB-AD-U
 leaderboard (32 official algorithms), up from 3rd at the 0.3919 checkpoint,
 5th at 0.3862, 13th at 0.3425, 16th at 0.2987, 17th at 0.2943 and 25th for
-the baseline. We now lead Sub-PCA (0.4234 mean VUS-PR, +0.0074), KShapeAD
-(0.4008, +0.0300), POLY (0.3898, +0.0410), Series2Graph (0.3881), MOMENT
-(FT) (0.3857), MOMENT (ZS) (0.3790), KMeansAD (0.3664), USAD (0.3612),
-Sub-KNN (0.3501), MatrixProfile (0.3496), SAND (0.3437), CNN (0.3429),
-LSTMAD (0.3250), SR, TimesFM, IForest (0.2980) and OmniAnomaly (0.2914).
-Official leaderboard entries are batch/offline methods with full-series
-lookahead; our detector is strictly causal streaming. Against official
-per-series CSVs we beat Sub-PCA on 184/350 series, KShapeAD on 194/350 and
-POLY on 186/350. The causal anchored regime-shift channel with gated
-regime-shift view (Section 4.9 of `docs/BENCHMARK.md`) lifted raw VUS-PR by
-+0.0389 (+9.9%) from 0.3919 to 0.4308 while improving all four raw and all
-four percentile metrics; the causal local polynomial residual channel with
+the baseline. We now lead Sub-PCA (0.4234 mean VUS-PR, +0.0222), KShapeAD
+(0.4008, +0.0448), POLY (0.3898, +0.0558), Series2Graph (0.3881, +0.0575),
+MOMENT (FT) (0.3857, +0.0599), MOMENT (ZS) (0.3790, +0.0665), KMeansAD
+(0.3664), USAD (0.3612), Sub-KNN (0.3501), MatrixProfile (0.3496), SAND
+(0.3437), CNN (0.3429), LSTMAD (0.3250), SR, TimesFM, IForest (0.2980) and
+OmniAnomaly (0.2914). Official leaderboard entries are batch/offline
+methods with full-series lookahead; our detector is strictly causal
+streaming. Against official per-series CSVs we beat Sub-PCA on 188/350
+series, KShapeAD on 197/350 and POLY on 192/350. The internal z-saturation
+clamp fix and provisional half-warmup regime anchor (Section 4.10 of
+`docs/BENCHMARK.md`) lifted raw VUS-PR by +0.0148 (+3.4%) from 0.4308 to
+0.4456 while improving all four raw and all four percentile metrics: the
+saturation clamp fix alone added +0.0108 to 0.4416 and the provisional
+anchor added a further +0.0039; the causal anchored regime-shift channel
+with gated regime-shift view (Section 4.9) had lifted it by +0.0389 (+9.9%)
+from 0.3919 to 0.4308; the causal local polynomial residual channel with
 gated polynomial residual view (Section 4.8) had lifted it by +0.0058
 (+1.5%) from 0.3862 to 0.3919; the multi-scale subsequence kNN channel with
 gated kNN novelty view (Section 4.7) had lifted it from 0.3425 to 0.3862

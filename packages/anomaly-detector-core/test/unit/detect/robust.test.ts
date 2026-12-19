@@ -258,6 +258,62 @@ describe('RobustResidualDetector', () => {
   })
 })
 
+describe('RobustResidualDetector — internal z saturation', () => {
+  const pointOnly = {
+    windowSize: 16,
+    minHistory: 4,
+    seasonalPeriod: 0,
+    weights: {
+      point: 1,
+      seasonal: 0,
+      diff: 0,
+      seasonalDiff: 0,
+      windowMean: 0,
+      shape: 0,
+      novelty: 0,
+      neighbor: 0,
+      trend: 0,
+      subspace: 0,
+    },
+    knnView: { scale: 0 },
+    polyView: { scale: 0 },
+    regimeView: { scale: 0 },
+  }
+
+  it('clamps internal channel z-scores before score saturation', () => {
+    const det = new RobustResidualDetector(pointOnly)
+    for (let i = 0; i < 4; i++) det.update(0, i)
+    expect(det.deviationZ(10)).toBe(1e6)
+    const sig = det.update(10, 4)
+    // Raw deviation is 10 / 1e-9 = 1e10, far above the 1e6 channel cap.
+    expect(sig.pointZ).toBe(1e6)
+    expect(sig.score).toBeCloseTo(Math.log1p(1e6), 9)
+    expect(sig.score).toBeLessThan(Math.log1p(1e10))
+  })
+
+  it('clamps internal diff and seasonal residuals before scoring', () => {
+    const pointFree = new RobustResidualDetector({
+      ...pointOnly,
+      seasonalPeriod: 2,
+      weights: { ...pointOnly.weights, point: 0, diff: 1 },
+    })
+    for (let i = 0; i < 5; i++) pointFree.update(0, i)
+    const diffSig = pointFree.update(10, 5)
+    expect(diffSig.diffZ).toBe(1e6)
+    expect(diffSig.score).toBeCloseTo(Math.log1p(1e6), 9)
+
+    const seasonal = new RobustResidualDetector({
+      ...pointOnly,
+      seasonalPeriod: 2,
+      weights: { ...pointOnly.weights, point: 0, seasonal: 1 },
+    })
+    for (let i = 0; i < 8; i++) seasonal.update(0, i)
+    const seasonalSig = seasonal.update(10, 8)
+    expect(seasonalSig.seasonalZ).toBe(1e6)
+    expect(seasonalSig.score).toBeCloseTo(Math.log1p(1e6), 9)
+  })
+})
+
 describe('RobustResidualDetector — additional branches', () => {
   it('bounds the recent-delta buffer when no cycle can be inferred', () => {
     const det = new RobustResidualDetector({ windowSize: 32, minHistory: 4 })

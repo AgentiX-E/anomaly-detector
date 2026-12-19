@@ -9,10 +9,16 @@
  * a frozen anchor preserves sensitivity to sustained level shifts that an
  * adaptive rolling baseline would absorb.
  *
+ * A provisional anchor frozen at half the warmup (`floor(warmupSize / 2)`)
+ * covers early-onset shifts until the full warmup anchor is available. Its
+ * scale is inflated by `sqrt(warmupSize / earlyWarmup)` to account for the
+ * smaller sample used to estimate it; the provisional anchor is recomputed
+ * deterministically from the retained warmup means when restoring state.
+ *
  * At sample t the channel emits the robust z-score of the trailing
  * `windowLength` mean against the median of the warmup window means divided by
  * their MAD-based scale (with IQR and standard-deviation fallbacks). The
- * output is zero before the anchor is frozen and clamped to `[0, 1e6]`.
+ * output is zero before an anchor is available and clamped to `[0, 1e6]`.
  * All statistics use past and current observations only and the channel state
  * is fully serialisable.
  *
@@ -134,6 +140,33 @@ function robustAnchor(values: number[]): { center: number; scale: number } {
   return { center, scale }
 }
 
+interface EarlyAnchorPlan {
+  enabled: boolean
+  /** Sample count at which the provisional anchor freezes. */
+  warmupSize: number
+  /** Number of warmup window means available at that point. */
+  meansCount: number
+  /** Sample-size correction applied to the provisional scale (>= 1). */
+  inflation: number
+}
+
+/**
+ * Derive the provisional half-warmup anchor plan. The anchor is enabled only
+ * when the early warmup contains at least 8 trailing window means; otherwise
+ * the channel stays silent until the main anchor freezes.
+ */
+function earlyAnchorPlan(config: RegimeShiftConfig): EarlyAnchorPlan {
+  const warmupSize = Math.floor(config.warmupSize / 2)
+  const meansCount = warmupSize - config.windowLength + 1
+  const enabled = warmupSize >= config.windowLength && meansCount >= 8
+  return {
+    enabled,
+    warmupSize,
+    meansCount,
+    inflation: enabled ? Math.sqrt(config.warmupSize / warmupSize) : 1,
+  }
+}
+
 /**
  * Causal anchored regime-shift channel.
  */
@@ -146,6 +179,9 @@ export class AnchoredRegimeChannel {
   private anchorReady = false
   private anchorCenter = 0
   private anchorScale = 0
+  private earlyAnchorReady = false
+  private earlyAnchorCenter = 0
+  private earlyAnchorScale = 0
   private count = 0
   private lastZ = 0
 
@@ -182,6 +218,19 @@ export class AnchoredRegimeChannel {
       const mean = sum / length
       if (this.count <= this.config.warmupSize) {
         this.warmupMeans.push(mean)
+        const early = earlyAnchorPlan(this.config)
+        if (early.enabled && this.count === early.warmupSize) {
+          if (this.warmupMeans.length >= early.meansCount) {
+            const anchor = robustAnchor(this.warmupMeans.slice(0, early.meansCount))
+            this.earlyAnchorReady = true
+            this.earlyAnchorCenter = anchor.center
+            this.earlyAnchorScale = anchor.scale
+          } else {
+            this.earlyAnchorReady = false
+            this.earlyAnchorCenter = 0
+            this.earlyAnchorScale = 0
+          }
+        }
         if (this.count === this.config.warmupSize) {
           this.anchorReady = true
           if (this.warmupMeans.length >= 8) {
@@ -191,6 +240,13 @@ export class AnchoredRegimeChannel {
           } else {
             this.anchorCenter = 0
             this.anchorScale = 0
+          }
+        }
+        if (early.enabled && this.earlyAnchorReady && this.count > early.warmupSize) {
+          const deviation =
+            Math.abs(mean - this.earlyAnchorCenter) / (this.earlyAnchorScale * early.inflation)
+          if (Number.isFinite(deviation) && deviation > 0) {
+            z = Math.min(deviation, 1e6)
           }
         }
       } else {
@@ -226,6 +282,9 @@ export class AnchoredRegimeChannel {
     this.anchorReady = false
     this.anchorCenter = 0
     this.anchorScale = 0
+    this.earlyAnchorReady = false
+    this.earlyAnchorCenter = 0
+    this.earlyAnchorScale = 0
     this.count = 0
     this.lastZ = 0
   }
@@ -269,6 +328,9 @@ export class AnchoredRegimeChannel {
     this.anchorReady = false
     this.anchorCenter = 0
     this.anchorScale = 0
+    this.earlyAnchorReady = false
+    this.earlyAnchorCenter = 0
+    this.earlyAnchorScale = 0
     this.count = 0
     this.lastZ = 0
     if (typeof state.count === 'number' && Number.isFinite(state.count) && state.count >= 0) {
@@ -320,6 +382,18 @@ export class AnchoredRegimeChannel {
     }
     if (typeof state.lastZ === 'number' && Number.isFinite(state.lastZ) && state.lastZ > 0) {
       this.lastZ = Math.min(state.lastZ, 1e6)
+    }
+    const early = earlyAnchorPlan(config)
+    if (
+      early.enabled &&
+      !this.anchorReady &&
+      this.count >= early.warmupSize &&
+      this.warmupMeans.length >= early.meansCount
+    ) {
+      const anchor = robustAnchor(this.warmupMeans.slice(0, early.meansCount))
+      this.earlyAnchorReady = true
+      this.earlyAnchorCenter = anchor.center
+      this.earlyAnchorScale = anchor.scale
     }
   }
 }

@@ -167,9 +167,25 @@ describe('AnchoredRegimeChannel', () => {
       x.push(Number((8 + 0.5 * Math.sin(i / 3.0) + 0.02 * i).toFixed(6)))
     }
     const out = x.map((value) => channel.update(value))
-    // Warmup samples (including the anchor-freezing sample) stay strictly zero.
-    for (let i = 0; i < 32; i++) expect(out[i]).toBe(0)
+    // Samples before the provisional half-warmup anchor stay strictly zero.
+    for (let i = 0; i < 16; i++) expect(out[i]).toBe(0)
     const expected: Record<number, number> = {
+      16: 2.340783,
+      17: 2.475974,
+      18: 2.397717,
+      19: 2.102697,
+      20: 1.611468,
+      21: 0.966181,
+      22: 0.225946,
+      23: 0.539675,
+      24: 1.258323,
+      25: 1.862811,
+      26: 2.298522,
+      27: 2.529413,
+      28: 2.541996,
+      29: 2.346811,
+      30: 1.977272,
+      31: 1.485985,
       32: 1.95023,
       33: 3.385795,
       34: 4.856618,
@@ -267,8 +283,79 @@ describe('AnchoredRegimeChannel', () => {
     expect(unusable.getState().anchorScale).toBe(0)
   })
 
+  it('switches from the provisional half-warmup anchor to the full anchor', () => {
+    const channel = new AnchoredRegimeChannel(config)
+    const out: number[] = []
+    for (let i = 0; i < 70; i++) {
+      out.push(channel.update(i < 32 ? 2 + 0.5 * Math.sin(i / 3) + 0.02 * i : 8 + 0.02 * i))
+    }
+    // The provisional anchor freezes at half warmup and is silent on that sample.
+    expect(out[15]).toBe(0)
+    expect(out[16]).toBeGreaterThan(0)
+    // The full warmup sample still uses the provisional anchor.
+    const fullAnchor = new AnchoredRegimeChannel(config)
+    for (let i = 0; i < 31; i++) {
+      fullAnchor.update(i < 32 ? 2 + 0.5 * Math.sin(i / 3) + 0.02 * i : 8 + 0.02 * i)
+    }
+    const frozen = fullAnchor.update(2 + 0.5 * Math.sin(31 / 3) + 0.02 * 31)
+    expect(frozen).toBe(out[31])
+    expect(fullAnchor.getState().anchorReady).toBe(true)
+    expect(fullAnchor.getState().anchorScale).toBeGreaterThan(0)
+    // The next sample switches to the full warmup anchor.
+    const next = fullAnchor.update(8 + 0.02 * 32)
+    expect(next).toBeCloseTo(out[32], 12)
+  })
+
+  it('disables the provisional anchor when fewer than eight early means exist', () => {
+    const narrowWindow = new AnchoredRegimeChannel({ warmupSize: 16, windowLength: 8 })
+    const narrowOut: number[] = []
+    for (let i = 0; i < 24; i++) narrowOut.push(narrowWindow.update(i < 16 ? i : 100))
+    for (let i = 0; i < 16; i++) expect(narrowOut[i]).toBe(0)
+    expect(narrowOut[16]).toBeGreaterThan(0)
+
+    const shortWarmup = new AnchoredRegimeChannel({ warmupSize: 12, windowLength: 8 })
+    for (let i = 0; i < 30; i++) expect(shortWarmup.update(i)).toBe(0)
+  })
+
+  it('skips the provisional anchor when early warmup means are missing', () => {
+    const channel = new AnchoredRegimeChannel(config)
+    channel.setState({
+      count: 15,
+      window: [1, 2, 3, 4, 5, 6, 7, 8],
+      warmupMeans: [],
+      anchorReady: false,
+    })
+    // Freezing sample for the provisional anchor has too few means: stay silent.
+    expect(channel.update(9)).toBe(0)
+    expect(channel.getState().warmupMeans).toHaveLength(1)
+    for (let i = 0; i < 16; i++) channel.update(10 + i)
+    expect(channel.getState().anchorReady).toBe(true)
+    expect(channel.getState().anchorScale).toBeGreaterThan(0)
+    expect(Number.isFinite(channel.update(30))).toBe(true)
+  })
+
+  it('rebuilds the provisional anchor deterministically from a restored snapshot', () => {
+    const channel = new AnchoredRegimeChannel(config)
+    for (let i = 0; i < 21; i++) channel.update(Math.sin(i / 2) * 3 + (i > 16 ? 4 : 0))
+    const snapshot = channel.getState()
+    expect(snapshot.anchorReady).toBe(false)
+    expect(snapshot.warmupMeans.length).toBeGreaterThan(0)
+    const restored = new AnchoredRegimeChannel(config)
+    restored.setState(snapshot)
+    expect(restored.getState()).toEqual(snapshot)
+    for (let i = 21; i < 36; i++) {
+      const value = Math.cos(i / 3) * 2 + (i > 27 ? 6 : 0)
+      expect(restored.update(value)).toBeCloseTo(channel.update(value), 12)
+    }
+    expect(restored.getState().anchorReady).toBe(true)
+    for (let i = 36; i < 42; i++) {
+      const value = 6 + Math.sin(i)
+      expect(restored.update(value)).toBeCloseTo(channel.update(value), 12)
+    }
+  })
+
   it('emits zero for constant readings after the anchor freezes', () => {
-    const channel = new AnchoredRegimeChannel({ warmupSize: 20, windowLength: 4 })
+    const channel = new AnchoredRegimeChannel(config)
     for (let i = 0; i < 40; i++) expect(channel.update(7)).toBe(0)
   })
 
