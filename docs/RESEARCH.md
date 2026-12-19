@@ -12,11 +12,11 @@ non-SOTA capability.
 | Benchmark | Paper / source | Scale | Measure | Why it matters | Status for us |
 |-----------|----------------|-------|---------|----------------|---------------|
 | **NAB** | Ahmad et al., *Unsupervised real-time anomaly detection for streaming data*, Neurocomputing 2017 ([repo](https://github.com/numenta/NAB)) | 58 series, 365,558 points, 120 labeled anomalies (116 windows), 15% probation | Cost-matrix reward with window-position sigmoid; normalized 0-100 | Streaming, reward-based, penalizes both FP and FN, rewards early detection | **Implemented & measured** (73.42 / 66.25 / 78.39) |
-| **TSB-AD** | Liu & Paparrizos, *The Elephant in the Room: Towards a Reliable Time-Series Anomaly Detection Benchmark*, NeurIPS 2024 D&B ([repo](https://github.com/TheDatumOrg/TSB-AD)) | 1070 series, 40 datasets, univariate + multivariate | **VUS-PR** (recommended by the paper) over 40 algorithms incl. foundation models | Largest curated benchmark; exposes point-adjust inflation and flawed datasets | **Implemented & measured** on TSB-AD-U: 350 series / 18,160,361 points; raw VUS-PR **0.4834**, VUS-ROC 0.8725; rank **1/33** ahead of Sub-PCA 0.4234 by +0.0601; causal percentile VUS-PR **0.3114**; strictly causal |
+| **TSB-AD** | Liu & Paparrizos, *The Elephant in the Room: Towards a Reliable Time-Series Anomaly Detection Benchmark*, NeurIPS 2024 D&B ([repo](https://github.com/TheDatumOrg/TSB-AD)) | 1070 series, 40 datasets, univariate + multivariate | **VUS-PR** (recommended by the paper) over 40 algorithms incl. foundation models | Largest curated benchmark; exposes point-adjust inflation and flawed datasets | **Implemented & measured** on TSB-AD-U: 350 series / 18,160,361 points; raw VUS-PR **0.4834**, VUS-ROC 0.8725; rank **1/33** ahead of Sub-PCA 0.4234 by +0.0601; causal percentile VUS-PR **0.3114**; strictly causal. Also **measured on TSB-AD-M** (180 series / 19,588,816 rows / 245,823,278 cell updates): raw VUS-PR **0.3867**, VUS-ROC 0.7714; **6th of 32** published entries (behind CHARM_kNN 0.5394, AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE 0.4353, xLSTMAD 0.3923; parity with TSPulse FT 0.3866; ahead of all 23 pinned baselines, best CNN 0.3130 by +0.0737); percentile VUS-PR 0.2248 |
 | **TSB-UAD / VUS** | Paparrizos et al., VLDB 2022 ([repo](https://github.com/TheDatumOrg/TSB-UAD), [VUS](https://github.com/TheDatumOrg/VUS)) | Univariate collections | VUS / VUS-PR, range-based measures | Formalizes range-aware evaluation; standard toolkit | **Implemented** exact vectorized VUS/VUS-PR verified against official `get_metrics`/`RangeAUC_volume_opt` |
-| **SMAP / MSL** | Hundman et al., *Detecting Spacecraft Anomalies Using LSTMs and Nonparametric Dynamic Thresholding*, KDD 2018 | NASA telemetry channels, point anomalies | Point-level P/R/F1 (telemanom) | Classic multivariate telemetry evaluation | **Not yet run** (multivariate) |
-| **SMD** | Su et al., *Robust Anomaly Detection for Multivariate Time Series through Stochastic Recurrent Neural Network* (OmniAnomaly), KDD 2019 | 28 server entities, 38 dimensions | Point-level P/R/F1 | Standard server-metric benchmark | **Not yet run** (multivariate) |
-| **PSM / SWaT / WADI** | Abdulaal et al. (PSM), Goh et al. (SWaT), iTrust | Industrial/IT telemetry | Point/range F1 | Domain-shift and collective anomalies | Backlog |
+| **SMAP / MSL** | Hundman et al., *Detecting Spacecraft Anomalies Using LSTMs and Nonparametric Dynamic Thresholding*, KDD 2018 | NASA telemetry channels, point anomalies | Point-level P/R/F1 (telemanom) | Classic multivariate telemetry evaluation | **Evaluated inside TSB-AD-M** (SMAP 25 series mean VUS-PR 0.3466, MSL 14 series 0.3079); dedicated telemanom P/R/F1 protocol report still pending |
+| **SMD** | Su et al., *Robust Anomaly Detection for Multivariate Time Series through Stochastic Recurrent Neural Network* (OmniAnomaly), KDD 2019 | 28 server entities, 38 dimensions | Point-level P/R/F1 | Standard server-metric benchmark | **Evaluated inside TSB-AD-M** (20 series mean VUS-PR 0.4669 vs best pinned 0.3642 PCA); dedicated entity-level P/R/F1 report still pending |
+| **PSM / SWaT / WADI** | Abdulaal et al. (PSM), Goh et al. (SWaT), iTrust | Industrial/IT telemetry | Point/range F1 | Domain-shift and collective anomalies | **PSM and SWaT evaluated inside TSB-AD-M** (PSM 1 series 0.1278, SWaT 2 series 0.2036); WADI and dedicated point/range F1 reports still pending |
 | **UCR Anomaly Archive** | Wu & Keogh, *Current Time Series Anomaly Detection Benchmarks are Flawed and are Creating a False Sense of Security*, ICDM 2021 | 250+ series, one anomaly each | Single-point detection threshold-free metrics | Designed to remove labeling artifacts | Backlog |
 
 ### 1.2 Metric caveats that shape our design
@@ -51,8 +51,8 @@ and the concrete replication plan.
 | **Series2Graph / MatrixProfile** | TSB-AD `Series2Graph.py`, `MatrixProfile.py` | Subsequence graph degree/angular-distance scoring; matrix-profile motif/discord distance | TSB-AD-U #4 Series2Graph 0.3881, #10 MatrixProfile 0.3496 | Batch; quadratic/expensive in long series | **Replication plan (P1)**: reuse `ShapeNeighborChannel` library with periodic graph re-indexing (edge counts between prototype clusters) as a causal analogue; keep stride/ring bounded; gate: VUS-PR >= 0.32. |
 | **MOMENT / TimesFM / Chronos** | TSB-AD wrappers (`MOMENT_ZS`, `MOMENT_FT`, `TimesFM`, `Chronos`), TSB-AD paper | Pretrained foundation models; reconstruction/forecast error or embedding distance | TSB-AD-U MOMENT (FT) #5 0.3857, MOMENT (ZS) #6 0.3790, TimesFM #15 0.3003 | Heavy inference, context limits, not embedded streaming; sometimes lookahead calibration | **Replication plan (P2)**: use TimesFM interval-breach + normalized residual as optional calibrated channel in `ForecastGuidedCalibrator`; evaluate on TSB-AD-U point-anomaly subset and latency budget; no default dependency for core streaming path. |
 | **Syntropic / WSK** | Live TSB-AD leaderboard snapshot (source inspected during this iteration) | Training-prefix normalisation + window-statistics kNN (WSK) + DiffZ and Time-RCD pretraining | Live leaderboard ~0.67 mean VUS-PR (training protocol; not directly comparable) | Uses a leading training prefix and pretrained Time-RCD representation; not strict causal zero-training streaming | **Replicated causally (P0)**: `WindowStatsKnnChannel` implements a strictly causal version of the WSK idea (five raw-window statistics per dyadic scale, Welford-standardised feature distance to a bounded past library, robust distance z-score) with no training prefix; wired as a calibrated-percentile promotion view (`statsKnnView`, BENCHMARK §4.17) leaving raw score unchanged. **Next**: test phase-aligned window stats. The causal differenced RLS AR residual path has since been implemented and accepted (`ArResidualChannel` + `arView`, BENCHMARK §4.18), lifting TSB raw 0.4733 -> 0.4768 and percentile 0.3022 -> 0.3091 and NAB to 73.02 / 65.72 / 78.13. The magnitude-relative robust scale floor (`ROBUST_SCALE_FLOOR_RATIO = 1e-3`, BENCHMARK §4.19) has since lifted TSB raw 0.4768 -> **0.4815**, percentile 0.3091 -> **0.3098**, and NAB to **73.42 / 66.29 / 78.39**; the anchored dispersion-collapse channel (BENCHMARK §4.21) then lifted TSB raw to **0.4834**, percentile to **0.3114**, and NAB to **73.42 / 66.25 / 78.39**. |
-| **CHARM** | Live TSB-AD leaderboard snapshot; source inspected (external embedding API + kNN / IsolationForest) | Pretrained CHARM embeddings of subsequences scored by kNN distance or IsolationForest | Live leaderboard ~0.68 (kNN) / ~0.61 (ZS) | External API dependency and learned representation; not embedded causal streaming | **P2**: evaluate a lightweight local embedding residual (random projection / tiny autoencoder) only if it beats `statsKnnScore` under a causal streaming gate and adds no external runtime dependency. |
-| **VERITY-AD / Time-RCD / TSPulse / StreamVAE / MMPAD / AxonAD** | Live TSB-AD leaderboard snapshot; source audit notes | Pretrained / semi-supervised encoders, diffusion or reconstruction scores, attention-based models | ~0.43-0.61 mean VUS-PR under their reported protocols | Training/pretraining pipelines; AxonAD uses non-causal attention (`is_causal=False`) and StreamVAE a bidirectional LSTM | **P2**: monitor protocol comparability; benchmark only training-free causal analogues and never import non-causal lookahead into the default detector. |
+| **CHARM** | Live TSB-AD leaderboard snapshot; source inspected (external embedding API + kNN / IsolationForest) | Pretrained CHARM embeddings of subsequences scored by kNN distance or IsolationForest | TSB-AD-M **#1** CHARM_kNN **0.5394**, CHARM_ZS 0.4589; univariate live ~0.68 / ~0.61 | External API dependency and learned representation; not embedded causal streaming | **P0 multivariate gap**: leads us on TSB-AD-M by +0.1527 (56/180 pair wins for us) with largest family deficits on Genesis, SMAP, MITDB, Daphnet, SVDB, GHL and MSL. First close the training-free structural gap with causal cross-channel covariance/whitening residuals and phase-aligned multivariate window PCA (see gap table); **P2**: evaluate a lightweight local embedding residual (random projection / tiny autoencoder) only if it beats the causal cross-channel channels under a streaming gate and adds no external runtime dependency. |
+| **VERITY-AD / Time-RCD / TSPulse / StreamVAE / MMPAD / AxonAD / xLSTMAD** | Live TSB-AD leaderboard snapshot; source audit notes; `benchmark_exp/leaderboard_results/` | Pretrained / semi-supervised encoders, diffusion or reconstruction scores, attention-based models | TSB-AD-M means: AxonAD 0.4954 (#2), StreamVAE 0.4353 (#4), xLSTMAD 0.3923 (#5), TSPulse FT 0.3866 (#7), TSPulse ZS 0.3610, MMPAD 0.3539, Time-RCD 0.3168; univariate ~0.43-0.61 | Training/pretraining pipelines; AxonAD uses non-causal attention (`is_causal=False`) and StreamVAE a bidirectional LSTM; our strictly causal 0.3867 is at parity with TSPulse FT | **P0**: beat xLSTMAD 0.3923 with a causal cross-dimensional channel and cross-dimension fusion calibration, not by importing non-causal lookahead; **P2**: benchmark only training-free causal analogues (tiny local projection/autoencoder) and record any protocol caveat in `docs/BENCHMARK.md` §6/§8. |
 | **Numenta HTM** | [numenta/nupic](https://github.com/numenta/nupic) / NAB `numenta` detector | Online spatial pooler + temporal memory predicting next bits; likelihood-based anomaly score | 70.5-69.7 Standard; best-in-class on contextual patterns | Heavy runtime, many hyperparameters, Python/C++ stack | Study **sequence prediction residue**: use a lightweight online predictor (AR + seasonal) rather than a full HTM; evaluate a multi-step prediction-error signal in the robust detector. |
 | **CAD OSE** | [smirmik/CAD](https://github.com/smirmik/CAD) | Contextual Anomaly Detection using Extreme Value Theory (EVT) threshold + collective anomaly windows | 69.9 / 67.0 / 73.2; best Low FP of the leaderboard | Requires offline distribution fit; sensitivity to window length | Add **EVT/SPOT-style tail thresholding** on the calibrated percentile and a collective-window aggregation of consecutive evidence (replication target: close Low FP gap 61.50 -> >= 64 while keeping Standard >= 67.76). |
 | **earthgecko Skyline** | [earthgecko/skyline](https://github.com/earthgecko/skyline) | Ensemble of windowed statistics (mean/std, first/second derivative, ratios) with voting | 58.2 / 46.2 / 63.9 | Offline-ish, many rules, noisy on short series | Build a **rank-normalized multi-signal ensemble** (point, diff, seasonal, residual) and test learned/weighted fusion on top of causal percentiles; compare with fixed weights. |
@@ -425,7 +425,7 @@ clip:4}`, and a warmup ramp capped at `min(period, minHistory)`; outputs are:
     (BENCHMARK §4.9). The result is a strictly causal streaming detector with
     mean VUS-PR exceeding every batch entry on the pinned leaderboard; the
     causality caveat and single-protocol selection caveat are recorded in
-    BENCHMARK §5/§7.
+    BENCHMARK §5/§8.
 17. **Internal z-saturation clamp fix + provisional half-warmup anchor**:
     auditing the scoring contract found `pointZ`, `diffZ`, `seasonalZ`,
     `seasonalDiffZ` and `deviationZ` were clamped only on return, not before
@@ -571,7 +571,12 @@ clip:4}`, and a warmup ramp capped at `min(period, minHistory)`; outputs are:
     signal sources, but leading entries (`Syntropic` ~0.67, `CHARM` ~0.68 /
     ~0.61, `VERITY-AD` ~0.61, `Time-RCD` ~0.52, `TSPulse` ~0.55 / ~0.48,
     `StreamVAE` ~0.45, `MMPAD` ~0.44, `AxonAD` ~0.43) use training
-    prefixes, pretrained embedding APIs or non-causal encoders. We implemented
+    prefixes, pretrained embedding APIs or non-causal encoders. On TSB-AD-M
+    the same lead does not carry over: our strictly causal training-free
+    per-dimension fusion scores 0.3867 (6th of 32), trailing CHARM_kNN 0.5394,
+    AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE 0.4353 and xLSTMAD 0.3923 and at
+    parity with TSPulse FT 0.3866, so cross-channel causal modelling is the
+    next multivariate P0. We implemented
     a strictly causal, training-free `WindowStatsKnnChannel` (six dyadic
     window scales, five window statistics `[std, range, max, min, mean]`,
     Welford feature normalisation, a bounded 128-summary library, robust
@@ -716,6 +721,44 @@ combined `polyView.clip=6 + regimeView.clip=4` variant also regressed the
 70-series TSB screen. All were reverted; only threshold-independent structural
 channels are eligible for acceptance.
 
+27. **TSB-AD-M multivariate full-split result and harness**
+    (`benchmarks/tsb-ad-m/run.mjs`, `evaluate.py`): the official 180-series
+    split (19,588,816 rows, 245,823,278 feature-cell updates, 2-248
+    dimensions, median 19) was scored strictly causally with one fresh
+    `RobustResidualDetector` per dimension and the public
+    `TrcfDetector.processMultivariateRobust` fusion
+    (`score = 0.75 * max + 0.25 * mean`, `percentile = max`). Official
+    `find_length_rank(first_feature, rank=1)` windows and
+    `benchmarks/tsb-ad/vus_pr.py::fast_vus` VUS give raw VUS-PR
+    **0.3867003597780058**, VUS-ROC **0.7714367818371588**, AUC-PR
+    **0.35610861754904244**, AUC-ROC **0.7327920512747587**; causal percentile
+    VUS-PR **0.22475699477247993**, VUS-ROC **0.7436568628417622**, AUC-PR
+    **0.1905385768659822**, AUC-ROC **0.7007203202680539**. Verification:
+    `--verify 3` matches official `get_metrics` exactly on 3 series; all 180
+    stream lengths equal `pandas.dropna()` rows (no missing cells in the
+    split); `TSB_VERIFY_ENGINE=1` matches `createDetector()` on the first 200
+    points of a real TAO series (max diff <= 1e-9, 1.6 s). The raw score ranks
+    **6th of 32 published entries** (23 pinned baseline columns + 9 newer
+    leaderboard submissions): behind CHARM_kNN 0.539446 (-0.152745), AxonAD
+    0.495389 (-0.108689), CHARM_ZS 0.458907 (-0.072206), StreamVAE 0.435348
+    (-0.048648), xLSTMAD 0.392274 (-0.005573); at parity with TSPulse (FT)
+    0.386577 (+0.000124); ahead of all 23 pinned baselines (best CNN 0.3130,
+    +0.073716; PCA +0.077095; OmniAnomaly +0.074462). Pair wins: 56/180 vs
+    CHARM, 50 vs AxonAD, 65 vs StreamVAE, 89 vs xLSTMAD, 96 vs TSPulse FT, 97
+    vs CNN, 110 vs PCA. Family means: Exathlon 0.9709, TAO 0.9152, SMD 0.4669,
+    SMAP 0.3466, LTDB 0.3276, MSL 0.3079, SVDB 0.3009, SWaT 0.2036,
+    OPPORTUNITY 0.1490, GECCO 0.1341, PSM 0.1278, MITDB 0.0889, Daphnet
+    0.0634, CreditCard 0.0622, CATSv2 0.0431, Genesis 0.0085, GHL 0.0079;
+    deficits vs CHARM concentrate on Genesis -0.9220, SMAP -0.3757, MITDB
+    -0.3684, Daphnet -0.3242, SVDB -0.3126, GHL -0.2966, SWaT -0.2500, MSL
+    -0.2296 and LTDB -0.1129. The gap is structural: independent per-dimension
+    scores ignore cross-channel correlation, and `max(percentile_i)` leaves
+    the causal percentile uncalibrated (0.2248). Cost: five concurrent shards
+    on 4 vCPUs, slowest shard 3,945.0 s (65.8 min wall, containing the
+    20.4M-cell SWaT id 2 series at VUS-PR 0.1628), evaluations ~35 s per
+    field. No production code changed; workspace remains 532 tests, 10
+    Chromium browser tests, core coverage 99.65 / 98.45 / 100 / 99.80.
+
 ## 4. Quantified gaps to SOTA and replication plan
 
 | Capability / metric | Current | SOTA reference | Gap | Competitor to study | Concrete replication plan (with acceptance gate) |
@@ -729,15 +772,39 @@ channels are eligible for acceptance.
 | Within-series AP (calibrated percentile, NAB) | 0.2127 | RCF 0.2099 (raw; no competitor publishes separate causal percentile) | +0.0028 (leads measured rows) | CAD OSE / Relative Entropy | **P1**: hybrid calibration preserving magnitude (tail index + percentile blend); gate: percentile AP >= 0.20 and NAB Standard >= 73.42 (now met: 0.2127 / 73.42). |
 | Range metric RF1 (NAB) | 0.2776 | Numenta HTM 0.2808 | -0.0032 | Numenta HTM | **P1**: collective-window and range-aware score smoothing; the dispersion channel traded raw RF1 0.2816 -> 0.2776 (calibrated 0.2230 -> 0.2239) for all-metric TSB and NAB tp gains; gate: RF1 >= 0.275 with official profile non-regression (currently 0.2776). |
 | TSB-AD-U VUS-PR (percentile) | **0.3114** | Sub-PCA raw 0.4234 (not an identical output; hybrid calibration target) | -0.1120 | Sub-PCA / CAD OSE | **P1**: hybrid rank-preserving calibration; gate: percentile VUS-PR >= 0.30 while raw VUS-PR stays >= 0.4834 (now met: 0.3114 / 0.4834); next target >= 0.32 through hybrid rank-preserving tail calibration. |
-| Multivariate detection | RRCF + per-dimension robust max/mean, no public benchmark | MOMENT/USAD/TimesNet/OmniAnomaly on TSB-AD-M, SMD, SMAP/MSL | unknown | TSB-AD-M, OmniAnomaly, USAD | **P2**: SMD + SMAP/MSL harness, per-dimension percentile fusion; gate: F1 and VUS-PR reported on all entities, latency < 2 ms/point. |
+| TSB-AD-M VUS-PR (raw score) | **0.3867 (6th of 32)** | CHARM_kNN 0.5394 (AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE 0.4353, xLSTMAD 0.3923, TSPulse FT 0.3866) | -0.1527 vs CHARM; +0.0001 parity with TSPulse FT; +0.0737 over best pinned CNN 0.3130 | CHARM, AxonAD, StreamVAE, xLSTMAD, TSPulse | **P0**: full 180-series harness (`benchmarks/tsb-ad-m`) gives 0.3867 raw / 0.2248 percentile; independent per-dimension fusion ignores cross-channel correlation (11/17 family deficits vs CHARM: Genesis -0.9220, SMAP -0.3757, MITDB -0.3684, Daphnet -0.3242, SVDB -0.3126, GHL -0.2966, SWaT -0.2500, MSL -0.2296, LTDB -0.1129). Add causal cross-channel covariance/whitening residual, phase-aligned cross-dimension window PCA, consensus/top-k score fusion and score normalization; gate: raw VUS-PR >= 0.3923 with no NAB Standard drop > 0.5 and no TSB-AD-U raw VUS-PR/ROC decline. |
+| TSB-AD-M VUS-PR (percentile) | 0.2248 | raw score 0.3867 (different output; calibration target) | -0.1619 vs own raw | same | **P0**: cross-dimension percentile calibration (rank-preserving calibrated fusion of per-dimension percentiles / top-k quantile instead of `max(percentile_i)`); gate: percentile VUS-PR >= 0.30 while raw VUS-PR stays >= 0.3867; report all four metrics raw + percentile. |
 | Attribution | Leave-one-out Shapley (deterministic) | Kernel SHAP / Deep SHAP | unquantified | SHAP literature | **P2**: synthetic ground-truth attribution benchmark (known causal dimensions); gate: rank correlation >= 0.9 on synthetic, Shapley axioms tests stay green. |
 | Forecasting | AutoETS/AutoARIMA/Theta/Croston fallback + TimesFM 2.x Node/Web | Chronos / MOMENT / TimesFM fine-tuned | unquantified | TimesFM 2.x, Chronos, MOMENT | **P2**: rolling-origin backtest with MASE/CRPS on NAB/TSB series; gate: fallback chain never fails on >=2 points, interval coverage within nominal +-5%. |
 | Scale / performance | ~0.202 ms/point on NAB (createDetector, fresh 73.8 s full run); TSB-AD-U direct path 4 concurrent shards in 7m42s scan wall (9m09s including `--verify 3` evaluations) | embedded libraries ~sub-ms | on target | — | Keep gate: < 1 ms/point univariate on CI benchmark. |
 
 ## 5. Next-step roadmap (ordered by leverage)
 
-1. **P0 — Signal quality and product readiness (next gate: NAB Standard >= 74, Low FP >= 67, Low FN >= 78 (now 78.39), TSB raw VUS-PR >= 0.4834 while percentile VUS-PR >= 0.3114).**
-   - Achieved in this iteration: the anchored dispersion-collapse channel
+1. **P0 — Signal quality and product readiness (next gate: NAB Standard >= 74, Low FP >= 67, Low FN >= 78 (now 78.39), TSB raw VUS-PR >= 0.4834 while percentile VUS-PR >= 0.3114; TSB-AD-M raw VUS-PR >= 0.3923 while keeping NAB/TSB-AD-U).**
+   - Achieved in this iteration: the official TSB-AD-M multivariate harness
+     (`benchmarks/tsb-ad-m/run.mjs`, `evaluate.py`) ran the full 180-series
+     split (19,588,816 rows, 245,823,278 cell updates, 2-248 dimensions) and
+     produced raw VUS-PR **0.3867**, VUS-ROC **0.7714**, AUC-PR **0.3561**,
+     AUC-ROC **0.7328**; causal percentile VUS-PR **0.2248**, VUS-ROC
+     **0.7437**, AUC-PR **0.1905**, AUC-ROC **0.7007** (`--verify 3` exact
+     official VUS agreement; engine fusion checked <= 1e-9 on first 200
+     points; all 180 score streams match `pandas.dropna()` rows). Rank
+     **6th of 32** published entries: ahead of all 23 pinned baselines, best
+     CNN 0.3130 (+0.073716, 97/180 pair wins), PCA 0.3096 (+0.077095,
+     110/180) and OmniAnomaly 0.3122 (+0.074462, 109/180); at parity with
+     TSPulse (FT) 0.3866 (+0.0001, 96/180); behind CHARM_kNN 0.5394
+     (-0.1527, 56/180), AxonAD 0.4954 (-0.1087, 50/180), CHARM_ZS 0.4589
+     (-0.0722, 65/180), StreamVAE 0.4353 (-0.0486, 65/180) and xLSTMAD 0.3923
+     (-0.0056, 89/180). Per-family deficits vs CHARM: Genesis -0.9220, SMAP
+     -0.3757, MITDB -0.3684, Daphnet -0.3242, SVDB -0.3126, GHL -0.2966, SWaT
+     -0.2500, MSL -0.2296, LTDB -0.1129; leads on 6/17 families (TAO +0.2051,
+     SMD +0.1816, GECCO +0.0661, OPPORTUNITY +0.0633, Exathlon +0.0404,
+     CreditCard +0.0060). Scan cost: five concurrent shards on 4 vCPUs,
+     slowest shard 3,945.0 s (65.8 min wall; SWaT id 2 20.4M cells, VUS-PR
+     0.1628), other shards 3,293-3,415 s, evaluations ~35 s/field. No
+     production change; 532 tests (core 499, node 18, web 15), core coverage
+     99.65 / 98.45 / 100 / 99.80, 10 real-Chromium browser tests unchanged.
+   - Previous iteration: the anchored dispersion-collapse channel
      (`DispersionShiftChannel`, `dispersion={warmupSize:1024, windowLength:32,
      minDeviation:1.7}`, `weights.dispersion=0.2`, BENCHMARK §4.21) kept NAB
      at **73.42 / 66.25 / 78.39** (tp 378 / fp 174 at 0.999641; tp 342 / fp
@@ -910,13 +977,25 @@ channels are eligible for acceptance.
      percentile VUS-PR >= 0.3114; core coverage >= 95% per dimension; all
      tests green.
 2. **P1 — Benchmark breadth and calibration.**
-   - Add TSB-AD-M / SMD / SMAP-MS multivariate harness and report VUS-PR/F1.
+   - TSB-AD-M full harness and result: **done** (`benchmarks/tsb-ad-m/`,
+     raw VUS-PR 0.3867, 6th of 32; see gap table and BENCHMARK §6). Remaining:
+     dedicated telemanom-style SMD / SMAP-MS / PSM / SWaT point P/R/F1
+     reports and WADI coverage; correlate TSB-AD-M family gaps with causal
+     cross-channel ablations.
    - Add guarded causal ACF seasonal-period inference (regression tests for
      periodic datasets) and hybrid percentile calibration preserving raw AP.
    - Recompute exact official VUS-ROC leaderboard for fair rank reporting.
 3. **P2 — Multivariate and foundation-model channels.**
-   - Compare RRCF+robust vs lightweight streaming autoencoder on
-     TSB-AD-M/SMD; keep only if VUS-PR/F1 improves.
+   - P0 next iteration: strictly causal cross-channel residual channel
+     (recursive shrinkage covariance/precision whitening or lagged
+     multivariate predictor), phase-aligned cross-dimension window PCA,
+     consensus/top-k score fusion, score-domain normalization, and
+     cross-dimension percentile calibration; gate raw TSB-AD-M VUS-PR >=
+     0.3923 (pass xLSTMAD) with percentile VUS-PR >= 0.30 and no NAB/TSB-AD-U
+     regression.
+   - Compare per-dimension RRCF+robust vs lightweight streaming autoencoder /
+     random-projection residual on TSB-AD-M/SMD; keep only if VUS-PR/F1
+     improves under the causal protocol.
    - TimesFM interval-breach residual channel in `ForecastGuidedCalibrator`.
 
 ## 6. References

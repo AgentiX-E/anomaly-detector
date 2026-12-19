@@ -120,6 +120,16 @@ returns synchronously:
   RF1 0.2239, PA-F1 0.9410; TSB-AD-U raw VUS-PR 0.4815 -> **0.4834**,
   VUS-ROC 0.8706 -> **0.8725**, percentile VUS-PR 0.3098 -> **0.3114**, all
   eight metrics up)
+- **TSB-AD-M multivariate evaluation** — full 180-series split (19,588,816
+  rows, 245,823,278 feature-cell updates, 2-248 dimensions) scored strictly
+  causally with one fresh `RobustResidualDetector` per dimension and the
+  public multivariate fusion (`0.75 * max + 0.25 * mean` score,
+  `max` percentile): raw VUS-PR **0.3867**, VUS-ROC 0.7714, AUC-PR 0.3561,
+  AUC-ROC 0.7328; causal percentile VUS-PR 0.2248, VUS-ROC 0.7437, AUC-PR
+  0.1905, AUC-ROC 0.7007; **6th of 32 published entries**, ahead of all 23
+  pinned baselines (best CNN 0.3130, +0.0737) and at parity with TSPulse (FT)
+  0.3866, behind CHARM_kNN 0.5394, AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE
+  0.4353 and xLSTMAD 0.3923 (`benchmarks/tsb-ad-m/`, `--verify 3`)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -141,15 +151,17 @@ returns synchronously:
 | NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 |
 | NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 |
 | TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4834 / 0.8725** (leader Sub-PCA 0.4234, lead +0.0601; **1st of 33 entries**; causal percentile VUS-PR / VUS-ROC 0.3114 / 0.8477, AUC-PR/AUC-ROC 0.2638 / 0.7998) |
+| TSB-AD-M (180 series, 19.59M rows, 245.8M cell updates) raw VUS-PR / VUS-ROC | **0.3867 / 0.7714** (AUC-PR 0.3561 / AUC-ROC 0.7328; **6th of 32 published entries**; ahead of all 23 pinned baselines, best CNN 0.3130; parity with TSPulse FT 0.3866; behind CHARM_kNN 0.5394 / AxonAD 0.4954 / CHARM_ZS 0.4589 / StreamVAE 0.4353 / xLSTMAD 0.3923; causal percentile VUS-PR / VUS-ROC 0.2248 / 0.7437, AUC-PR/AUC-ROC 0.1905 / 0.7007) |
 | Unit tests | 532 tests across 3 packages (core 499, node 18, web 15), zero module mocks of SUT |
 | Coverage (core) | 99.65% stmts / 98.45% branch / 100% funcs / 99.80% lines |
 | Browser tests | 10 tests in real headless Chromium |
-| Performance | ~0.202 ms/point (NAB harness, 73.8 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m42s scan wall (9m09s including `--verify 3` raw + percentile evaluations) |
+| Performance | ~0.202 ms/point (NAB harness, 73.8 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m42s scan wall (9m09s including `--verify 3` raw + percentile evaluations); TSB-AD-M 245.8M cell updates in 5 shards, 65.8 min wall on 4 vCPUs (~35 s per field evaluation) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
-[`benchmarks/nab/`](benchmarks/nab/README.md) and
-[`benchmarks/tsb-ad/`](benchmarks/tsb-ad/README.md) for exact reproduction
-steps.
+[`benchmarks/nab/`](benchmarks/nab/README.md),
+[`benchmarks/tsb-ad/`](benchmarks/tsb-ad/README.md) and
+[`benchmarks/tsb-ad-m/`](benchmarks/tsb-ad-m/README.md) for exact
+reproduction steps.
 
 ## Philosophy
 
@@ -183,7 +195,8 @@ anomaly-detector/
 │   └── anomaly-detector-web/     # TimesFM Browser adapter
 ├── benchmarks/
 │   ├── nab/                      # Reproducible NAB runner + evaluator
-│   └── tsb-ad/                   # TSB-AD-U runner, vectorized VUS, evaluator
+│   ├── tsb-ad/                   # TSB-AD-U runner, vectorized VUS, evaluator
+│   └── tsb-ad-m/                 # TSB-AD-M multivariate runner + evaluator
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── ACCEPTANCE.md             # Per-feature scientific checks & gate criteria

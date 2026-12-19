@@ -13,6 +13,7 @@ when its automated test/benchmark passes with the numbers below.
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.42 / 66.25 / 78.39 (Standard/Low FN tp 378 / fp 174 at 0.999641; Low FP tp 342 / fp 160 at 0.999719) |
 | TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4834 / VUS-ROC 0.8725 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0601; **1st of 33** entries; 217/350 pair wins); percentile VUS-PR 0.3114 / VUS-ROC 0.8477 (AUC-PR 0.2638, AUC-ROC 0.7998) |
+| TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.386700 / VUS-ROC 0.771437 (AUC-PR 0.356109 / AUC-ROC 0.732792); percentile VUS-PR 0.224757 / VUS-ROC 0.743657 (AUC-PR 0.190539 / AUC-ROC 0.700720); **6th of 32** published entries, ahead of all 23 pinned baselines (best CNN 0.3130, +0.073716), parity with TSPulse (FT) 0.386577 (+0.000124), behind CHARM_kNN 0.539446 / AxonAD 0.495389 / CHARM_ZS 0.458907 / StreamVAE 0.435348 / xLSTMAD 0.392274; 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
 | Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: official NAB 73.42 / 66.29 / 78.39 -> 73.42 / 66.25 / 78.39 (tp 368/174 and 335/159 -> 378/174 and 342/160; Low FP -0.04 recorded trade-off); raw AP 0.2730 -> 0.2738, AUC 0.6566 -> 0.6578, F1best 0.3337 -> 0.3351, RF1 0.2816 -> 0.2776, PA-F1 0.9331 -> 0.9392; calibrated AP 0.2116 -> 0.2127, AUC 0.6316 -> 0.6330, F1best 0.3004 -> 0.3022, RF1 0.2230 -> 0.2239, PA-F1 0.9362 -> 0.9410; TSB-AD-U raw VUS-PR 0.4815 -> 0.4834, VUS-ROC 0.8706 -> 0.8725, AUC-PR 0.4204 -> 0.4218, AUC-ROC 0.8242 -> 0.8270; percentile VUS-PR 0.3098 -> 0.3114, VUS-ROC 0.8464 -> 0.8477, AUC-PR 0.2623 -> 0.2638, AUC-ROC 0.7979 -> 0.7998 |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
@@ -1157,6 +1158,74 @@ and saturation tests), `test/unit/detect/poly.test.ts`,
 **Existing tests**: `test/unit/detect/dispersion.test.ts` (13 tests),
 `test/unit/detect/robust.test.ts`, `test/unit/detect/trcf-detector.test.ts`.
 
+## 1.22 TSB-AD-M multivariate benchmark harness and full-split result
+
+**Scientific check**
+- Corpus integrity: official `TSB-AD-M-Eva.csv` lists 180 series, 19,588,816
+  observed rows and 245,823,278 feature-cell updates (2-248 dimensions,
+  median 19). The TSB-AD-M split has no missing cells; every row is scored
+  and each interleaved `[score, percentile]` stream length equals
+  `pandas.read_csv(...).dropna()` exactly.
+- Aggregation equivalence: `run.mjs` scores each dimension with a fresh causal
+  `RobustResidualDetector` and applies the public
+  `TrcfDetector.processMultivariateRobust` fusion
+  (`score = 0.75 * max + 0.25 * mean`, `percentile = max`), independent of
+  RRCF/attribution work. Engine cross-check on the first 200 points of a real
+  TAO series with `TSB_VERIFY_ENGINE=1` reports maximum score/percentile
+  difference <= 1e-9 in 1.6 s.
+- Metric equivalence: `evaluate.py` stores per-series raw/percentile outputs,
+  computes `find_length_rank(first_feature, rank=1)` per series exactly as
+  `benchmark_exp/Run_Detector_M.py`, and calls
+  `benchmarks/tsb-ad/vus_pr.py::fast_vus`; `--verify 3` confirms exact
+  agreement with official `TSB_AD.evaluation.metrics.get_metrics` on 3
+  series.
+- Numeric result (full 180 series, no subsetting): raw VUS-PR
+  **0.3867003597780058**, VUS-ROC **0.7714367818371588**, AUC-PR
+  **0.35610861754904244**, AUC-ROC **0.7327920512747587**; causal percentile
+  VUS-PR **0.22475699477247993**, VUS-ROC **0.7436568628417622**, AUC-PR
+  **0.1905385768659822**, AUC-ROC **0.7007203202680539**.
+- Leaderboard comparison (32 published entries = 23 pinned baseline columns
+  + 9 newer leaderboard submissions): raw VUS-PR ranks **6th of 32**, behind
+  CHARM_kNN 0.539446 (-0.152745), AxonAD 0.495389 (-0.108689), CHARM_ZS
+  0.458907 (-0.072206), StreamVAE 0.435348 (-0.048648), xLSTMAD 0.392274
+  (-0.005573), at parity with TSPulse (FT) 0.386577 (+0.000124) and ahead of
+  all 23 pinned baselines (best CNN 0.3130, +0.073716; pair wins 56/180 vs
+  CHARM, 50/180 vs AxonAD, 65/180 vs StreamVAE, 89/180 vs xLSTMAD, 96/180 vs
+  TSPulse FT, 97/180 vs CNN, 110/180 vs PCA). Family means show strengths on
+  Exathlon 0.9709, TAO 0.9152, SMD 0.4669 and deficits on Genesis 0.0085
+  (-0.9220 vs CHARM), SMAP 0.3466 (-0.3757), MITDB 0.0889 (-0.3684), Daphnet
+  0.0634 (-0.3242), SVDB 0.3009 (-0.3126), GHL 0.0079 (-0.2966), SWaT 0.2036
+  (-0.2500) and MSL 0.3079 (-0.2296). This benchmark is **not SOTA**; the
+  named SOTA competitors are CHARM_kNN, AxonAD, CHARM_ZS, StreamVAE and
+  xLSTMAD (all pretrained/trained or non-causal; our path is strictly causal
+  and training-free). The causal percentile is weaker than raw
+  (`max(percentile_i)` is uncalibrated across dimensions). The next gate is
+  raw VUS-PR >= 0.3923 (pass xLSTMAD) with no NAB Standard drop > 0.5 and no
+  TSB-AD-U raw VUS-PR/ROC regression.
+- Cost: 245.8M per-dimension updates in five concurrent shards on 4 vCPUs;
+  slowest shard 3,945.0 s (65.8 min wall; contains the 20.4M-cell SWaT id 2
+  series, VUS-PR 0.1628), other shards 3,293-3,415 s, evaluation ~35 s per
+  field. No production code changed, so the existing 532 tests, 10 Chromium
+  browser tests and package coverage gates remain identical and green.
+
+**Criteria**
+1. Harness uses only official evaluation list, official sliding-window
+   selection and official metric definitions; no subsetting or per-series
+   tuning; no future points or labels enter the score.
+2. Sharding (`shardIndex shardCount`) and `TSB_RESUME=1` produce the same
+   per-series Float64 outputs; engine verification and `--verify 3` pass.
+3. Full raw and percentile metrics are reported (all four each) alongside
+   rank, per-family gaps and SOTA competitor names; any negative result is
+   recorded rather than hidden.
+4. The TSB-AD-M result is included in `docs/BENCHMARK.md` §6, `README.md` and
+   `docs/RESEARCH.md`; the next multivariate channel must pass the declared
+   gate in §10.
+
+**Existing tests**: benchmark harness only (no production change); unit gate
+remains 532 tests (core 499, node 18, web 15), core coverage 99.65 / 98.45 /
+100 / 99.80, node 97.58 / 96.19 / 100 / 100, web 99.20 / 99.12 / 100 / 100,
+10 real-Chromium browser tests.
+
 ## 2. Incremental / streaming semantics and state persistence
 
 
@@ -1372,7 +1441,12 @@ For any scoring or algorithm change:
    `benchmarks/tsb-ad/run.mjs` (sharding allowed) and `evaluate.py` for both
    `--field score` and `--field percentile`, using `--verify N` to confirm
    exact agreement with official VUS code; report all four metrics and reject
-   any regression in raw VUS-PR or VUS-ROC.
+   any regression in raw VUS-PR or VUS-ROC. On multivariate changes, run the
+   full 180-series split with `benchmarks/tsb-ad-m/run.mjs` (five shards,
+   `TSB_VERIFY_ENGINE=1` spot check) and `benchmarks/tsb-ad-m/evaluate.py`
+   for both fields with `--verify N`; report raw and percentile metrics,
+   leaderboard rank out of 32 entries, and per-family deficits; acceptance is
+   raw VUS-PR >= 0.3923 with no NAB/TSB-AD-U regression.
 
 ## 11. Product & repository hygiene
 

@@ -1,0 +1,84 @@
+# TSB-AD Multivariate Benchmark Harness
+
+Reproducible evaluation of the detector on the Time-Series Anomaly Detection
+Benchmark multivariate split (TSB-AD-M), the NeurIPS 2024 D&B benchmark by
+Liu and Paparrizos.
+
+## Requirements
+
+- The official TSB-AD repository (metadata, file lists, official metrics):
+  `git clone https://github.com/TheDatumOrg/TSB-AD`
+- The TSB-AD-M dataset archive from the same repository releases, extracted
+  so that `<TSB-AD-M>/` contains the CSV series.
+- Python 3 with `numpy`, `pandas`, `scikit-learn`
+- Built workspace: `pnpm -r build`
+
+The dataset and the reference repository are **not** vendored here.
+
+## Protocol
+
+- Evaluation split: `Datasets/File_List/TSB-AD-M-Eva.csv` (180 series,
+  19,588,816 observed rows, 245,823,278 feature-cell updates, 2-248
+  dimensions, median 19). Every listed series is evaluated.
+- Rows with any missing field are dropped exactly like `pandas.read_csv(...)
+  .dropna()` in the official runners; features are all columns except `Label`.
+  The TSB-AD-M split contains no missing cells, so all 19,588,816 rows are
+  scored and every score stream length matches `pandas` exactly.
+- The public detector's multivariate robust fusion
+  (`TrcfDetector.processMultivariateRobust`) runs one fresh causal
+  `RobustResidualDetector` per dimension on the same rows, then combines
+  `score = 0.75 * max(score_i) + 0.25 * mean(score_i)` and
+  `percentile = max(percentile_i)`. `run.mjs` computes this directly
+  (dimension streams are independent, so it is mathematically identical to
+  the public detector path and avoids orthogonal RRCF/attribution work).
+  `TSB_VERIFY_ENGINE=1` checks the first 200 points of the first assigned
+  series against `createDetector()`.
+- Raw `score` and causal `percentile` are stored interleaved as little-endian
+  Float64 pairs (`[score, percentile]` per row).
+- The official sliding window `find_length_rank(first_feature, rank=1)` is
+  computed per series exactly as in `benchmark_exp/Run_Detector_M.py`.
+- VUS-PR and VUS-ROC use the vectorized `benchmarks/tsb-ad/vus_pr.py::fast_vus`
+  implementation verified against official `get_metrics` via `--verify N`.
+
+## Run
+
+```bash
+node benchmarks/tsb-ad-m/run.mjs \
+  /path/to/TSB-AD/Datasets/TSB-AD-M \
+  /path/to/TSB-AD/Datasets/File_List/TSB-AD-M-Eva.csv \
+  /tmp/tsb-ad-m-results
+
+python3 benchmarks/tsb-ad-m/evaluate.py \
+  --scores /tmp/tsb-ad-m-results \
+  --data-dir /path/to/TSB-AD/Datasets/TSB-AD-M \
+  --file-list /path/to/TSB-AD/Datasets/File_List/TSB-AD-M-Eva.csv \
+  --tsb-repo /path/to/TSB-AD \
+  --field score \
+  --verify 3 \
+  --out /tmp/tsb-ad-m-summary.json \
+  --csv /tmp/tsb-ad-m-per-series.csv
+```
+
+Repeat `evaluate.py` with `--field percentile` for the calibrated output.
+The runner supports sharding (`shardIndex shardCount`, as in the univariate
+harness) and resuming (`TSB_RESUME=1`). Engine verification:
+`TSB_VERIFY_ENGINE=1 node benchmarks/tsb-ad-m/run.mjs <mini-list> <out>`
+prints `engine verification: first 200 points match (max diff <= 1e-9)`.
+
+## Latest results (see `docs/BENCHMARK.md` §6)
+
+All 180 series, official `TSB-AD-M-Eva.csv`, `--verify 3`:
+
+| Metric | Raw `score` | Causal `percentile` |
+|--------|------------:|--------------------:|
+| VUS-PR | **0.386700** | 0.224757 |
+| VUS-ROC | **0.771437** | 0.743657 |
+| AUC-PR | **0.356109** | 0.190539 |
+| AUC-ROC | **0.732792** | 0.700720 |
+
+The raw score places 6th among 32 published entries (23 pinned baseline
+columns plus 9 newer leaderboard submissions): behind CHARM_kNN 0.5394,
+AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE 0.4353 and xLSTMAD 0.3923, at
+parity with TSPulse (FT) 0.3866 (+0.0001), and ahead of all 23 pinned
+baseline columns (best CNN 0.3130, lead +0.073716; 97/180 pair wins). Details,
+per-family gaps and validity caveats are in `docs/BENCHMARK.md` §6/§8.

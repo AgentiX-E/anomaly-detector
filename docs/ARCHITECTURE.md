@@ -318,9 +318,14 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 - **Coverage**: core 99.65% stmts / 98.45% branch / 100% funcs / 99.80% lines
   (`dispersion.ts` 100 / 96.18 / 100 / 100); node 97.58 / 96.19 / 100 / 100;
   web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.25 / 78.39) and
+- **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.25 / 78.39),
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
-  0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114)
+  0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
+  multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
+  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.3867 / VUS-ROC
+  0.7714, causal percentile VUS-PR 0.2248 / VUS-ROC 0.7437; rank 6/32;
+  per-dimension `RobustResidualDetector` fused by `0.75 * max + 0.25 * mean`
+  score and `max` percentile)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

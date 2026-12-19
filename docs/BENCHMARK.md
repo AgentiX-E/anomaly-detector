@@ -1,12 +1,14 @@
 # Benchmark Report
 
 All numbers below were produced by the reproducible harnesses in
-[`benchmarks/nab/`](../benchmarks/nab/README.md) and
-[`benchmarks/tsb-ad/`](../benchmarks/tsb-ad/README.md). NAB results use the
-official Numenta repository (commit `ea702d75`) and unmodified `Sweeper` /
-`config/profiles.json`; TSB-AD-U results use the official 350-series
-evaluation list, official sliding-window selection and the vectorized VUS
-implementation cross-checked against the official metrics.
+[`benchmarks/nab/`](../benchmarks/nab/README.md),
+[`benchmarks/tsb-ad/`](../benchmarks/tsb-ad/README.md) and
+[`benchmarks/tsb-ad-m/`](../benchmarks/tsb-ad-m/README.md). NAB results use
+the official Numenta repository (commit `ea702d75`) and unmodified `Sweeper` /
+`config/profiles.json`; TSB-AD-U and TSB-AD-M results use the official
+350-series univariate and 180-series multivariate evaluation lists, official
+sliding-window selection and the vectorized VUS implementation cross-checked
+against the official metrics.
 
 ## 1. Official NAB results
 
@@ -612,7 +614,7 @@ at threshold 0.999723 vs tp 238 / fp 140), raw AP 0.2246 -> 0.2335, AUC
 0.6089 -> 0.6221, F1best 0.2845 -> 0.2944, RF1 0.2642 -> 0.2669, and
 calibrated AP 0.1774 -> 0.1831, AUC 0.5762 -> 0.5910, F1best 0.2612 ->
 0.2699 (PA-F1 moves slightly down 0.9407 -> 0.9392 raw / 0.9321 -> 0.9312
-calibrated, consistent with the point-adjustment caveat in Section 7).
+calibrated, consistent with the point-adjustment caveat in Section 8).
 
 Rejected/negative alternatives screened in this iteration (offline channel
 reconstructions verified bit-exactly against the committed TypeScript build,
@@ -2621,7 +2623,114 @@ more components), KShapeAD/SAND (k-Shape/SBD centroid prototypes), the
 remaining OPPORTUNITY/SVDB/NEK/MITDB/LTDB/NAB periodic activity-series gaps
 and Stock drift protection are tracked in `docs/RESEARCH.md`.
 
-## 6. Performance
+## 6. TSB-AD-M results
+
+Corpus: official TSB-AD-M evaluation split (`TSB-AD-M-Eva.csv`, 180 series,
+19,588,816 observed rows, 245,823,278 feature-cell updates, 2-248 dimensions,
+median 19). Every row is scored in causal order: one fresh
+`RobustResidualDetector` per dimension, combined exactly as the public
+multivariate path (`TrcfDetector.processMultivariateRobust`) does:
+`score = 0.75 * max(score_i) + 0.25 * mean(score_i)` and
+`percentile = max(percentile_i)`. No labels or future points enter scoring.
+The official evaluation window `find_length_rank(first_feature, rank=1)` is
+used per series, and VUS-PR/VUS-ROC are computed with the vectorized exact
+implementation in `benchmarks/tsb-ad/vus_pr.py`, verified against official
+`get_metrics` on 3 series (`--verify 3`); `TSB_VERIFY_ENGINE=1` additionally
+confirmed the first 200 points against `createDetector()` (max diff <=
+1e-9). All 180 score streams match the `pandas.read_csv(...).dropna()` row
+counts exactly (the split has no missing cells).
+
+| Metric | Raw `score` | Causal `percentile` |
+|--------|------------:|--------------------:|
+| VUS-PR | **0.3867** | 0.2248 |
+| VUS-ROC | **0.7714** | 0.7437 |
+| AUC-PR | **0.3561** | 0.1905 |
+| AUC-ROC | **0.7328** | 0.7007 |
+
+The raw score ranks **6th of 32 published entries** on the TSB-AD-M
+leaderboard:
+
+| Rank | Entry | Mean VUS-PR | Access / protocol | Pair wins (ours) |
+|-----:|-------|------------:|-------------------|-----------------:|
+| 1 | CHARM (kNN) | 0.5394 | pretrained embedding + kNN, external API | 56/180 |
+| 2 | AxonAD | 0.4954 | deep model, non-causal attention | 50/180 |
+| 3 | CHARM (ZS) | 0.4589 | pretrained embedding, zero-shot | 65/180 |
+| 4 | StreamVAE | 0.4353 | deep model, bidirectional LSTM | 65/180 |
+| 5 | xLSTMAD | 0.3923 | deep model, trained | 89/180 |
+| 6 | **anomaly-detector (ours)** | **0.3867** | **strictly causal streaming, training-free** | — |
+| 7 | TSPulse (FT) | 0.3866 | pretrained foundation model, fine-tuned | 96/180 |
+| 8 | TSPulse (ZS) | 0.3610 | pretrained foundation model, zero-shot | 104/180 |
+| 9 | MMPAD | 0.3539 | deep multimodal model | 104/180 |
+| 10 | Time-RCD | 0.3168 | deep/pretrained model | 97/180 |
+| 11 | CNN | 0.3130 | deep convolutional network (best pinned baseline) | 97/180 |
+| 12 | OmniAnomaly | 0.3122 | deep stochastic RNN | 109/180 |
+| 13 | PCA | 0.3096 | batch sliding-window PCA | 110/180 |
+
+The 32 entries are the 23 pinned baseline columns in
+`benchmark_exp/benchmark_eval_results/multi_mergedTable_VUS-PR.csv` plus the
+9 newer submissions in `benchmark_exp/leaderboard_results/` (CHARM kNN/ZS,
+AxonAD, StreamVAE, Time-RCD, TSPulse ZS/FT, MMPAD, xLSTMAD). Relative to the
+pinned leaderboard our raw score beats every column, including the strongest
+baseline CNN (**+0.0737**, +23.6% relative) and OmniAnomaly (+0.0745), PCA
+(+0.0771), LSTMAD (+0.0801), USAD (+0.0826), AutoEncoder (+0.0917) and
+KMeansAD (+0.0918). Relative to the newer submissions we trail CHARM_kNN by
+-0.1527, AxonAD by -0.1087, CHARM_ZS by -0.0722, StreamVAE by -0.0486 and
+xLSTMAD by -0.0056, and sit at statistical parity with TSPulse (FT) (+0.0001).
+
+Per-family mean raw VUS-PR (17 families, 180 series) shows where the official
+mean is won and where the structural gap sits:
+
+| Family | Series | Ours | CHARM_kNN | AxonAD | StreamVAE | Best pinned |
+|--------|-------:|-----:|----------:|-------:|----------:|-------------|
+| Exathlon | 25 | 0.9709 | 0.9305 | 0.9809 | 0.9173 | 0.9488 (PCA) |
+| TAO | 11 | 0.9152 | 0.7100 | 0.7377 | 0.7719 | 0.9998 (MCD) |
+| SMD | 20 | 0.4669 | 0.2853 | 0.4277 | 0.3975 | 0.3642 (PCA) |
+| SMAP | 25 | 0.3466 | 0.7222 | 0.3572 | 0.4755 | 0.3803 (KMeansAD) |
+| LTDB | 4 | 0.3276 | 0.4405 | 0.4159 | 0.4385 | 0.4438 (OmniAnomaly) |
+| MSL | 14 | 0.3079 | 0.5375 | 0.3392 | 0.4368 | 0.4353 (KMeansAD) |
+| SVDB | 28 | 0.3009 | 0.6135 | 0.4822 | 0.4833 | 0.3519 (OmniAnomaly) |
+| SWaT | 2 | 0.2036 | 0.4536 | 0.4413 | 0.3933 | 0.5754 (AutoEncoder) |
+| OPPORTUNITY | 7 | 0.1490 | 0.0857 | 0.2881 | 0.1471 | 0.2994 (PCA) |
+| GECCO | 1 | 0.1341 | 0.0680 | 0.2160 | 0.0440 | 0.2015 (PCA) |
+| PSM | 1 | 0.1278 | 0.2264 | 0.4353 | 0.1995 | 0.2804 (AutoEncoder) |
+| MITDB | 11 | 0.0889 | 0.4574 | 0.1960 | 0.1631 | 0.1405 (CNN) |
+| Daphnet | 1 | 0.0634 | 0.3876 | 0.3192 | 0.3803 | 0.3405 (USAD) |
+| CreditCard | 1 | 0.0622 | 0.0562 | 0.0987 | 0.0619 | 0.1025 (PCA) |
+| CATSv2 | 5 | 0.0431 | 0.1187 | 0.2753 | 0.1185 | 0.1325 (MCD) |
+| Genesis | 1 | 0.0085 | 0.9304 | 0.7339 | 0.4247 | 0.8909 (KMeansAD) |
+| GHL | 23 | 0.0079 | 0.3044 | 0.4739 | 0.0169 | 0.0650 (OmniAnomaly) |
+
+We lead CHARM on 6/17 families (TAO +0.2051, SMD +0.1816, GECCO +0.0661,
+OPPORTUNITY +0.0633, Exathlon +0.0404, CreditCard +0.0060) and lead 2-8
+families against the other newer models, but trail CHARM on 11/17 families.
+The largest CHARM family deficits are Genesis (-0.9220), SMAP (-0.3757),
+MITDB (-0.3684), Daphnet (-0.3242), SVDB (-0.3126), GHL (-0.2966), SWaT
+(-0.2500), MSL (-0.2296), LTDB (-0.1129), PSM (-0.0986), CATSv2 (-0.0755).
+Against the best pinned baseline in each family we lead only Exathlon and
+SMD, and pair wins against CHARM are 56/180; the official mean is higher
+mainly because the largest high-anomaly-ratio families (Exathlon, TAO, SMD)
+dominate it. This is a genuine architectural gap: the multivariate path
+aggregates independent per-dimension univariate scores and ignores
+cross-channel correlation, so families whose anomalies are subtle collective
+regimes (GHL, Genesis, MITDB, SVDB, SMAP, MSL) remain near-random. The causal
+percentile output is also weaker than the raw score (0.2248 vs 0.3867)
+because `percentile = max(percentile_i)` is not a calibrated cross-dimension
+fusion.
+
+SWaT id 2 (51 dimensions, 399,919 rows, 20.4M cell updates) is the largest
+series; it scores VUS-PR 0.1628 / VUS-ROC 0.6372 / AUC-PR 0.1568 / AUC-ROC
+0.6452. Next P0 for multivariate quality: add strictly causal cross-channel
+channels and calibrated fusion — (i) recursive shrinkage cross-covariance /
+precision residual or causal lagged multivariate predictor for GHL, Genesis,
+SMAP, MSL and SVDB; (ii) causal phase-aligned cross-dimension window PCA for
+collective regimes; (iii) cross-dimension consensus / top-k score fusion and
+percentile calibration to fix the raw-to-percentile drop; (iv)
+score-domain normalization before max/mean fusion. Acceptance gate: full
+TSB-AD-M raw VUS-PR >= 0.3923 (pass xLSTMAD) without regressing NAB (Standard
+drop <= 0.5) or TSB-AD-U (no raw VUS-PR/ROC decline), reporting all four raw
+and percentile metrics.
+
+## 7. Performance
 
 - Full NAB scan through `createDetector()` (RRCF + robust/context/novelty +
   neighbour + subspace + capped collective view + multi-scale kNN + gated
@@ -2652,6 +2761,14 @@ and Stock drift protection are tracked in `docs/RESEARCH.md`.
   dispersion-collapse channel enabled. Trust weighting adds one scalar
   multiply per seasonal-channel term; the `cap=8` default is one constant
   change inside the existing capped view; neither adds state or buffers.
+- Full TSB-AD-M direct multivariate scan: 180 series / 19,588,816 rows /
+  245,823,278 per-dimension updates in five concurrent shards on 4 vCPUs;
+  the slowest shard (containing the 20.4M-cell SWaT id 2 series) took
+  3,945.0 s (65.8 min wall), the other four shards took 3,293-3,415 s, and
+  both raw and percentile `--verify 3` evaluations took ~35 s each. The
+  multivariate path runs one fresh `RobustResidualDetector` per dimension and
+  fuses `0.75 * max + 0.25 * mean` for `score` and `max` for `percentile`;
+  it adds no cross-dimension state or buffers.
 - Detection-only hot path (`detect()`): no forecast model is loaded.
 - Neighbour memory is bounded at `librarySize * windowLength` doubles (default
   256 × 64 = 128 KiB) and fully serializable; the context window-mean ring and
@@ -2692,7 +2809,7 @@ and Stock drift protection are tracked in `docs/RESEARCH.md`.
   serialised state is at most ~8 KiB JSON before freeze and a few hundred
   bytes after).
 
-## 7. Threats to validity
+## 8. Threats to validity
 
 - NAB has only 52 anomaly-bearing series and reward windows are approximate;
   a single threshold is selected per profile over the entire corpus.
@@ -2707,8 +2824,24 @@ and Stock drift protection are tracked in `docs/RESEARCH.md`.
   protocol is deliberately causal, so raw VUS-PR gap reflects both model
   capacity and information access. We still report the full 350-series mean
   without subsetting.
-- Results do not cover multivariate datasets (SMD, SMAP/MSL, SWaT) or the
-  TSB-AD-M split yet; see `docs/RESEARCH.md` for the expansion roadmap and
+- TSB-AD-M is now measured on the full 180-series split (19.59M rows, 245.8M
+  cell updates), but with independent per-dimension detectors and max/mean
+  fusion: cross-dimensional correlation is not modelled. The official mean is
+  dominated by high-anomaly-ratio Exathlon and TAO families while we lose
+  124/180 series to CHARM and trail in 11/17 families (largest deficits
+  Genesis -0.9220, SMAP -0.3757, MITDB -0.3684, Daphnet -0.3242, SVDB
+  -0.3126, GHL -0.2966, SWaT -0.2500, MSL -0.2296). The newer leaderboard
+  entries above us (CHARM_kNN 0.5394, AxonAD 0.4954, CHARM_ZS 0.4589,
+  StreamVAE 0.4353, xLSTMAD 0.3923) are pretrained/trained or non-causal
+  (AxonAD attention, StreamVAE bidirectional LSTM); TSPulse (FT) 0.3866 is
+  at parity (+0.0001). Our score remains strictly causal and training-free.
+- The causal TSB-AD-M `percentile = max(percentile_i)` is not calibrated
+  across dimensions (raw VUS-PR 0.3867 vs percentile 0.2248); treat raw
+  `score` as primary until a calibrated cross-dimension percentile fusion is
+  validated. VUS-ROC is reported for all entries only where per-series data
+  exists and is not part of the pinned VUS-PR ranking table. Dedicated
+  telemanom-style SMD / SMAP / MSL point-P/R/F1 reports separate from
+  TSB-AD-M remain pending; see `docs/RESEARCH.md` for the roadmap and
   `docs/ACCEPTANCE.md` for the acceptance gates.
 - The `knnView` gate constants were selected on the same benchmark splits
   that are reported (a two-parameter sweep); the improvement is large and
