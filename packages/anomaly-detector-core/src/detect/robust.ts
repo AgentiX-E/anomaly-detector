@@ -55,6 +55,14 @@
  *      a sustained collective deviation (`windowMeanZ > minWindowMeanZ`) and
  *      a strong statistics percentile (`minStatsPercentile`). The continuous
  *      score is untouched.
+ *  15. Predictability-gated AR residual view: a causal RLS autoregressive
+ *      predictor emits a robust z-score of its first-difference residual and
+ *      a causal predictability ratio `1 - var(residual) / var(target)`. The
+ *      clipped log residual enters through a quality-scaled relative gate:
+ *      `(1 - margin * quality) * score + scale * quality * log1p(arZ)`. When
+ *      the series has no predictable local dynamics the gate leaves the score
+ *      untouched, avoiding noise amplification while promoting residual
+ *      evidence on predictable series.
  *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
@@ -136,6 +144,16 @@ import {
   type WindowStatsKnnConfigInput,
   type WindowStatsKnnState,
 } from './window-stats-knn.js'
+import {
+  ArResidualChannel,
+  normalizeArConfig,
+  normalizeArViewConfig,
+  type ArResidualConfig,
+  type ArResidualConfigInput,
+  type ArViewConfig,
+  type ArViewConfigInput,
+  type ArResidualState,
+} from './ar.js'
 
 /** Residual statistics are sampled every N points to extend their horizon. */
 const RESIDUAL_SAMPLE_STRIDE = 8
@@ -507,6 +525,10 @@ export interface RobustConfig {
   statsKnn: WindowStatsKnnConfig
   /** Configuration of the window-statistics kNN consensus promotion view. */
   statsKnnView: StatsKnnViewConfig
+  /** Configuration of the causal RLS AR residual channel. */
+  ar: ArResidualConfig
+  /** Configuration of the predictability-gated AR residual view. */
+  arView: ArViewConfig
 }
 
 export type RobustConfigInput = Omit<
@@ -528,6 +550,8 @@ export type RobustConfigInput = Omit<
   | 'noveltyView'
   | 'statsKnn'
   | 'statsKnnView'
+  | 'ar'
+  | 'arView'
 > & {
   weights?: Partial<RobustWeights>
   context?: ContextConfigInput
@@ -561,6 +585,10 @@ export type RobustConfigInput = Omit<
   statsKnn?: WindowStatsKnnConfigInput
   /** Configuration of the window-statistics kNN consensus promotion view. */
   statsKnnView?: StatsKnnViewConfigInput
+  /** Configuration of the causal RLS AR residual channel. */
+  ar?: ArResidualConfigInput
+  /** Configuration of the predictability-gated AR residual view. */
+  arView?: ArViewConfigInput
 }
 
 export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
@@ -587,6 +615,8 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   noveltyView: normalizeNoveltyViewConfig(),
   statsKnn: normalizeWindowStatsKnnConfig(),
   statsKnnView: normalizeStatsKnnViewConfig(),
+  ar: normalizeArConfig(),
+  arView: normalizeArViewConfig(),
 }
 
 export interface RobustSignal {
@@ -620,6 +650,10 @@ export interface RobustSignal {
   regimeZ: number
   /** Max robust window-statistics kNN distance z-score across scales in [0, 1e6]. */
   statsKnnScore: number
+  /** Robust z-score of the causal RLS AR first-difference residual in [0, 1e6]. */
+  arZ: number
+  /** Causal AR predictability ratio in [0, 1]. */
+  arQuality: number
   /** Inferred seasonal period in samples, or 0 when unavailable. */
   period: number
 }
@@ -654,6 +688,7 @@ interface RobustState {
   noveltyWindow?: number[]
   statsKnn?: WindowStatsKnnState
   statsWindow?: number[]
+  ar?: ArResidualState
 }
 
 function median(values: number[]): number {
@@ -718,6 +753,8 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     noveltyView: normalizeNoveltyViewConfig(config?.noveltyView),
     statsKnn: normalizeWindowStatsKnnConfig(config?.statsKnn),
     statsKnnView: normalizeStatsKnnViewConfig(config?.statsKnnView),
+    ar: normalizeArConfig(config?.ar),
+    arView: normalizeArViewConfig(config?.arView),
   }
   if (typeof merged.timeAligned !== 'boolean') {
     throw new TypeError('robust.timeAligned must be a boolean')
@@ -762,6 +799,7 @@ export class RobustResidualDetector {
   private polyChannel: PolynomialResidualChannel
   private regimeChannel: AnchoredRegimeChannel
   private statsKnnChannel: WindowStatsKnnChannel
+  private arChannel: ArResidualChannel
   private sustainBuffer: number[] = []
   private timestampPeriod = false
   private phases: number[][] = []
@@ -792,6 +830,7 @@ export class RobustResidualDetector {
     this.polyChannel = new PolynomialResidualChannel(this.config.poly)
     this.regimeChannel = new AnchoredRegimeChannel(this.config.regime)
     this.statsKnnChannel = new WindowStatsKnnChannel(this.config.statsKnn)
+    this.arChannel = new ArResidualChannel(this.config.ar)
     this.period = this.config.seasonalPeriod
     if (this.period > 0) this.phases = Array.from({ length: this.period }, () => [])
   }
@@ -930,6 +969,7 @@ export class RobustResidualDetector {
     const polyZ = this.polyChannel.update(value)
     const regimeZ = this.regimeChannel.update(value)
     const statsKnnScore = this.statsKnnChannel.update(value)
+    const arEmission = this.arChannel.update(value)
     this.pointWindow.push(value)
     this.lastValue = value
     if (Number.isFinite(timestamp)) this.lastTimestamp = timestamp
@@ -1000,7 +1040,17 @@ export class RobustResidualDetector {
       gatedTotal,
       (1 - regimeView.margin) * gatedTotal + regimeView.scale * regimeSignal
     )
-    const score = this.applySustainView(ramp * regimeTotal)
+    const sustained = this.applySustainView(ramp * regimeTotal)
+    // Predictability-gated AR residual view: the causal predictability ratio
+    // scales both the release margin and the clipped log residual evidence so
+    // the view leaves unpredictable series untouched.
+    const arView = this.config.arView
+    const arLog = Math.min(Math.log1p(arEmission.z), arView.clip)
+    const quality = arEmission.quality
+    const score = Math.max(
+      sustained,
+      (1 - arView.margin * quality) * sustained + arView.scale * quality * arLog,
+    )
     const grade = gradeFromScore(score)
     this.calibrationWindow.push(score)
     const rank = this.calibrationWindow.rankPercentile(score)
@@ -1064,6 +1114,8 @@ export class RobustResidualDetector {
       polyZ: clampFinite(polyZ),
       regimeZ: clampFinite(regimeZ),
       statsKnnScore: clampFinite(statsKnnScore),
+      arZ: clampFinite(arEmission.z),
+      arQuality: quality,
       period: this.period,
     }
   }
@@ -1086,6 +1138,7 @@ export class RobustResidualDetector {
     this.polyChannel.reset()
     this.regimeChannel.reset()
     this.statsKnnChannel.reset()
+    this.arChannel.reset()
     this.sustainBuffer = []
     this.timestampPeriod = false
     this.phases = this.period > 0
@@ -1133,6 +1186,7 @@ export class RobustResidualDetector {
       regime: this.regimeChannel.getState(),
       statsKnn: this.statsKnnChannel.getState(),
       sustain: [...this.sustainBuffer],
+      ar: this.arChannel.getState(),
     }
   }
 
@@ -1191,6 +1245,8 @@ export class RobustResidualDetector {
     this.regimeChannel.setState(state.regime)
     this.statsKnnChannel = new WindowStatsKnnChannel(this.config.statsKnn)
     if (state.statsKnn) this.statsKnnChannel.setState(state.statsKnn)
+    this.arChannel = new ArResidualChannel(this.config.ar)
+    if (state.ar) this.arChannel.setState(state.ar)
     const savedSustain = state.sustain
     this.sustainBuffer = Array.isArray(savedSustain)
       ? savedSustain
@@ -1260,6 +1316,8 @@ function emptySignal(period: number): RobustSignal {
     polyZ: 0,
     regimeZ: 0,
     statsKnnScore: 0,
+    arZ: 0,
+    arQuality: 0,
     period,
   }
 }

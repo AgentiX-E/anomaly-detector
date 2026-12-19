@@ -631,6 +631,7 @@ describe('anchored regime-shift view in RobustResidualDetector', () => {
       knnView: { scale: 1.5, margin: 0.25 },
       polyView: { scale: 0 },
       regimeView: { scale: 0 },
+      arView: { scale: 0 },
     })
     let observed = 0
     for (let i = 0; i < 180; i++) {

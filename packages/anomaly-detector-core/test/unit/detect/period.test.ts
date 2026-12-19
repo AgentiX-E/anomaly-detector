@@ -265,6 +265,7 @@ describe('RobustResidualDetector auto period integration', () => {
     knnView: { scale: 0 },
     polyView: { scale: 0 },
     regimeView: { scale: 0 },
+    arView: { scale: 0 },
   }
 
   function spikeSeries(): number[] {

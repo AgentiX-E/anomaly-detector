@@ -72,9 +72,12 @@ returns synchronously:
   calibrated-percentile promotion view (`statsKnnView`: extreme-tail or
   sustained-collective corroboration with `highTailPercentile=0.995`,
   `minPercentile=0.8`, `minStatsPercentile=0.9`, `minWindowMeanZ=4`), which
-  never changes `score`; every internal channel z-score is saturated
-  consistently at `1e6` before scoring; capped warmup ramp; ~0.20 ms/point on
-  NAB including all channels
+  never changes `score`, plus a causal recursive-least-squares autoregressive
+  residual channel (`ArResidualChannel`, order 8 on first differences with a
+  past-only predictability ratio) released through a quality-scaled relative
+  gate (`arView={margin:0.4, scale:0.5, clip:4}`); every internal channel
+  z-score is saturated consistently at `1e6` before scoring; capped warmup
+  ramp; ~0.21 ms/point on NAB including all channels
 - **Causal score calibration** — percentile output in `[0, 1]` with tie-break,
   persisted in state; raised official NAB Standard score from 1.67 (raw score)
   to 54.39 (percentile), 58.65 (context channels), 64.65 (single-scale
@@ -92,11 +95,16 @@ returns synchronously:
   **68.63** with improved self-metrics (sustained evidence envelope
   `sustainView.window=24`; TSB-AD-U raw VUS-PR 0.4648 -> **0.4733**, all four
   raw and all four percentile metrics up), **71.57 / 64.81 / 76.32** with
-  corroborated sparse-novelty promotion (`noveltyView`), and **72.98 / 65.63 /
+  corroborated sparse-novelty promotion (`noveltyView`), **72.98 / 65.63 /
   78.10** with window-statistics kNN calibrated-percentile promotion
   (`statsKnnView`; raw score unchanged, calibrated AP 0.2111, AUC 0.6308,
   F1best 0.3004, RF1 0.2225, PA-F1 0.9366; TSB-AD-U percentile VUS-PR 0.2964
-  -> **0.3022** with raw metrics bit-identical)
+  -> **0.3022** with raw metrics bit-identical), and **73.02 / 65.72 / 78.13**
+  with the causal RLS AR residual channel and predictability-gated view
+  (`arView`; raw AP 0.2713, AUC 0.6552, F1best 0.3316, RF1 0.2810, PA-F1
+  0.9331; calibrated AP 0.2107, AUC 0.6308, F1best 0.2996, RF1 0.2223, PA-F1
+  0.9366; TSB-AD-U raw VUS-PR 0.4733 -> **0.4768** and percentile VUS-PR
+  0.3022 -> **0.3091**, all eight metrics up)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -114,14 +122,14 @@ returns synchronously:
 
 | Resource | Result |
 |----------|--------|
-| NAB official (Standard / Low FP / Low FN) | **72.98 / 65.63 / 78.10** (Standard/Low FN tp 368 / fp 180 at 0.999641; Low FP tp 333 / fp 164 at 0.999719; RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4) |
-| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2713 / 0.6549 / 0.3321 / 0.2809 / 0.9331 |
-| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.2111 / 0.6308 / 0.3004 / 0.2225 / 0.9366 |
-| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4733 / 0.8662** (leader Sub-PCA 0.4234, lead +0.0499; **1st of 33 entries**; causal percentile VUS-PR / VUS-ROC 0.3022 / 0.8411, AUC-PR/AUC-ROC 0.2504 / 0.7857) |
-| Unit tests | 489 tests across 3 packages (core 456, node 18, web 15), zero module mocks of SUT |
-| Coverage (core) | 99.60% stmts / 98.48% branch / 100% funcs / 99.77% lines |
+| NAB official (Standard / Low FP / Low FN) | **73.02 / 65.72 / 78.13** (Standard/Low FN tp 369 / fp 179 at 0.999641; Low FP tp 334 / fp 163 at 0.999719; RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4) |
+| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2713 / 0.6552 / 0.3316 / 0.2810 / 0.9331 |
+| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.2107 / 0.6308 / 0.2996 / 0.2223 / 0.9366 |
+| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4768 / 0.8703** (leader Sub-PCA 0.4234, lead +0.0534; **1st of 33 entries**; causal percentile VUS-PR / VUS-ROC 0.3091 / 0.8458, AUC-PR/AUC-ROC 0.2614 / 0.7971) |
+| Unit tests | 517 tests across 3 packages (core 484, node 18, web 15), zero module mocks of SUT |
+| Coverage (core) | 99.63% stmts / 98.57% branch / 100% funcs / 99.79% lines |
 | Browser tests | 10 tests in real headless Chromium |
-| Performance | ~0.199 ms/point (NAB harness, 72.7 s for 365,558 points); TSB-AD-U direct scan 5 concurrent shards, 5m57s wall (261.1-356.9 s per shard; ~0.073 ms/point CPU) |
+| Performance | ~0.210 ms/point (NAB harness, 76.8 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m42s scan wall (9m09s including `--verify 3` raw + percentile evaluations) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md) and

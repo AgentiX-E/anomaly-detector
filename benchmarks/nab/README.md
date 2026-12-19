@@ -49,22 +49,26 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 
 | Profile | Score |
 |---------|------:|
-| Standard | **72.98** |
-| Reward Low FP | **65.63** |
-| Reward Low FN | **78.10** |
+| Standard | **73.02** |
+| Reward Low FP | **65.72** |
+| Reward Low FN | **78.13** |
 
-Standard and Low FN select tp 368 / fp 180 at threshold 0.999641; Low FP
-selects tp 333 / fp 164 at threshold 0.999719 (previous sparse-novelty
-iteration: tp 321 / fp 166 at 0.999641 and tp 288 / fp 150 at 0.999719 for
-71.57 / 64.81 / 76.32). Raw-score self-metrics (52 anomaly-bearing series)
-are unchanged by the promotion views: AP 0.2713, AUC 0.6549, F1best 0.3321,
-RF1 0.2809, PA-F1 0.9331. Calibrated-percentile self-metrics: AP 0.2111, AUC
-0.6308, F1best 0.3004, RF1 0.2225, PA-F1 0.9366. The window-statistics kNN
-calibrated-percentile promotion view (`statsKnnView={minPercentile:0.8,
-minWindowMeanZ:4, minStatsPercentile:0.9, highTailPercentile:0.995}`,
-`docs/BENCHMARK.md` Section 4.17) changes only the calibrated percentile;
-raw score is unchanged and full TSB-AD-U raw metrics are bit-identical to
-the previous checkpoint while percentile metrics improve.
+Standard and Low FN select tp 369 / fp 179 at threshold 0.999641; Low FP
+selects tp 334 / fp 163 at threshold 0.999719 (previous window-statistics
+kNN checkpoint: tp 368 / fp 180 at 0.999641 and tp 333 / fp 164 at 0.999719
+for 72.98 / 65.63 / 78.10; earlier sparse-novelty iteration: tp 321 / fp 166
+and tp 288 / fp 150 for 71.57 / 64.81 / 76.32). Raw-score self-metrics (52
+anomaly-bearing series) are AP 0.2713, AUC 0.6552, F1best 0.3316, RF1
+0.2810, PA-F1 0.9331. Calibrated-percentile self-metrics: AP 0.2107, AUC
+0.6308, F1best 0.2996, RF1 0.2223, PA-F1 0.9366. The causal RLS AR residual
+channel with predictability-gated view (`ar={order:8, forgettingFactor:0.999,
+scaleWindow:512, minHistory:32, ridge:0.01}`,
+`arView={margin:0.4, scale:0.5, clip:4}`, `docs/BENCHMARK.md` Section 4.18)
+changes the raw score and moves all three NAB profiles up while lifting all
+eight full TSB-AD-U metrics (raw VUS-PR 0.4733 -> 0.4768, percentile VUS-PR
+0.3022 -> 0.3091). The earlier window-statistics kNN promotion view
+(`statsKnnView`) changed only the calibrated percentile and left the raw
+score bit-identical.
 
 Current default channel weights: `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.16, trend=0.05, novelty=5,
@@ -89,7 +93,10 @@ promotion `noveltyView={minPercentile:0.8, minWindowMeanZ:4}`, the causal
 window-statistics kNN channel `statsKnn={scales:[16/1,32/2,64/4,128/8,256/16,512/32],
 librarySize:128, neighbors:3, distanceWindow:1024, minHistory:16}` and its
 calibrated-percentile promotion view `statsKnnView={minPercentile:0.8,
-minWindowMeanZ:4, minStatsPercentile:0.9, highTailPercentile:0.995}`; all
+minWindowMeanZ:4, minStatsPercentile:0.9, highTailPercentile:0.995}`, the
+causal RLS AR residual channel `ar={order:8, forgettingFactor:0.999,
+scaleWindow:512, minHistory:32, ridge:0.01}` and its predictability-gated
+view `arView={margin:0.4, scale:0.5, clip:4}`; all
 internal channel z-scores are saturated consistently at `1e6` before scoring (see
 `docs/BENCHMARK.md` Section 4.2 for the neighbour/trend selection table,
 Section 4.5 for the causal window-subspace residual channel, Section 4.6
@@ -100,8 +107,10 @@ regime-shift channel and gated regime-shift view, Section 4.10 for the
 internal saturation clamp fix and provisional half-warmup anchor, Section
 4.11 for the autocorrelation-period trust weighting, Section 4.12 for the
 capped-view `cap=8` selection, Section 4.14 for the sustained evidence
-envelope, Section 4.16 for the corroborated sparse-novelty promotion and
-Section 4.17 for the window-statistics kNN calibrated-percentile promotion).
+envelope, Section 4.16 for the corroborated sparse-novelty promotion,
+Section 4.17 for the window-statistics kNN calibrated-percentile promotion
+and Section 4.18 for the causal RLS AR residual channel and
+predictability-gated view).
 
 Reference submissions on the same scorer: Random Cut Forest 51.7 / 38.4 /
 59.7; CAD OSE leaderboard entry 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4

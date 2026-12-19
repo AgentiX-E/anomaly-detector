@@ -80,11 +80,13 @@ describe('sustained evidence envelope fusion', () => {
       minHistory: 1,
       seasonalPeriod: 0,
       sustainView: IDENTITY,
+      arView: { scale: 0 },
     })
     const det = new RobustResidualDetector({
       windowSize: 64,
       minHistory: 1,
       seasonalPeriod: 0,
+      arView: { scale: 0 },
     })
     const raws: number[] = []
     const actual: number[] = []
@@ -116,12 +118,14 @@ describe('sustained evidence envelope fusion', () => {
         minHistory: 1,
         seasonalPeriod: 0,
         sustainView: IDENTITY,
+        arView: { scale: 0 },
       })
       const det = new RobustResidualDetector({
         windowSize: 48,
         minHistory: 1,
         seasonalPeriod: 0,
         sustainView: { window },
+        arView: { scale: 0 },
       })
       const raws: number[] = []
       const actual: number[] = []

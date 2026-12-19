@@ -8,12 +8,12 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 489 tests (core 456, node 18, web 15); core 99.60 / 98.48 / 100 / 99.77; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 517 tests (core 484, node 18, web 15); core 99.63 / 98.57 / 100 / 99.79; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
-| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 72.98 / 65.63 / 78.10 (Standard/Low FN tp 368 / fp 180 at 0.999641; Low FP tp 333 / fp 164 at 0.999719) |
-| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4733 / VUS-ROC 0.8662 (unchanged from previous commit; baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0499; **1st of 33** entries); percentile VUS-PR 0.3022 / VUS-ROC 0.8411 (AUC-PR 0.2504, AUC-ROC 0.7857) |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: official NAB 71.57 / 64.81 / 76.32 -> 72.98 / 65.63 / 78.10 (tp 321/166 and 288/150 -> 368/180 and 333/164); raw AP 0.2713 unchanged; calibrated AP 0.2086 -> 0.2111, AUC 0.6285 -> 0.6308, F1best 0.2975 -> 0.3004, RF1 0.2215 -> 0.2225, PA-F1 0.9328 -> 0.9366; TSB-AD-U raw VUS-PR 0.4733 -> 0.4733 with raw metrics bit-identical; percentile VUS-PR 0.2964 -> 0.3022, VUS-ROC 0.8404 -> 0.8411, AUC-PR 0.2383 -> 0.2504, AUC-ROC 0.7852 -> 0.7857 |
+| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.02 / 65.72 / 78.13 (Standard/Low FN tp 369 / fp 179 at 0.999641; Low FP tp 334 / fp 163 at 0.999719) |
+| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4768 / VUS-ROC 0.8703 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0534; **1st of 33** entries); percentile VUS-PR 0.3091 / VUS-ROC 0.8458 (AUC-PR 0.2614, AUC-ROC 0.7971) |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: official NAB 72.98 / 65.63 / 78.10 -> 73.02 / 65.72 / 78.13 (tp 368/180 and 333/164 -> 369/179 and 334/163); raw AP 0.2713 unchanged (AUC 0.6549 -> 0.6552, F1best 0.3321 -> 0.3316, RF1 0.2809 -> 0.2810); calibrated AP 0.2111 -> 0.2107, F1best 0.3004 -> 0.2996, RF1 0.2225 -> 0.2223 within gate while all official rewards rise; TSB-AD-U raw VUS-PR 0.4733 -> 0.4768, VUS-ROC 0.8662 -> 0.8703, AUC-PR 0.4005 -> 0.4152, AUC-ROC 0.8137 -> 0.8235; percentile VUS-PR 0.3022 -> 0.3091, VUS-ROC 0.8411 -> 0.8458, AUC-PR 0.2504 -> 0.2614, AUC-ROC 0.7857 -> 0.7971 |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -943,7 +943,80 @@ full per-dimension coverage gate.
 **Existing tests**: `test/unit/detect/window-stats-knn.test.ts` (17 tests),
 `test/unit/detect/robust.test.ts`, `test/unit/detect/trcf-detector.test.ts`.
 
+## 1.19 Causal RLS AR residual channel and predictability-gated view (`arView`)
+
+**Scientific check**
+- Design: `ArResidualChannel` predicts the first difference from its previous
+  `order=8` differences with intercept using causal recursive least squares
+  (`forgettingFactor=0.999`, diagonal covariance initialisation
+  `ridge=0.01`); it robustly standardises the residual against prior residuals
+  (`RollingWindow` capacity `scaleWindow=512`, median / IQR/1.349 with 10-90
+  fallback and `1e-9` floor, `minHistory=32`, clamp `[0, 1e6]`) and computes a
+  past-only predictability ratio `quality = clamp(1 - var(residual) /
+  var(target), 0, 1)` from a 512-sample causal target/residual window.
+- View (`arView`): `arLog = min(log1p(arZ), clip)` and
+  `score = max(sustained, (1 - margin * quality) * sustained + scale *
+  quality * arLog)` with defaults `arView={margin:0.4, scale:0.5, clip:4}`;
+  `quality=0` leaves the score unchanged and `quality=1` behaves like the
+  other relative-margin views. The view is applied to the sustained final
+  score, `arZ`/`arQuality` are exposed on `RobustSignal`, and unlike the
+  percentile-only promotion views it changes the raw continuous score.
+- Causality: prediction, residual scoring, window insertion, RLS update and
+  lag insertion happen in that order; changing any future observation cannot
+  alter earlier outputs.
+- State: bounded lag ring (`order`), `(order+1)` weights, `(order+1)^2`
+  covariance, `scaleWindow=512` residual/target rings and rolling window;
+  serialised in `RobustState.ar`; malformed/partial/legacy snapshots are
+  sanitised or restore an empty channel; non-finite inputs return the held
+  emission without mutation; non-finite predictions, coefficients, covariance
+  or denominator reset the model while preserving finite windows.
+
+**Criteria**
+1. Config normalization (`ar`: `order` integer `[1,64]`,
+   `forgettingFactor` in `(0,1]`, `scaleWindow >= 8`, `minHistory >= 1`,
+   `ridge > 0`; `arView`: non-negative `margin`/`scale`, positive `clip`)
+   returns fresh defaults, merges overrides, and throws `RangeError` on every
+   invalid value; constructor validates and exposes both configs in state.
+2. Channel emits finite bounded `[0, 1e6]` z-scores and `[0, 1]` quality,
+   yields zero evidence during warmup, handles non-finite inputs and
+   non-finite first differences without state corruption, and returns finite
+   output on constant series with zero quality.
+3. Strict causality holds (future changes never affect past emissions);
+   reset/determinism reproduce identical outputs; state round-trip (including
+   full-window overflow) reproduces future emissions within `1e-9`.
+4. Malformed/partial snapshots sanitize every field (count, lastValue, lags,
+   theta, covariance, residuals, targets, lastZ, lastQuality), reject NaN/
+   Infinity entries, clamp z/quality, tolerate missing config, and recover
+   from non-finite prediction/coefficient/denominator fallbacks.
+5. Detector-level gated view matches
+   `max(base, (1 - margin * quality) * base + scale * quality * min(log1p(arZ), clip))`
+   against an AR-disabled reference; constant series remain unchanged;
+   legacy snapshots without `ar` restore the channel empty; reset restores a
+   fresh detector; non-finite inputs return neutral AR fields.
+6. Official NAB harness: **73.02 / 65.72 / 78.13** (Standard/Low FN tp 369 /
+   fp 179 at 0.999641; Low FP tp 334 / fp 163 at 0.999719), up from
+   72.98 / 65.63 / 78.10; raw self-metrics AP 0.2713, AUC 0.6552, F1best
+   0.3316, RF1 0.2810, PA-F1 0.9331; calibrated AP 0.2107, AUC 0.6308,
+   F1best 0.2996, RF1 0.2223, PA-F1 0.9366 (recorded small AP/F1 trade-offs
+   against +0.04/+0.09/+0.03 official reward and all-metric TSB gains).
+7. Full TSB-AD-U (`--verify 3` both fields): raw VUS-PR 0.4767795240530495,
+   VUS-ROC 0.8702943799381258, AUC-PR 0.4152355507921972, AUC-ROC
+   0.823473677840613 (all up from 0.473254367029664 / 0.866232581284161 /
+   0.4004507641128605 / 0.8137236638608927; rank **1st of 33**, lead over
+   Sub-PCA +0.0534, 208/350 pair wins); percentile VUS-PR 0.30905910020757876,
+   VUS-ROC 0.8457863898829412, AUC-PR 0.2614239169354866, AUC-ROC
+   0.797088034008207 (all up from 0.3022066313792032 / 0.8411052117068638 /
+   0.2504419345650257 / 0.7856707408374268).
+8. Workspace verification: 517 tests (core 484, node 18, web 15) pass; core
+   coverage 99.63 / 98.57 / 100 / 99.79 (new `ar.ts` 100 / 100 / 100 / 100),
+   node 97.58 / 96.19 / 100 / 100, web 99.20 / 99.12 / 100 / 100; 10
+   real-Chromium browser tests pass; lint/typecheck/build clean.
+
+**Existing tests**: `test/unit/detect/ar.test.ts` (28 tests),
+`test/unit/detect/robust.test.ts`, `test/unit/detect/trcf-detector.test.ts`.
+
 ## 2. Incremental / streaming semantics and state persistence
+
 
 **Scientific check**
 - Split a stream at random points, serialize with `getState()`, restore into a
@@ -956,7 +1029,7 @@ full per-dimension coverage gate.
   (`longResidualWindow`, `calibrationWindow`, `context`, `novelty`,
   `neighbor`, `autoPeriod`, `subspace`, `cappedView`, `knn`, `poly`,
   `polyView`, `regime`, `regimeView`, `sustain`, `noveltyWindow`, `statsKnn`,
-  `statsKnnView`, `statsWindow`, per-dimension `robustStates`).
+  `statsKnnView`, `statsWindow`, `ar`, `arView`, per-dimension `robustStates`).
 
 **Criteria**
 1. Restored stream output matches continuous stream within `1e-12` for all
@@ -1020,7 +1093,7 @@ timeAligned gaps/backwards, config validation).
    restored-stream equivalence and prefix invariance.
 3. Tie-break preserves ordering inside equal percentile buckets
    (`eps < 1/W`), tested via `rankPercentile` and percentile range assertions.
-4. NAB Standard >= 60 with the calibrated percentile (current 72.98) and
+4. NAB Standard >= 60 with the calibrated percentile (current 73.02) and
    all three profiles reported.
 5. Configurable `calibrationWindow` (integer >= 16, default 8192), validated
    and persisted in state.

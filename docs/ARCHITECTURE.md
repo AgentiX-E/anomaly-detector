@@ -50,6 +50,7 @@ core/src/
 │   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
 │   ├── window-stats-knn.ts WindowStatsKnnChannel (causal window-statistics kNN)
+│   ├── ar.ts              ArResidualChannel (causal RLS AR residual + predictability)
 │   ├── trcf-detector.ts   RRCF + robust fusion + attribution + drift wiring
 │   ├── attribution.ts     DimensionAttributor (leave-one-out Shapley)
 │   └── drift.ts           ADWIN + KSWIN detectors
@@ -207,6 +208,22 @@ core/src/
      (`percentile >= minPercentile` (0.8),
      `statsPercentile >= minStatsPercentile` (0.9) and
      `windowMeanZ > minWindowMeanZ` (4)). `score` is never modified;
+   - **causal RLS AR residual channel** (`ArResidualChannel`): predicts the
+     first difference from its previous `order=8` differences plus intercept
+     with recursive least squares (`forgettingFactor=0.999`,
+     `ridge=0.01`); the residual is robustly z-scored against a causal
+     `scaleWindow=512` residual window (`minHistory=32`, clamp `[0,1e6]`) and
+     a past-only predictability ratio
+     `quality = clamp(1 - var(residual)/var(target), 0, 1)` is computed from a
+     separate 512-sample target/residual window (`arZ`, `arQuality`);
+   - **predictability-gated AR residual view** (`arView` config): applied to
+     the sustained final score as
+     `score = max(sustained, (1 - margin * quality) * sustained + scale *
+     quality * min(log1p(arZ), clip))` with defaults
+     `arView={margin:0.4, scale:0.5, clip:4}`; `quality=0` leaves the score
+     unchanged and `quality=1` matches the relative-margin view family, so
+     the raw continuous score (and its calibrated percentile) changes only
+     when the series has predictable local dynamics;
    - warmup ramp `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`;
    - `linearTotal = sum(w_i * log1p(z_i)) + sum(w_c * c)` with no hard cap
      (`novelty` is bounded in `[0, 1]`, `neighbor` is a non-negative
@@ -215,7 +232,8 @@ core/src/
      by autocorrelation (no timestamp cycle and no explicit
      `seasonalPeriod`), and `w.seasonal` otherwise; gated with the capped view, the kNN
      novelty view, the polynomial residual view and the anchored regime-shift
-     view above and then passed through the sustained evidence envelope; every
+     view above, then passed through the sustained evidence envelope and the
+     predictability-gated AR residual view; every
      internal channel z-score (`point`, `diff`, `seasonal`, `seasonalDiff`
      and all collective channels) is saturated at `1e6` before scoring so no
      channel can dominate through log-scale overflow; the returned signal
@@ -236,8 +254,9 @@ subsequence-neighbour prototypes, causal subspace channel, multi-scale kNN
 libraries, polynomial residual channel, anchored regime-shift anchor,
 prototype-novelty ensemble memory, sustained evidence ring, novelty
 percentile window, window-statistics kNN channel and stats percentile window,
-plus the capped-view, kNN-view, polynomial-view, regime-view, sustain-view,
-novelty-view, stats-kNN and stats-kNN-view configs)
+causal RLS AR residual channel, plus the capped-view, kNN-view,
+polynomial-view, regime-view, sustain-view, novelty-view, stats-kNN,
+stats-kNN-view, AR and AR-view configs)
 and calibration parameters with schema version checks and backward-compatible
 fallbacks.
 
@@ -271,15 +290,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 489 tests across 3 packages (core 456, node 18, web 15),
+- **Unit**: 517 tests across 3 packages (core 484, node 18, web 15),
   no module mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.60% stmts / 98.48% branch / 100% funcs / 99.77% lines; node 97.58 / 96.19 / 100 / 100; web
+- **Coverage**: core 99.63% stmts / 98.57% branch / 100% funcs / 99.79% lines; node 97.58 / 96.19 / 100 / 100; web
   99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (72.98 / 65.63 / 78.10) and
-  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4733, VUS-ROC
-  0.8662, rank 1/33; calibrated percentile VUS-PR 0.3022)
+- **Benchmark**: NAB harness in `benchmarks/nab/` (73.02 / 65.72 / 78.13) and
+  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4768, VUS-ROC
+  0.8703, rank 1/33; calibrated percentile VUS-PR 0.3091)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

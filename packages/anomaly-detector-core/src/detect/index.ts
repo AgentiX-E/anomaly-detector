@@ -27,6 +27,21 @@ export {
   DEFAULT_STATS_KNN_VIEW_CONFIG,
 } from './robust.js'
 export type {
+  ArResidualConfig,
+  ArResidualConfigInput,
+  ArViewConfig,
+  ArViewConfigInput,
+  ArResidualSignal,
+  ArResidualState,
+} from './ar.js'
+export {
+  ArResidualChannel,
+  normalizeArConfig,
+  normalizeArViewConfig,
+  DEFAULT_AR_CONFIG,
+  DEFAULT_AR_VIEW_CONFIG,
+} from './ar.js'
+export type {
   CappedViewConfig,
   CappedViewConfigInput,
   KnnViewConfig,
