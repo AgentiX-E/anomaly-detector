@@ -47,6 +47,7 @@ core/src/
 │   ├── knn.ts             MultiScaleKnnChannel (causal multi-scale subsequence kNN)
 │   ├── poly.ts            PolynomialResidualChannel (causal local polynomial residual)
 │   ├── regime.ts          AnchoredRegimeChannel (frozen warmup window-mean anchor)
+│   ├── dispersion.ts      DispersionShiftChannel (anchored one-sided log-dispersion collapse)
 │   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
 │   ├── window-stats-knn.ts WindowStatsKnnChannel (causal window-statistics kNN)
@@ -224,6 +225,24 @@ core/src/
      unchanged and `quality=1` matches the relative-margin view family, so
      the raw continuous score (and its calibrated percentile) changes only
      when the series has predictable local dynamics;
+   - **anchored dispersion-collapse channel** (`DispersionShiftChannel`):
+     tracks the trailing population standard deviation over `windowLength=32`
+     observations in log space
+     (`log(sqrt(max(0, mean(x^2) - mean(x)^2)) + 1e-12)`) and standardises
+     its downward collapse against a frozen warmup anchor over
+     `warmupSize=1024` samples (`center = median`, `scale = 1.4826 * MAD`
+     with `IQR / 1.349` and population-std fallbacks, floor `0.05`), plus a
+     provisional half-warmup anchor at `floor(warmupSize / 2) = 512` with
+     scale inflated by `sqrt(warmupSize / earlyWarmup) = sqrt(2)`. It emits
+     only one-sided collapse evidence
+     `dispersionZ = clamp(max(0, (center - logStd) / scale - minDeviation), 0, 1e6)`
+     with defaults `dispersion={warmupSize:1024, windowLength:32,
+     minDeviation:1.7}` and `weights.dispersion=0.2`, entering both the linear
+     score and the capped collective view; non-finite inputs hold `lastZ`;
+     the ring, warmup log-dispersions, anchors and held value are bounded and
+     serialisable; importantly, adaptive rolling scales absorb a sustained
+     constant plateau, while the frozen anchor keeps the dispersion deficit
+     visible for the whole sustained event;
    - warmup ramp `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`;
    - `linearTotal = sum(w_i * log1p(z_i)) + sum(w_c * c)` with no hard cap
      (`novelty` is bounded in `[0, 1]`, `neighbor` is a non-negative
@@ -233,7 +252,8 @@ core/src/
      `seasonalPeriod`), and `w.seasonal` otherwise; gated with the capped view, the kNN
      novelty view, the polynomial residual view and the anchored regime-shift
      view above, then passed through the sustained evidence envelope and the
-     predictability-gated AR residual view; every
+     predictability-gated AR residual view (with the dispersion channel
+     included in both the linear and capped-collective totals); every
      internal channel z-score (`point`, `diff`, `seasonal`, `seasonalDiff`
      and all collective channels) is saturated at `1e6` before scoring so no
      channel can dominate through log-scale overflow; the returned signal
@@ -254,9 +274,10 @@ subsequence-neighbour prototypes, causal subspace channel, multi-scale kNN
 libraries, polynomial residual channel, anchored regime-shift anchor,
 prototype-novelty ensemble memory, sustained evidence ring, novelty
 percentile window, window-statistics kNN channel and stats percentile window,
-causal RLS AR residual channel, plus the capped-view, kNN-view,
+causal RLS AR residual channel and anchored dispersion-collapse channel
+window/warmup/anchor state, plus the capped-view, kNN-view,
 polynomial-view, regime-view, sustain-view, novelty-view, stats-kNN,
-stats-kNN-view, AR and AR-view configs)
+stats-kNN-view, AR, AR-view and dispersion configs)
 and calibration parameters with schema version checks and backward-compatible
 fallbacks.
 
@@ -290,15 +311,16 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 519 tests across 3 packages (core 486, node 18, web 15),
+- **Unit**: 532 tests across 3 packages (core 499, node 18, web 15),
   no module mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright) covering
   detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.63% stmts / 98.57% branch / 100% funcs / 99.79% lines; node 97.58 / 96.19 / 100 / 100; web
-  99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.29 / 78.39) and
-  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4815, VUS-ROC
-  0.8706, rank 1/33; calibrated percentile VUS-PR 0.3098)
+- **Coverage**: core 99.65% stmts / 98.45% branch / 100% funcs / 99.80% lines
+  (`dispersion.ts` 100 / 96.18 / 100 / 100); node 97.58 / 96.19 / 100 / 100;
+  web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
+- **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.25 / 78.39) and
+  TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
+  0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

@@ -76,28 +76,28 @@ detector avoids the multivariate RRCF cost on 18M+ points.
 
 ## Latest results (see `docs/BENCHMARK.md`)
 
-| Metric | Baseline raw score | Previous commit raw (AR) | Current raw score (1e-3 floor) | Current percentile |
-|--------|-------------------:|-------------------------:|-------------------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.4768 | **0.4815** | **0.3098** |
-| VUS-ROC | 0.7673 | 0.8703 | **0.8706** | **0.8464** |
-| AUC-PR | 0.2167 | 0.4152 | **0.4204** | **0.2623** |
-| AUC-ROC | 0.7082 | 0.8235 | **0.8242** | **0.7979** |
+| Metric | Baseline raw score | Previous commit raw (1e-3 floor) | Current raw score (dispersion) | Current percentile |
+|--------|-------------------:|---------------------------------:|-------------------------------:|-------------------:|
+| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.3114** |
+| VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8477** |
+| AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.2638** |
+| AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.7998** |
 
 `fast_vus` matched official `get_metrics` to floating-point tolerance on all
 verified series (`--verify 3` on both fields). The current raw score ranks
 **1st of 33** entries when inserted into the pinned official TSB-AD-U
 leaderboard (32 official algorithms), up from 3rd at the 0.3919 checkpoint,
 5th at 0.3862, 13th at 0.3425, 16th at 0.2987, 17th at 0.2943 and 25th for
-the baseline. We now lead Sub-PCA (0.4234 mean VUS-PR, +0.0582), KShapeAD
-(0.4008, +0.0808), POLY (0.3898, +0.0918), Series2Graph (0.3881, +0.0934),
-MOMENT (FT) (0.3857, +0.0958), MOMENT (ZS) (0.3790, +0.1025), KMeansAD
+the baseline. We now lead Sub-PCA (0.4234 mean VUS-PR, +0.0601), KShapeAD
+(0.4008, +0.0826), POLY (0.3898, +0.0936), Series2Graph (0.3881, +0.0953),
+MOMENT (FT) (0.3857, +0.0977), MOMENT (ZS) (0.3790, +0.1044), KMeansAD
 (0.3664), USAD (0.3612), Sub-KNN (0.3501), MatrixProfile (0.3496), SAND
 (0.3437), CNN (0.3429), LSTMAD (0.3250), SR, TimesFM, IForest (0.2980) and
 OmniAnomaly (0.2914). Official leaderboard entries are batch/offline
 methods with full-series lookahead; our detector is strictly causal
-streaming. Against official per-series CSVs we beat Sub-PCA on 214/350
-series, KShapeAD on 208/350 (2 ties), POLY on 208/350, Series2Graph on
-209/350, Sub-KNN on 225/350 and IForest on 264/350 (5 ties). The sustained evidence
+streaming. Against official per-series CSVs we beat Sub-PCA on 217/350
+series, KShapeAD on 207/350 (2 ties), POLY on 207/350, Series2Graph on
+212/350, Sub-KNN on 227/350 and IForest on 264/350 (5 ties). The sustained evidence
 envelope (`sustainView.window=24`, Section 4.14 of `docs/BENCHMARK.md`)
 lifted raw VUS-PR by +0.00845 (+1.82%) from 0.4648 to 0.4733, VUS-ROC
 0.8653 -> 0.8662, AUC-PR 0.3968 -> 0.4005, AUC-ROC 0.8137 -> 0.8137
@@ -136,9 +136,19 @@ all eight metrics: raw VUS-PR **0.48154271156800926** (+1.00% relative),
 VUS-ROC **0.8705821386045224**, AUC-PR **0.4203615639888897** (+1.23%),
 AUC-ROC **0.8241595698300352**; percentile VUS-PR **0.30976117487549987**,
 VUS-ROC **0.846444947729567**, AUC-PR **0.26231471648222865**, AUC-ROC
-**0.7978748273331768**; rank **1st of 33**, lead over Sub-PCA +0.0582
-(214/350 pair wins), with NAB at 73.42 / 66.29 / 78.39 (tp 368 / fp 174 and
-tp 335 / fp 159).
+**0.7978748273331768**; 214/350 pair wins vs Sub-PCA, with NAB at
+73.42 / 66.29 / 78.39 (tp 368 / fp 174 and tp 335 / fp 159). The anchored
+dispersion-collapse channel (`dispersion={warmupSize:1024, windowLength:32,
+minDeviation:1.7}`, `weights.dispersion=0.2`, Section 4.21 of
+`docs/BENCHMARK.md`) was then verified on the full split (`--verify 3`, both
+fields) and lifted all eight metrics: raw VUS-PR **0.4834458786446651**
+(+0.40% relative), VUS-ROC **0.8725293336001761** (+0.001947), AUC-PR
+**0.4217886419763232** (+0.34%), AUC-ROC **0.8270193176587015** (+0.35%);
+percentile VUS-PR **0.3114460517913451** (+0.54%), VUS-ROC
+**0.8476502312095908**, AUC-PR **0.2638109813521819** (+0.57%), AUC-ROC
+**0.7998347071312948** (+0.25%); rank **1st of 33**, lead over Sub-PCA +0.0601
+(217/350 pair wins), with NAB at 73.42 / 66.25 / 78.39 (tp 378 / fp 174 and
+tp 342 / fp 160).
 Earlier checkpoints: the shape 0.16 + subspace 0.011 weight recalibration
 (Section 4.13) had lifted raw VUS-PR by +0.00264 (+0.57%) from 0.4622 to
 0.4648, VUS-ROC 0.8644 -> 0.8653, AUC-PR 0.3941 -> 0.3968, AUC-ROC 0.8131

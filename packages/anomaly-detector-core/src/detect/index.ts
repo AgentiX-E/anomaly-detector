@@ -94,6 +94,16 @@ export type {
   RegimeShiftState,
 } from './regime.js'
 export {
+  DispersionShiftChannel,
+  normalizeDispersionConfig,
+  DEFAULT_DISPERSION_CONFIG,
+} from './dispersion.js'
+export type {
+  DispersionShiftConfig,
+  DispersionShiftConfigInput,
+  DispersionShiftState,
+} from './dispersion.js'
+export {
   AutoPeriodEstimator,
   normalizeAutoPeriodConfig,
 } from './period.js'

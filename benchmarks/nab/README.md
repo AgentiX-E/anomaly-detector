@@ -50,19 +50,29 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 | Profile | Score |
 |---------|------:|
 | Standard | **73.42** |
-| Reward Low FP | **66.29** |
+| Reward Low FP | **66.25** |
 | Reward Low FN | **78.39** |
 
-Standard and Low FN select tp 368 / fp 174 at threshold 0.999641; Low FP
-selects tp 335 / fp 159 at threshold 0.999719 (previous AR checkpoint:
-tp 369 / fp 179 at 0.999641 and tp 334 / fp 163 at 0.999719 for
-73.02 / 65.72 / 78.13; earlier window-statistics kNN checkpoint: tp 368 /
-fp 180 and tp 333 / fp 164 for 72.98 / 65.63 / 78.10; earlier sparse-novelty
-iteration: tp 321 / fp 166 and tp 288 / fp 150 for 71.57 / 64.81 / 76.32).
-Raw-score self-metrics (52 anomaly-bearing series) are AP 0.2730, AUC
-0.6566, F1best 0.3337, RF1 0.2816, PA-F1 0.9331. Calibrated-percentile
-self-metrics: AP 0.2116, AUC 0.6316, F1best 0.3004, RF1 0.2230, PA-F1
-0.9362. The magnitude-relative robust scale floor
+Standard and Low FN select tp 378 / fp 174 at threshold 0.999641; Low FP
+selects tp 342 / fp 160 at threshold 0.999719 (previous scale-floor
+checkpoint: tp 368 / fp 174 at 0.999641 and tp 335 / fp 159 at 0.999719 for
+73.42 / 66.29 / 78.39; earlier AR checkpoint: tp 369 / fp 179 and tp 334 /
+fp 163 for 73.02 / 65.72 / 78.13; earlier window-statistics kNN checkpoint:
+tp 368 / fp 180 and tp 333 / fp 164 for 72.98 / 65.63 / 78.10; earlier
+sparse-novelty iteration: tp 321 / fp 166 and tp 288 / fp 150 for
+71.57 / 64.81 / 76.32).
+Raw-score self-metrics (52 anomaly-bearing series) are AP 0.2738, AUC
+0.6578, F1best 0.3351, RF1 0.2776, PA-F1 0.9392. Calibrated-percentile
+self-metrics: AP 0.2127, AUC 0.6330, F1best 0.3022, RF1 0.2239, PA-F1
+0.9410. The anchored dispersion-collapse channel (`DispersionShiftChannel`,
+`dispersion={warmupSize:1024, windowLength:32, minDeviation:1.7}`,
+`weights.dispersion=0.2`, `docs/BENCHMARK.md` Section 4.21) adds one-sided
+frozen-anchor log-dispersion collapse evidence and lifts all eight full
+TSB-AD-U metrics (raw VUS-PR 0.4815 -> 0.4834, VUS-ROC 0.8706 -> 0.8725,
+AUC-PR 0.4204 -> 0.4218, AUC-ROC 0.8242 -> 0.8270; percentile VUS-PR 0.3098
+-> 0.3114, VUS-ROC 0.8464 -> 0.8477, AUC-PR 0.2623 -> 0.2638, AUC-ROC
+0.7979 -> 0.7998) at a recorded Low FP -0.04 and raw RF1 -0.0040 trade-off.
+The magnitude-relative robust scale floor
 (`ROBUST_SCALE_FLOOR_RATIO = 1e-3` in `RollingWindow.robustScale()`,
 `docs/BENCHMARK.md` Section 4.19) changes the raw score and lifts all three
 official NAB profiles (+0.40 / +0.57 / +0.26) while lifting all eight full
@@ -80,7 +90,7 @@ calibrated percentile and left the raw score bit-identical.
 
 Current default channel weights: `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.16, trend=0.05, novelty=5,
-neighbor=0.4, subspace=0.011` with the gated capped collective view
+neighbor=0.4, subspace=0.011, dispersion=0.2` with the gated capped collective view
 `cappedView={cap:8, margin:0.3, windowMeanScale:5, subspaceScale:20}`,
 five-scale causal subsequence kNN `knn` (scales `64/4/512, 128/4/256,
 256/8/256, 32/4/512, 512/16/256`, `distanceCap=2.2`), gated kNN view
@@ -104,7 +114,9 @@ calibrated-percentile promotion view `statsKnnView={minPercentile:0.8,
 minWindowMeanZ:4, minStatsPercentile:0.9, highTailPercentile:0.995}`, the
 causal RLS AR residual channel `ar={order:8, forgettingFactor:0.999,
 scaleWindow:512, minHistory:32, ridge:0.01}` and its predictability-gated
-view `arView={margin:0.4, scale:0.5, clip:4}`; all
+view `arView={margin:0.4, scale:0.5, clip:4}`, the anchored
+dispersion-collapse channel `dispersion={warmupSize:1024, windowLength:32,
+minDeviation:1.7}` with `weights.dispersion=0.2`; all
 internal channel z-scores are saturated consistently at `1e6` before scoring (see
 `docs/BENCHMARK.md` Section 4.2 for the neighbour/trend selection table,
 Section 4.5 for the causal window-subspace residual channel, Section 4.6
@@ -118,8 +130,9 @@ capped-view `cap=8` selection, Section 4.14 for the sustained evidence
 envelope, Section 4.16 for the corroborated sparse-novelty promotion,
 Section 4.17 for the window-statistics kNN calibrated-percentile promotion,
 Section 4.18 for the causal RLS AR residual channel and
-predictability-gated view, and Section 4.19 for the magnitude-relative
-robust scale floor).
+predictability-gated view, Section 4.19 for the magnitude-relative robust
+scale floor, and Section 4.21 for the anchored dispersion-collapse
+channel).
 
 Reference submissions on the same scorer: Random Cut Forest 51.7 / 38.4 /
 59.7; CAD OSE leaderboard entry 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4

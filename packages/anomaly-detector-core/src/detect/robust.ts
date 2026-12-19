@@ -64,6 +64,14 @@
  *      untouched, avoiding noise amplification while promoting residual
  *      evidence on predictable series.
  *
+ *  16. Anchored dispersion-collapse channel: tracks the trailing
+ *      log-standard-deviation over `windowLength` samples and emits a
+ *      one-sided robust z-score of its collapse below a frozen warmup anchor
+ *      (with a provisional half-warmup anchor). Adaptive rolling scales absorb
+ *      long constant plateaus or frozen sensors into normal behaviour, while
+ *      the frozen anchor keeps the dispersion deficit visible for the whole
+ *      sustained event.
+ *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
  * and eviction are O(W) memory moves with W bounded by windowSize.
@@ -129,6 +137,13 @@ import {
   type RegimeShiftState,
 } from './regime.js'
 import {
+  DispersionShiftChannel,
+  normalizeDispersionConfig,
+  type DispersionShiftConfig,
+  type DispersionShiftConfigInput,
+  type DispersionShiftState,
+} from './dispersion.js'
+import {
   PrototypeNoveltyEnsemble,
   normalizeNoveltyEnsembleConfig,
   type NoveltyConfigInput,
@@ -178,6 +193,8 @@ export interface RobustWeights {
   trend: number
   /** Weight of the causal window-subspace residual channel. */
   subspace: number
+  /** Weight of the anchored dispersion-collapse channel. */
+  dispersion: number
 }
 
 /** Tunable configuration of the capped collective scoring view. */
@@ -529,6 +546,8 @@ export interface RobustConfig {
   ar: ArResidualConfig
   /** Configuration of the predictability-gated AR residual view. */
   arView: ArViewConfig
+  /** Configuration of the anchored dispersion-collapse channel. */
+  dispersion: DispersionShiftConfig
 }
 
 export type RobustConfigInput = Omit<
@@ -552,6 +571,7 @@ export type RobustConfigInput = Omit<
   | 'statsKnnView'
   | 'ar'
   | 'arView'
+  | 'dispersion'
 > & {
   weights?: Partial<RobustWeights>
   context?: ContextConfigInput
@@ -589,6 +609,8 @@ export type RobustConfigInput = Omit<
   ar?: ArResidualConfigInput
   /** Configuration of the predictability-gated AR residual view. */
   arView?: ArViewConfigInput
+  /** Configuration of the anchored dispersion-collapse channel. */
+  dispersion?: DispersionShiftConfigInput
 }
 
 export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
@@ -596,7 +618,7 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   seasonalPeriod: 0,
   seasonalCycles: 7,
   minHistory: 16,
-  weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0, windowMean: 0.1, shape: 0.16, novelty: 5, neighbor: 0.4, trend: 0.05, subspace: 0.011 },
+  weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0, windowMean: 0.1, shape: 0.16, novelty: 5, neighbor: 0.4, trend: 0.05, subspace: 0.011, dispersion: 0.2 },
   timeAligned: false,
   calibrationWindow: 8192,
   context: normalizeContextConfig(),
@@ -617,6 +639,7 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   statsKnnView: normalizeStatsKnnViewConfig(),
   ar: normalizeArConfig(),
   arView: normalizeArViewConfig(),
+  dispersion: normalizeDispersionConfig(),
 }
 
 export interface RobustSignal {
@@ -654,6 +677,8 @@ export interface RobustSignal {
   arZ: number
   /** Causal AR predictability ratio in [0, 1]. */
   arQuality: number
+  /** Anchored one-sided log-dispersion collapse z-score in [0, 1e6]. */
+  dispersionZ: number
   /** Inferred seasonal period in samples, or 0 when unavailable. */
   period: number
 }
@@ -689,6 +714,7 @@ interface RobustState {
   statsKnn?: WindowStatsKnnState
   statsWindow?: number[]
   ar?: ArResidualState
+  dispersion?: DispersionShiftState
 }
 
 function median(values: number[]): number {
@@ -755,6 +781,7 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     statsKnnView: normalizeStatsKnnViewConfig(config?.statsKnnView),
     ar: normalizeArConfig(config?.ar),
     arView: normalizeArViewConfig(config?.arView),
+    dispersion: normalizeDispersionConfig(config?.dispersion),
   }
   if (typeof merged.timeAligned !== 'boolean') {
     throw new TypeError('robust.timeAligned must be a boolean')
@@ -800,6 +827,7 @@ export class RobustResidualDetector {
   private regimeChannel: AnchoredRegimeChannel
   private statsKnnChannel: WindowStatsKnnChannel
   private arChannel: ArResidualChannel
+  private dispersionChannel: DispersionShiftChannel
   private sustainBuffer: number[] = []
   private timestampPeriod = false
   private phases: number[][] = []
@@ -831,6 +859,7 @@ export class RobustResidualDetector {
     this.regimeChannel = new AnchoredRegimeChannel(this.config.regime)
     this.statsKnnChannel = new WindowStatsKnnChannel(this.config.statsKnn)
     this.arChannel = new ArResidualChannel(this.config.ar)
+    this.dispersionChannel = new DispersionShiftChannel(this.config.dispersion)
     this.period = this.config.seasonalPeriod
     if (this.period > 0) this.phases = Array.from({ length: this.period }, () => [])
   }
@@ -970,6 +999,7 @@ export class RobustResidualDetector {
     const regimeZ = this.regimeChannel.update(value)
     const statsKnnScore = this.statsKnnChannel.update(value)
     const arEmission = this.arChannel.update(value)
+    const dispersionZ = this.dispersionChannel.update(value)
     this.pointWindow.push(value)
     this.lastValue = value
     if (Number.isFinite(timestamp)) this.lastTimestamp = timestamp
@@ -1000,7 +1030,8 @@ export class RobustResidualDetector {
       w.novelty * noveltyScore +
       w.neighbor * saturateZ(neighborDistance) +
       w.trend * saturateZ(contextSignal.trendZ) +
-      w.subspace * Math.log1p(Math.max(0, subspaceZ - 1))
+      w.subspace * Math.log1p(Math.max(0, subspaceZ - 1)) +
+      w.dispersion * saturateZ(dispersionZ)
     const cappedSignal = (z: number): number => Math.min(saturateZ(z), view.cap)
     const cappedTotal =
       w.point * cappedSignal(pointZ) +
@@ -1012,7 +1043,8 @@ export class RobustResidualDetector {
       w.novelty * noveltyScore +
       w.neighbor * cappedSignal(neighborDistance) +
       w.trend * cappedSignal(contextSignal.trendZ) +
-      w.subspace * view.subspaceScale * Math.log1p(Math.max(0, subspaceZ - 1))
+      w.subspace * view.subspaceScale * Math.log1p(Math.max(0, subspaceZ - 1)) +
+      w.dispersion * cappedSignal(dispersionZ)
     // The capped view takes over only when it clears the linear view by the
     // configured margin; otherwise the linear evidence is preserved exactly.
     const baseTotal = Math.max(linearTotal, cappedTotal - view.margin * linearTotal)
@@ -1116,6 +1148,7 @@ export class RobustResidualDetector {
       statsKnnScore: clampFinite(statsKnnScore),
       arZ: clampFinite(arEmission.z),
       arQuality: quality,
+      dispersionZ: clampFinite(dispersionZ),
       period: this.period,
     }
   }
@@ -1139,6 +1172,7 @@ export class RobustResidualDetector {
     this.regimeChannel.reset()
     this.statsKnnChannel.reset()
     this.arChannel.reset()
+    this.dispersionChannel.reset()
     this.sustainBuffer = []
     this.timestampPeriod = false
     this.phases = this.period > 0
@@ -1187,6 +1221,7 @@ export class RobustResidualDetector {
       statsKnn: this.statsKnnChannel.getState(),
       sustain: [...this.sustainBuffer],
       ar: this.arChannel.getState(),
+      dispersion: this.dispersionChannel.getState(),
     }
   }
 
@@ -1247,6 +1282,8 @@ export class RobustResidualDetector {
     if (state.statsKnn) this.statsKnnChannel.setState(state.statsKnn)
     this.arChannel = new ArResidualChannel(this.config.ar)
     if (state.ar) this.arChannel.setState(state.ar)
+    this.dispersionChannel = new DispersionShiftChannel(this.config.dispersion)
+    if (state.dispersion) this.dispersionChannel.setState(state.dispersion)
     const savedSustain = state.sustain
     this.sustainBuffer = Array.isArray(savedSustain)
       ? savedSustain
@@ -1318,6 +1355,7 @@ function emptySignal(period: number): RobustSignal {
     statsKnnScore: 0,
     arZ: 0,
     arQuality: 0,
+    dispersionZ: 0,
     period,
   }
 }
