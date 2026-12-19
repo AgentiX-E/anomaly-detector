@@ -489,7 +489,7 @@ describe('RobustResidualDetector subspace integration', () => {
       RangeError,
     )
     const detector = new RobustResidualDetector()
-    expect(detector.getState().config.weights.subspace).toBe(0.01)
+    expect(detector.getState().config.weights.subspace).toBe(0.011)
   })
 
   it('exposes subspaceZ, persists state and resets', () => {

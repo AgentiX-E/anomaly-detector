@@ -49,23 +49,24 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 
 | Profile | Score |
 |---------|------:|
-| Standard | **68.61** |
-| Reward Low FP | **62.75** |
-| Reward Low FN | **72.68** |
+| Standard | **68.63** |
+| Reward Low FP | **62.82** |
+| Reward Low FN | **72.70** |
 
-All three profiles select tp 257 / fp 130 at threshold 0.999723 (previous
-iteration: tp 254 / fp 134 at 68.44 / 62.42 / 72.57). Raw-score self-metrics
-(52 anomaly-bearing series): AP 0.2432, AUC 0.6328, F1best 0.3032, RF1
-0.2698, PA-F1 0.9314. Calibrated-percentile self-metrics: AP 0.1917, AUC
-0.6026, F1best 0.2785, RF1 0.2154, PA-F1 0.9274 (the raw PA-F1 / calibrated
-RF1 trade-offs are analysed in `docs/BENCHMARK.md` Sections 4.9 and 4.10;
-autocorrelation-period trust weighting in Section 4.11 left NAB at 68.44 /
-62.42 / 72.57, and the capped-view `cap 4 -> 8` default in Section 4.12
-lifted it to 68.61 / 62.75 / 72.68).
+All three profiles select tp 265 / fp 129 at threshold 0.999722 (previous
+iteration: tp 257 / fp 130 at 68.61 / 62.75 / 72.68; before that tp 254 / fp
+134 at 68.44 / 62.42 / 72.57). Raw-score self-metrics (52 anomaly-bearing
+series): AP 0.2455, AUC 0.6352, F1best 0.3049, RF1 0.2702, PA-F1 0.9328.
+Calibrated-percentile self-metrics: AP 0.1940, AUC 0.6059, F1best 0.2809,
+RF1 0.2177, PA-F1 0.9278 (the earlier raw PA-F1 / calibrated RF1 trade-offs
+are analysed in `docs/BENCHMARK.md` Sections 4.9 and 4.10; the capped-view
+`cap 4 -> 8` default in Section 4.12 lifted NAB to 68.61 / 62.75 / 72.68 and
+the shape 0.16 + subspace 0.011 weight recalibration in Section 4.13 lifted
+it to 68.63 / 62.82 / 72.70 with every raw and calibrated self-metric up).
 
 Current default channel weights: `point=0.2, seasonal=1, diff=0.1,
-seasonalDiff=0, windowMean=0.1, shape=0.2, trend=0.05, novelty=5,
-neighbor=0.4, subspace=0.01` with the gated capped collective view
+seasonalDiff=0, windowMean=0.1, shape=0.16, trend=0.05, novelty=5,
+neighbor=0.4, subspace=0.011` with the gated capped collective view
 `cappedView={cap:8, margin:0.3, windowMeanScale:5, subspaceScale:20}`,
 five-scale causal subsequence kNN `knn` (scales `64/4/512, 128/4/256,
 256/8/256, 32/4/512, 512/16/256`, `distanceCap=2.2`), gated kNN view

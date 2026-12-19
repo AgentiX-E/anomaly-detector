@@ -57,11 +57,11 @@ const BASE_WEIGHTS = {
   diff: 0.1,
   seasonalDiff: 0,
   windowMean: 0.1,
-  shape: 0.2,
+  shape: 0.16,
   novelty: 5,
   neighbor: 0.4,
   trend: 0.05,
-  subspace: 0.01,
+  subspace: 0.011,
 }
 
 describe('normalizeCappedViewConfig', () => {

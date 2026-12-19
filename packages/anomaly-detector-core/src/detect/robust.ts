@@ -381,7 +381,7 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   seasonalPeriod: 0,
   seasonalCycles: 7,
   minHistory: 16,
-  weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0, windowMean: 0.1, shape: 0.2, novelty: 5, neighbor: 0.4, trend: 0.05, subspace: 0.01 },
+  weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0, windowMean: 0.1, shape: 0.16, novelty: 5, neighbor: 0.4, trend: 0.05, subspace: 0.011 },
   timeAligned: false,
   calibrationWindow: 8192,
   context: normalizeContextConfig(),

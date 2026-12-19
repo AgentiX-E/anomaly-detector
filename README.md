@@ -76,8 +76,9 @@ returns synchronously:
   **68.28** (causal anchored regime-shift channel + gated regime-shift view),
   **68.44** (internal z saturation clamp fix + provisional half-warmup
   anchor + autocorrelation-period trust weighting; TSB-AD-U raw VUS-PR
-  0.4456 -> **0.4609**) and **68.61** (capped collective view `cap` 4 -> 8;
-  TSB-AD-U raw VUS-PR 0.4609 -> **0.4622**)
+  0.4456 -> **0.4609**), **68.61** (capped collective view `cap` 4 -> 8;
+  TSB-AD-U raw VUS-PR 0.4609 -> **0.4622**) and **68.63** (shape 0.16 +
+  subspace 0.011 calibration; TSB-AD-U raw VUS-PR 0.4622 -> **0.4648**)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -95,10 +96,10 @@ returns synchronously:
 
 | Resource | Result |
 |----------|--------|
-| NAB official (Standard / Low FP / Low FN) | **68.61 / 62.75 / 72.68** (tp 257 / fp 130; RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4) |
-| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2432 / 0.6328 / 0.3032 / 0.2698 / 0.9314 |
-| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1917 / 0.6026 / 0.2785 / 0.2154 / 0.9274 |
-| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4622 / 0.8644** (leader Sub-PCA 0.4234, lead +0.0388; **1st of 33 entries**; causal percentile VUS-PR 0.2911) |
+| NAB official (Standard / Low FP / Low FN) | **68.63 / 62.82 / 72.70** (tp 265 / fp 129; RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4) |
+| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2455 / 0.6352 / 0.3049 / 0.2702 / 0.9328 |
+| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1940 / 0.6059 / 0.2809 / 0.2177 / 0.9278 |
+| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4648 / 0.8653** (leader Sub-PCA 0.4234, lead +0.0414; **1st of 33 entries**; causal percentile VUS-PR 0.2924) |
 | Unit tests | 449 tests across 3 packages (core 416, node 18, web 15), zero module mocks of SUT |
 | Coverage (core) | 99.57% stmts / 98.46% branch / 100% funcs / 99.75% lines |
 | Browser tests | 10 tests in real headless Chromium |
