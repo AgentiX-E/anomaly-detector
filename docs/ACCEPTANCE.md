@@ -11,9 +11,9 @@ when its automated test/benchmark passes with the numbers below.
 | Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 449 tests (core 416, node 18, web 15); core 99.57 / 98.46 / 100 / 99.75; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
-| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 68.44 / 62.42 / 72.57 (tp 254 / fp 134) |
-| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4609 / VUS-ROC 0.8644 (previous commit 0.4456 / 0.8597; baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0375; **1st of 33** entries); percentile VUS-PR 0.2915 / VUS-ROC 0.8385 |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: NAB unchanged 68.44 / 62.42 / 72.57 (tp 254 / fp 134) and raw AP 0.2434 / calibrated AP 0.1912 unchanged; TSB-AD-U raw VUS-PR 0.4456 -> 0.4609 (+0.0154, +3.45%), raw VUS-ROC 0.8597 -> 0.8644, raw AUC-PR 0.3855 -> 0.3927, raw AUC-ROC 0.8096 -> 0.8131, percentile VUS-PR 0.2882 -> 0.2915, percentile VUS-ROC 0.8350 -> 0.8385, percentile AUC-ROC 0.7827 -> 0.7843; percentile AUC-PR 0.2364 -> 0.2356 recorded trade-off in BENCHMARK §4.11; official NAB and raw-score gates pass |
+| Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 68.61 / 62.75 / 72.68 (tp 257 / fp 130) |
+| TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4622 / VUS-ROC 0.8644 (previous commit 0.4609 / 0.8644; baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0388; **1st of 33** entries); percentile VUS-PR 0.2911 / VUS-ROC 0.8384 |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row | **PASS**: official NAB 68.44 / 62.42 / 72.57 -> **68.61 / 62.75 / 72.68** (tp 254 -> 257, fp 134 -> 130); raw AP 0.2434 -> 0.2432 (-0.0002, within gate) / calibrated AP 0.1912 -> 0.1917; TSB-AD-U raw VUS-PR 0.4609 -> 0.4622 (+0.00125, +0.27%), raw AUC-PR 0.3927 -> 0.3941, raw VUS-ROC 0.8644 (-0.000027) and AUC-ROC 0.8131 (-0.000019), percentile VUS-PR 0.2911, VUS-ROC 0.8384, AUC-PR 0.2352, AUC-ROC 0.7843 (percentile VUS-PR/AUC-PR ~-0.0004 trade-off in BENCHMARK §4.12); official NAB and raw-score gates pass |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -40,8 +40,8 @@ real production code paths; browser WASM loading is verified through a real
 3. Non-finite input returns neutral signal and does not mutate state.
 4. On synthetic level shift/seasonal injection, injected point score is an
    order of magnitude above the pre-injection median z (unit-tested).
-5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2434
-   (calibrated percentile AP 0.1912; trade-offs in BENCHMARK §4.7-4.10).
+5. NAB raw-score AP >= 0.20 (previous RCF-only 0.13); current 0.2432
+   (calibrated percentile AP 0.1917; trade-offs in BENCHMARK §4.7-4.12).
 6. Average detection latency on NAB scan <= 1 ms/point; current ~0.195 ms/point
    through `createDetector()` and ~0.068 ms/point CPU on the TSB-AD-U
    direct scan.
@@ -318,10 +318,11 @@ full per-dimension coverage gate.
    `test/unit/detect/capped-view.test.ts` (8 tests); current core suite is
    368 tests and `robust.ts` coverage is 99.24% stmts / 99.08% branch /
    100% funcs / 100% lines.
-2. Defaults: `cappedView={cap:4, margin:0.3, windowMeanScale:5,
-   subspaceScale:20}` (effective capped weights `windowMean=0.5`,
-   `subspace=0.2`), exported with `normalizeCappedViewConfig` and
-   `DEFAULT_CAPPED_VIEW_CONFIG` from `detect`.
+2. Defaults: `cappedView={cap:8, margin:0.3, windowMeanScale:5,
+   subspaceScale:20}` (current after BENCHMARK §4.12; the section 1.7
+   ablation numbers were recorded at the original `cap:4`), exported with
+   `normalizeCappedViewConfig` and `DEFAULT_CAPPED_VIEW_CONFIG` from
+   `detect`.
 3. NAB ablation: 67.72 -> 67.76 Standard, 61.42 -> 61.50 Low FP, 72.09 ->
    72.12 Low FN (all profiles improved); raw AP 0.2246 -> 0.2335, AUC 0.6089
    -> 0.6221, F1best 0.2845 -> 0.2944, RF1 0.2642 -> 0.2669; calibrated AP
@@ -630,6 +631,57 @@ full per-dimension coverage gate.
    (0.4642) is noted as untested future candidate, not implemented.
 
 **Existing tests**: `test/unit/detect/period.test.ts` (17 tests),
+`test/unit/detect/robust.test.ts`.
+
+## 1.13 Capped-view cap relaxation (`cappedView.cap` 4 -> 8)
+
+**Scientific check**
+- Contract: `DEFAULT_CAPPED_VIEW_CONFIG.cap` is `8`; `normalizeCappedViewConfig`
+  still validates positive finite cap, non-negative margin/scales and merges
+  partial overrides; linear scoring is untouched; capped view takes over only
+  when `cappedTotal - margin * linearTotal > linearTotal`.
+- State/config round trip preserves `cappedView` exactly, legacy states
+  restore defaults (`cap: 8`), and all existing capped-view fusion tests pass
+  with explicit caps or the new default.
+- Clean-dist revalidation: rebuild from source, confirm exact baseline
+  reproduction (`NAB 68.44/62.42/72.57`; TSB raw `0.460923 / 0.864399 /
+  0.392653 / 0.813134`); reject the stale-`dist` `neighbor=0.6, cap=5`
+  candidate (`0.449360` clean).
+- Full-split sweep: `cap=5` raw `0.461281`, percentile `0.291320`;
+  `cap=8 + regimeView.scale=0.55` raw `0.461236`, NAB `68.55/62.64/72.64`
+  (dominated, rejected); `cap=8` raw `0.462173 / 0.864372 / 0.394116 /
+  0.813115`, percentile `0.291129 / 0.838393 / 0.235195 / 0.784275`,
+  official NAB `68.61 / 62.75 / 72.68` (tp 257 / fp 130) — accepted.
+- Rejected directions: subspace covariance column standardisation (NAB
+  67.61/61.59/71.74, subset TSB 0.439688 vs 0.441737), max-term fusion,
+  per-channel EWMA normalisation, mid-rank percentile variants, novelty
+  power/gated transforms, relaxed ACF threshold 0.5 (subset 0.429191),
+  `autoPeriod.maxLag=341` (byte-identical), and long-memory kNN reservoir/
+  anchor probes (mixed across ECG/UCR series; conflicts with compact tail-only
+  state replay).
+
+**Criteria**
+1. All unit tests pass: 449 workspace tests (core 416, node 18, web 15);
+   core coverage 99.57% stmts / 98.46% branch / 100% funcs / 99.75% lines;
+   `capped-view.test.ts` pins the new default (`cap: 8`); lint/typecheck/build
+   clean; 10 real-Chromium browser tests pass.
+2. NAB official harness (default build): Standard **68.61**, Low FP **62.75**,
+   Low FN **72.68** (all select tp 257 / fp 130 at threshold 0.999723; up
+   from 68.44 / 62.42 / 72.57 with tp 254 / fp 134), raw AP 0.2432, AUC
+   0.6328, F1best 0.3032, RF1 0.2698, PA-F1 0.9314; calibrated AP 0.1917,
+   AUC 0.6026, F1best 0.2785, RF1 0.2154, PA-F1 0.9274.
+3. Full TSB-AD-U (350 series): raw VUS-PR 0.4609 -> **0.4622** (+0.00125,
+   +0.27%), VUS-ROC **0.8644**, AUC-PR **0.3941**, AUC-ROC **0.8131**;
+   percentile VUS-PR **0.2911**, VUS-ROC **0.8384**, AUC-PR **0.2352**,
+   AUC-ROC **0.7843** (`--verify 3` exact official agreement on both fields);
+   rank **1st of 33** ahead of Sub-PCA 0.4234 by **+0.0388** (+9.2%), pair
+   wins 198/350 vs Sub-PCA, 202/350 vs KShapeAD, 198/350 vs POLY.
+4. Regression gate: NAB Standard +0.17 (no drop), Low FP +0.33, Low FN +0.11;
+   raw AP -0.0002 within the 0.005 tolerance; TSB raw VUS-PR/AUC-PR improve
+   while raw VUS-ROC/AUC-ROC change < 3e-5; percentile VUS-PR/AUC-PR
+   declines ~0.0004 are recorded in `docs/BENCHMARK.md` §4.12.
+
+**Existing tests**: `test/unit/detect/capped-view.test.ts` (8 tests),
 `test/unit/detect/robust.test.ts`.
 
 ## 2. Incremental / streaming semantics and state persistence

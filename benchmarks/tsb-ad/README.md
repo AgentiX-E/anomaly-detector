@@ -78,31 +78,36 @@ detector avoids the multivariate RRCF cost on 18M+ points.
 
 | Metric | Baseline raw score | Previous commit raw | Current raw score | Current percentile |
 |--------|-------------------:|--------------------:|------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.4456 | **0.4609** | 0.2915 |
-| VUS-ROC | 0.7673 | 0.8597 | **0.8644** | 0.8385 |
-| AUC-PR | 0.2167 | 0.3855 | **0.3927** | 0.2356 |
-| AUC-ROC | 0.7082 | 0.8096 | **0.8131** | 0.7843 |
+| VUS-PR | 0.2476 | 0.4609 | **0.4622** | 0.2911 |
+| VUS-ROC | 0.7673 | 0.8644 | **0.8644** | 0.8384 |
+| AUC-PR | 0.2167 | 0.3927 | **0.3941** | 0.2352 |
+| AUC-ROC | 0.7082 | 0.8131 | **0.8131** | 0.7843 |
 
 `fast_vus` matched official `get_metrics` to floating-point tolerance on all
 verified series (`--verify 3` on both fields). The current raw score ranks
 **1st of 33** entries when inserted into the pinned official TSB-AD-U
 leaderboard (32 official algorithms), up from 3rd at the 0.3919 checkpoint,
 5th at 0.3862, 13th at 0.3425, 16th at 0.2987, 17th at 0.2943 and 25th for
-the baseline. We now lead Sub-PCA (0.4234 mean VUS-PR, +0.0375), KShapeAD
-(0.4008, +0.0602), POLY (0.3898, +0.0712), Series2Graph (0.3881, +0.0728),
-MOMENT (FT) (0.3857, +0.0752), MOMENT (ZS) (0.3790, +0.0819), KMeansAD
+the baseline. We now lead Sub-PCA (0.4234 mean VUS-PR, +0.0388), KShapeAD
+(0.4008, +0.0614), POLY (0.3898, +0.0724), Series2Graph (0.3881, +0.0741),
+MOMENT (FT) (0.3857, +0.0765), MOMENT (ZS) (0.3790, +0.0832), KMeansAD
 (0.3664), USAD (0.3612), Sub-KNN (0.3501), MatrixProfile (0.3496), SAND
 (0.3437), CNN (0.3429), LSTMAD (0.3250), SR, TimesFM, IForest (0.2980) and
 OmniAnomaly (0.2914). Official leaderboard entries are batch/offline
 methods with full-series lookahead; our detector is strictly causal
 streaming. Against official per-series CSVs we beat Sub-PCA on 198/350
-series, KShapeAD on 202/350 and POLY on 198/350. Autocorrelation-period
-trust weighting (Section 4.11 of `docs/BENCHMARK.md`) lifted raw VUS-PR by
-+0.0154 (+3.45%) from 0.4456 to 0.4609, VUS-ROC 0.8597 -> 0.8644, AUC-PR
-0.3855 -> 0.3927, AUC-ROC 0.8096 -> 0.8131, percentile VUS-PR 0.2882 ->
-0.2915, percentile VUS-ROC 0.8350 -> 0.8385 and percentile AUC-ROC 0.7827
--> 0.7843 (percentile AUC-PR 0.2364 -> 0.2356 trade-off); NAB is unchanged
-at 68.44 / 62.42 / 72.57. The internal z-saturation clamp fix and
+series, KShapeAD on 202/350 and POLY on 198/350. Capped-view cap relaxation
+`4 -> 8` (Section 4.12 of `docs/BENCHMARK.md`) lifted raw VUS-PR by
++0.00125 (+0.27%) from 0.4609 to 0.4622, AUC-PR 0.3927 -> 0.3941, VUS-ROC
+0.8644 and AUC-ROC 0.8131 (changes < 3e-5), percentile VUS-PR 0.2915 ->
+0.2911, VUS-ROC 0.8385 -> 0.8384, AUC-PR 0.2356 -> 0.2352, AUC-ROC 0.7843
+(percentile VUS-PR/AUC-PR trade-off recorded); NAB moved to 68.61 / 62.75 /
+72.68 (tp 257 / fp 130). Autocorrelation-period trust weighting (Section
+4.11 of `docs/BENCHMARK.md`) had lifted raw VUS-PR by +0.0154 (+3.45%) from
+0.4456 to 0.4609, VUS-ROC 0.8597 -> 0.8644, AUC-PR 0.3855 -> 0.3927,
+AUC-ROC 0.8096 -> 0.8131, percentile VUS-PR 0.2882 -> 0.2915, percentile
+VUS-ROC 0.8350 -> 0.8385 and percentile AUC-ROC 0.7827 -> 0.7843
+(percentile AUC-PR 0.2364 -> 0.2356 trade-off). The internal z-saturation clamp fix and
 provisional half-warmup regime anchor (Section 4.10) had lifted it by
 +0.0148 (+3.4%) from 0.4308 to 0.4456; the causal anchored regime-shift
 channel with gated regime-shift view (Section 4.9) had lifted it by +0.0389

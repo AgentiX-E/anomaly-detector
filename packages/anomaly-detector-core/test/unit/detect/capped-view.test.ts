@@ -67,7 +67,7 @@ const BASE_WEIGHTS = {
 describe('normalizeCappedViewConfig', () => {
   it('returns defaults for empty, undefined and null input', () => {
     expect(normalizeCappedViewConfig()).toEqual({
-      cap: 4,
+      cap: 8,
       margin: 0.3,
       windowMeanScale: 5,
       subspaceScale: 20,

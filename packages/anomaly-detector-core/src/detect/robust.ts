@@ -152,10 +152,14 @@ export type CappedViewConfigInput = Partial<CappedViewConfig>
  * The capped view clips heavy-tailed channel evidence and raises the collective
  * channels (`windowMean`, `subspace`) so sustained regime shifts can outrank
  * isolated noise spikes. With `margin = 0.3`, the capped view replaces the
- * linear view only when it is at least 30% larger.
+ * linear view only when it is at least 30% larger. A cap of 8 relaxes the
+ * previous clip while keeping the relative 30% margin guard, letting
+ * sustained shifts and collective anomalies retain more rescaled evidence
+ * without changing the linear view; it sits on the NAB plateau (`cap >= 5`)
+ * and improves TSB ranking monotonically up to the cap=8 knee.
  */
 export const DEFAULT_CAPPED_VIEW_CONFIG: CappedViewConfig = {
-  cap: 4,
+  cap: 8,
   margin: 0.3,
   windowMeanScale: 5,
   subspaceScale: 20,

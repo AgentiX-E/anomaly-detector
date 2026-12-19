@@ -115,7 +115,8 @@ core/src/
      single-scale configs/states are wrapped for backward compatibility;
    - **capped collective view** (`cappedView` config): keeps the linear
      `log1p` scoring view intact and computes a second view that clips
-     standard channel evidence at `cap=4`, multiplies the collective
+     standard channel evidence at `cap=8` (the NAB plateau and TSB knee of
+     the cap sweep), multiplies the collective
      `windowMean`/`subspace` contributions by `windowMeanScale=5` /
      `subspaceScale=20`, and takes over only when it exceeds
      `linearTotal` by `margin=0.3`:

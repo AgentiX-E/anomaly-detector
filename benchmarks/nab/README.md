@@ -49,22 +49,24 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 
 | Profile | Score |
 |---------|------:|
-| Standard | **68.44** |
-| Reward Low FP | **62.42** |
-| Reward Low FN | **72.57** |
+| Standard | **68.61** |
+| Reward Low FP | **62.75** |
+| Reward Low FN | **72.68** |
 
-Raw-score self-metrics (52 anomaly-bearing series): AP 0.2434, AUC 0.6329,
-F1best 0.3041, RF1 0.2698, PA-F1 0.9313. Calibrated-percentile self-metrics:
-AP 0.1912, AUC 0.6027, F1best 0.2791, RF1 0.2146, PA-F1 0.9270 (the raw
-PA-F1 / calibrated RF1 trade-offs are analysed in `docs/BENCHMARK.md`
-Sections 4.9 and 4.10; autocorrelation-period trust weighting in Section
-4.11 leaves NAB unchanged at 68.44 / 62.42 / 72.57 with raw AP 0.2434 and
-calibrated AP 0.1912).
+All three profiles select tp 257 / fp 130 at threshold 0.999723 (previous
+iteration: tp 254 / fp 134 at 68.44 / 62.42 / 72.57). Raw-score self-metrics
+(52 anomaly-bearing series): AP 0.2432, AUC 0.6328, F1best 0.3032, RF1
+0.2698, PA-F1 0.9314. Calibrated-percentile self-metrics: AP 0.1917, AUC
+0.6026, F1best 0.2785, RF1 0.2154, PA-F1 0.9274 (the raw PA-F1 / calibrated
+RF1 trade-offs are analysed in `docs/BENCHMARK.md` Sections 4.9 and 4.10;
+autocorrelation-period trust weighting in Section 4.11 left NAB at 68.44 /
+62.42 / 72.57, and the capped-view `cap 4 -> 8` default in Section 4.12
+lifted it to 68.61 / 62.75 / 72.68).
 
 Current default channel weights: `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.2, trend=0.05, novelty=5,
 neighbor=0.4, subspace=0.01` with the gated capped collective view
-`cappedView={cap:4, margin:0.3, windowMeanScale:5, subspaceScale:20}`,
+`cappedView={cap:8, margin:0.3, windowMeanScale:5, subspaceScale:20}`,
 five-scale causal subsequence kNN `knn` (scales `64/4/512, 128/4/256,
 256/8/256, 32/4/512, 512/16/256`, `distanceCap=2.2`), gated kNN view
 `knnView={scale:0.82, margin:0.52}`, the causal local polynomial residual
@@ -87,7 +89,8 @@ and gated novelty view, Section 4.8 for the local polynomial residual
 channel and gated polynomial residual view, Section 4.9 for the anchored
 regime-shift channel and gated regime-shift view, Section 4.10 for the
 internal saturation clamp fix and provisional half-warmup anchor and
-Section 4.11 for the autocorrelation-period trust weighting).
+Section 4.11 for the autocorrelation-period trust weighting and Section
+4.12 for the capped-view `cap=8` selection).
 
 Reference submissions on the same scorer: Random Cut Forest 51.7 / 38.4 /
 59.7; CAD OSE leaderboard entry 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4

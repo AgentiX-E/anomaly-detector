@@ -73,10 +73,11 @@ returns synchronously:
   window-subspace residual channel), **67.76** (capped collective view),
   **68.13** (multi-scale subsequence kNN channel + gated kNN view), **68.16**
   (causal local polynomial residual channel + gated polynomial residual view),
-  **68.28** (causal anchored regime-shift channel + gated regime-shift view)
-  and **68.44** (internal z saturation clamp fix + provisional half-warmup
-  anchor; TSB-AD-U raw VUS-PR 0.4456 -> **0.4609** via autocorrelation-period
-  trust weighting)
+  **68.28** (causal anchored regime-shift channel + gated regime-shift view),
+  **68.44** (internal z saturation clamp fix + provisional half-warmup
+  anchor + autocorrelation-period trust weighting; TSB-AD-U raw VUS-PR
+  0.4456 -> **0.4609**) and **68.61** (capped collective view `cap` 4 -> 8;
+  TSB-AD-U raw VUS-PR 0.4609 -> **0.4622**)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -94,10 +95,10 @@ returns synchronously:
 
 | Resource | Result |
 |----------|--------|
-| NAB official (Standard / Low FP / Low FN) | **68.44 / 62.42 / 72.57** (RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4) |
-| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2434 / 0.6329 / 0.3041 / 0.2698 / 0.9313 |
-| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1912 / 0.6027 / 0.2791 / 0.2146 / 0.9270 |
-| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4609 / 0.8644** (leader Sub-PCA 0.4234, lead +0.0375; **1st of 33 entries**; causal percentile VUS-PR 0.2915) |
+| NAB official (Standard / Low FP / Low FN) | **68.61 / 62.75 / 72.68** (tp 257 / fp 130; RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4) |
+| NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2432 / 0.6328 / 0.3032 / 0.2698 / 0.9314 |
+| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.1917 / 0.6026 / 0.2785 / 0.2154 / 0.9274 |
+| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4622 / 0.8644** (leader Sub-PCA 0.4234, lead +0.0388; **1st of 33 entries**; causal percentile VUS-PR 0.2911) |
 | Unit tests | 449 tests across 3 packages (core 416, node 18, web 15), zero module mocks of SUT |
 | Coverage (core) | 99.57% stmts / 98.46% branch / 100% funcs / 99.75% lines |
 | Browser tests | 10 tests in real headless Chromium |
