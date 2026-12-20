@@ -58,7 +58,7 @@ describe('multivariate envelope channel', () => {
     expect(ExportedChannel).toBe(MultivariateEnvelopeChannel)
     expect(DEFAULT_ENVELOPE_CONFIG.warmupSize).toBe(4096)
     expect(DEFAULT_ENVELOPE_CONFIG.calibrationSize).toBe(16384)
-    expect(DEFAULT_ENVELOPE_CONFIG.percentileWindow).toBe(32768)
+    expect(DEFAULT_ENVELOPE_CONFIG.percentileWindow).toBe(65536)
   })
 
   it('normalizes partial configurations', () => {

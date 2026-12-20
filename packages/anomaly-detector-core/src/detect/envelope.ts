@@ -91,7 +91,7 @@ export const DEFAULT_ENVELOPE_CONFIG: EnvelopeConfig = {
   activityPower: 2,
   scaleFloor: 1e-3,
   minIqrRatio: 1e-9,
-  percentileWindow: 32768,
+  percentileWindow: 65536,
 }
 
 /** Serializable snapshot of the multivariate envelope channel. */

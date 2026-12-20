@@ -275,7 +275,7 @@ core/src/
      state: a `warmupSize * dimensions` Float64 buffer until freeze, then
      `5 * dimensions + smoothing` scalars plus running moments, all fully
      serialisable as `envelopeState`; the univariate path is untouched. The
-     channel also keeps a bounded `percentileWindow=32768` trailing
+     channel also keeps a bounded `percentileWindow=65536` trailing
      `RollingWindow` of fused scores and returns a causal percentile
      `rank * (1 - eps) + grade * eps` (`eps = 1 / (2 * (percentileWindow + 1))`,
      `grade = 1 - exp(-score)`) through `updateWithPercentile`, replacing the
@@ -363,11 +363,11 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
   19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5042 / VUS-ROC
-  0.8542, causal percentile VUS-PR 0.3785 / VUS-ROC 0.8448; rank 2/32;
+  0.8542, causal percentile VUS-PR 0.3891 / VUS-ROC 0.8471; rank 2/32;
   per-dimension `RobustResidualDetector` weighted by causal
   `DimensionReliability`, fused by `0.75 * max + 0.25 * mean` then
   `MultivariateEnvelopeChannel`, with `updateWithPercentile` over a
-  32,768-sample trailing window)
+  65,536-sample trailing window)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

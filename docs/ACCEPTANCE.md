@@ -13,8 +13,8 @@ when its automated test/benchmark passes with the numbers below.
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.42 / 66.25 / 78.39 (Standard/Low FN tp 378 / fp 174 at 0.999641; Low FP tp 342 / fp 160 at 0.999719) |
 | TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4834 / VUS-ROC 0.8725 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0601; **1st of 33** entries; 217/350 pair wins); percentile VUS-PR 0.3114 / VUS-ROC 0.8477 (AUC-PR 0.2638, AUC-ROC 0.7998) |
-| TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.5041553921684978 / VUS-ROC 0.8541548405262455 (AUC-PR 0.47055942593083305 / AUC-ROC 0.8184318989571968); percentile VUS-PR 0.3784604962208808 / VUS-ROC 0.8447872820209199 (AUC-PR 0.3621797775238676 / AUC-ROC 0.8107140564475783); **2nd of 32** published entries, ahead of AxonAD 0.4954 (+0.0088; 78/180), CHARM_ZS 0.4589 (+0.0452; 93/180), StreamVAE 0.4353 (+0.0688; 93/180), xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned baselines (best CNN 0.3130, +0.1912; at least 128/180 pair wins), behind only CHARM_kNN 0.5394 (-0.0353; 83/180); SMAP 0.3466 -> 0.6124, MSL 0.3079 -> 0.6153; 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: reliability weighting is scoped to multivariate fusion; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and calibrated self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path is code-identical to `97198b4` (raw VUS-PR 0.483446, VUS-ROC 0.872529; percentile VUS-PR 0.311446, VUS-ROC 0.847650); TSB-AD-M raw VUS-PR 0.442530 -> 0.504155, VUS-ROC 0.836132 -> 0.854155, AUC-PR 0.414631 -> 0.470559, AUC-ROC 0.799426 -> 0.818432; percentile VUS-PR 0.355073 -> 0.378460, VUS-ROC 0.822113 -> 0.844787, AUC-PR 0.338401 -> 0.362180, AUC-ROC 0.785038 -> 0.810714 |
+| TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.5041553921684978 / VUS-ROC 0.8541548405262455 (AUC-PR 0.47055942593083305 / AUC-ROC 0.8184318989571968); percentile VUS-PR 0.3890887892443296 / VUS-ROC 0.8470690525717834 (AUC-PR 0.3697608724537955 / AUC-ROC 0.8128199933344284); **2nd of 32** published entries, ahead of AxonAD 0.4954 (+0.0088; 78/180), CHARM_ZS 0.4589 (+0.0452; 93/180), StreamVAE 0.4353 (+0.0688; 93/180), xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned baselines (best CNN 0.3130, +0.1912; at least 128/180 pair wins), behind only CHARM_kNN 0.5394 (-0.0353; 83/180); SMAP 0.3466 -> 0.6124, MSL 0.3079 -> 0.6153; 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: reliability weighting is scoped to multivariate fusion; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and calibrated self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path is code-identical to `97198b4` (raw VUS-PR 0.483446, VUS-ROC 0.872529; percentile VUS-PR 0.311446, VUS-ROC 0.847650); TSB-AD-M raw VUS-PR 0.442530 -> 0.504155, VUS-ROC 0.836132 -> 0.854155, AUC-PR 0.414631 -> 0.470559, AUC-ROC 0.799426 -> 0.818432; percentile VUS-PR 0.355073 -> 0.389089, VUS-ROC 0.822113 -> 0.847069, AUC-PR 0.338401 -> 0.369761, AUC-ROC 0.785038 -> 0.812820 (the 32768 -> 65536 percentile-window extension in BENCHMARK §4.22 leaves raw score bit-identical) |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -1337,7 +1337,8 @@ the §1.24 percentile calibration), `test/unit/detect/trcf-detector.test.ts`.
   "empirical-CDF bound" was an artifact of stale prototype scores and is
   retracted (see `docs/BENCHMARK.md` §6).
 - Design: a bounded `RollingWindow` of length `percentileWindow` (default and
-  validated integer >= 16, production 32768) stores the fused score stream
+  validated integer >= 16, production 65536; extended from 32768 in
+  BENCHMARK §4.22) stores the fused score stream
   (including the pre-calibration base score). Each valid update pushes the
   fused score and computes `rank = percentileWindow.rankPercentile(score)`;
   ties are broken by the saturating grade inside `[0, 1]`:
@@ -1349,7 +1350,7 @@ the §1.24 percentile calibration), `test/unit/detect/trcf-detector.test.ts`.
   channel state unchanged and return `{ score: baseScore, percentile:
   fallback }`. `update(values, baseScore)` remains as the compatibility
   wrapper calling `updateWithPercentile(values, baseScore, 0).score`.
-- Config/state: `EnvelopeConfig.percentileWindow` defaults to 32768 and
+- Config/state: `EnvelopeConfig.percentileWindow` defaults to 65536 and
   `normalizeEnvelopeConfig` merges partial configs while throwing `RangeError`
   for non-integer or `< 16` values; `DetectorConfig.detector.trcf.envelope`
   exposes `percentileWindow?: number`. `getState()` serialises
@@ -1357,8 +1358,8 @@ the §1.24 percentile calibration), `test/unit/detect/trcf-detector.test.ts`.
   defensively in both the warmup and quantiles-ready branches, ignoring
   non-array or non-finite entries and retaining at most `percentileWindow`
   trailing values; legacy snapshots without `percentileValues` restore an
-  empty ring. Memory: one bounded ring of `percentileWindow` doubles (256 KiB
-  at 32768).
+  empty ring. Memory: one bounded ring of `percentileWindow` doubles (512 KiB
+  at 65536).
 - Wiring: `TrcfDetector.processMultivariateRobust` calls
   `this.envelopeFusion.updateWithPercentile(dimensionValues, baseCombined,
   maxPercentile)` and returns `score = updated.score`,
@@ -1370,25 +1371,28 @@ the §1.24 percentile calibration), `test/unit/detect/trcf-detector.test.ts`.
   `1024: 0.197986`, `4096: 0.275062`, `8192: 0.311652`, `16384: 0.333381`,
   `32768: 0.351113`, `65536: 0.362793`, `131072: 0.369474`, expanding rank
   `0.370651`; blending or maxing the old `max(percentile_i)` degraded every
-  variant (0.321639 / 0.314139 / 0.306791 / 0.260453). Production
-  `percentileWindow = 32768` with the grade tie-break yields
-  **0.3550734991970152**. Trailing-mean/EWMA/max smoothing probes did not
-  improve raw VUS-PR and were rejected.
-- Full TSB-AD-M result (`--verify 3`, both fields): raw score is bit-identical
-  to the §1.23 checkpoint (VUS-PR **0.442530480739413**, VUS-ROC
-  **0.8361324104066543**, AUC-PR **0.41463116878811235**, AUC-ROC
-  **0.7994259340964588**); percentile VUS-PR **0.3550734991970152**, VUS-ROC
-  **0.8221129689092186**, AUC-PR **0.3384007492395057**, AUC-ROC
-  **0.7850378253865435** (+0.130316 / +0.078456 / +0.147862 / +0.084318 vs
+  variant (0.321639 / 0.314139 / 0.306791 / 0.260453). The initial release
+  used `percentileWindow = 32768` (0.3550734991970152 on that checkpoint);
+  the later full-split sweep on the reliability-weighted streams
+  (BENCHMARK §4.22) compares 32768 (0.378460), 49152 (0.3857) and 65536
+  (**0.3890887892443296**) and selects 65536. Trailing-mean/EWMA/max
+  smoothing probes did not improve raw VUS-PR and were rejected.
+- Full TSB-AD-M result (`--verify 3`, both fields; current 65536 default):
+  raw score is bit-identical to the §1.23 checkpoint (VUS-PR
+  **0.5041553921684978**, VUS-ROC **0.8541548405262455**, AUC-PR
+  **0.47055942593083305**, AUC-ROC **0.8184318989571968**); percentile
+  VUS-PR **0.3890887892443296**, VUS-ROC **0.8470690525717834**, AUC-PR
+  **0.3697608724537955**, AUC-ROC **0.8128199933344284** (+0.0336 /
+  +0.0249 / +0.0314 / +0.0278 vs the initial 32768 percentile checkpoint
+  0.3550734991970152 / 0.8221129689092186 / 0.3384007492395057 /
+  0.7850378253865435; +0.0106 VUS-PR vs 32768 on the current checkpoint):
   0.22475699477247993 / 0.7436568628417622 / 0.1905385768659822 /
-  0.7007203202680539; +58.0% relative VUS-PR). Percentile VUS-PR improves on
-  139/180 series and declines on 41 (125 up >0.005, 33 down >0.005); largest
-  declines SMAP id 2 -0.1716 (0.3019 -> 0.1303), SMAP id 22 -0.1165, MSL id 6
-  -0.1029, Genesis -0.0909, SMAP id 3 -0.0907. Family percentile means: TAO
-  0.9531, Exathlon 0.7401, GHL 0.3367, SMD 0.3335, LTDB 0.3210, SVDB 0.2835,
-  SMAP 0.2572, SWaT 0.2031, MSL 0.1811, PSM 0.1381, OPPORTUNITY 0.0924,
-  GECCO 0.0869, MITDB 0.0655, Daphnet 0.0543, CreditCard 0.0456, CATSv2
-  0.0436, Genesis 0.0105. Raw rank remains **4th of 32**.
+  0.7007203202680539; +58.0% relative VUS-PR at the initial checkpoint).
+  On the current checkpoint the 32768 -> 65536 window extension improves 59
+  series by >0.005, leaves 4 declining by >0.005 and none declining >0.01
+  (family moves in BENCHMARK §4.22; PSM -0.0088, GHL +0.0446, GECCO +0.0310,
+  LTDB +0.0190, Exathlon +0.0157, SVDB +0.0128). Raw rank stays **2nd of
+  32**.
 - Regression: univariate path unchanged; fresh NAB rerun reproduces
   73.42 / 66.25 / 78.39 (tp 378 / fp 174 and tp 342 / fp 160) with calibrated
   self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410; full TSB-AD-U
@@ -1399,7 +1403,7 @@ the §1.24 percentile calibration), `test/unit/detect/trcf-detector.test.ts`.
   0.2638109813521819, AUC-ROC 0.7998347071312948).
 
 **Criteria**
-1. Config validation: `percentileWindow` defaults to 32768; valid integers
+1. Config validation: `percentileWindow` defaults to 65536; valid integers
    >= 16 accepted (e.g. 16, 32); non-integer / < 16 / non-finite values throw
    `RangeError`; partial configs merge without mutating input.
 2. Causality and fallback: each valid update pushes the fused score, ranks
@@ -1479,12 +1483,16 @@ Univariate paths (NAB, TSB-AD-U) are untouched.
 3. Full TSB-AD-M (`--verify 3` both fields): raw VUS-PR **0.5041553921684978**,
    VUS-ROC **0.8541548405262455**, AUC-PR **0.47055942593083305**, AUC-ROC
    **0.8184318989571968** (from 0.4425 / 0.8361 / 0.4146 / 0.7994; +13.9%
-   relative VUS-PR); percentile VUS-PR **0.3784604962208808**, VUS-ROC
-   **0.8447872820209199**, AUC-PR **0.3621797775238676**, AUC-ROC
-   **0.8107140564475783** (from 0.3551 / 0.8221 / 0.3384 / 0.7850). 78 series
+   relative VUS-PR); percentile VUS-PR **0.3890887892443296**, VUS-ROC
+   **0.8470690525717834**, AUC-PR **0.3697608724537955**, AUC-ROC
+   **0.8128199933344284** (from 0.3551 / 0.8221 / 0.3384 / 0.7850; the
+   32768 -> 65536 window extension adds +0.0106 VUS-PR with raw score
+   bit-identical). 78 series
    improve, 18 decline and 84 tie (40 up >0.005, 3 down >0.005; largest
-   decline GHL id 22 -0.0199). Rank **2nd of 32** (ahead of AxonAD 0.4954 and
-   all pinned baselines; behind CHARM_kNN 0.5394).
+   decline GHL id 22 -0.0199). Percentile metrics reflect the current 65536
+   default (BENCHMARK §4.22: all four percentile metrics improve, raw score
+   bit-identical). Rank **2nd of 32** (ahead of AxonAD 0.4954 and all pinned
+   baselines; behind CHARM_kNN 0.5394).
 4. Non-regression: NAB 73.42 / 66.25 / 78.39 and calibrated self-metrics
    0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically;
    TSB-AD-U path untouched (all eight raw/percentile metrics unchanged).
@@ -1718,7 +1726,7 @@ For any scoring or algorithm change:
    for both fields with `--verify N`; report raw and percentile metrics,
    leaderboard rank out of 32 entries, and per-family deficits; acceptance is
    raw VUS-PR >= 0.5042 with no NAB/TSB-AD-U regression and no percentile
-   VUS-PR decline below 0.3785.
+   VUS-PR decline below 0.3891.
 
 ## 11. Product & repository hygiene
 

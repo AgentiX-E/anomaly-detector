@@ -12,7 +12,7 @@ non-SOTA capability.
 | Benchmark | Paper / source | Scale | Measure | Why it matters | Status for us |
 |-----------|----------------|-------|---------|----------------|---------------|
 | **NAB** | Ahmad et al., *Unsupervised real-time anomaly detection for streaming data*, Neurocomputing 2017 ([repo](https://github.com/numenta/NAB)) | 58 series, 365,558 points, 120 labeled anomalies (116 windows), 15% probation | Cost-matrix reward with window-position sigmoid; normalized 0-100 | Streaming, reward-based, penalizes both FP and FN, rewards early detection | **Implemented & measured** (73.42 / 66.25 / 78.39) |
-| **TSB-AD** | Liu & Paparrizos, *The Elephant in the Room: Towards a Reliable Time-Series Anomaly Detection Benchmark*, NeurIPS 2024 D&B ([repo](https://github.com/TheDatumOrg/TSB-AD)) | 1070 series, 40 datasets, univariate + multivariate | **VUS-PR** (recommended by the paper) over 40 algorithms incl. foundation models | Largest curated benchmark; exposes point-adjust inflation and flawed datasets | **Implemented & measured** on TSB-AD-U: 350 series / 18,160,361 points; raw VUS-PR **0.4834**, VUS-ROC 0.8725; rank **1/33** ahead of Sub-PCA 0.4234 by +0.0601; causal percentile VUS-PR **0.3114**; strictly causal. Also **measured on TSB-AD-M** (180 series / 19,588,816 rows / 245,823,278 cell updates): raw VUS-PR **0.5042**, VUS-ROC 0.8542 (AUC-PR 0.4706 / AUC-ROC 0.8184) with causal per-dimension reliability weighting plus the `MultivariateEnvelopeChannel`; **2nd of 32** published entries (behind only CHARM_kNN 0.5394; ahead of AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE 0.4353, xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned baselines, best CNN 0.3130 by +0.1912); causal percentile VUS-PR **0.3785** (+0.0234 over the 0.3551 checkpoint) |
+| **TSB-AD** | Liu & Paparrizos, *The Elephant in the Room: Towards a Reliable Time-Series Anomaly Detection Benchmark*, NeurIPS 2024 D&B ([repo](https://github.com/TheDatumOrg/TSB-AD)) | 1070 series, 40 datasets, univariate + multivariate | **VUS-PR** (recommended by the paper) over 40 algorithms incl. foundation models | Largest curated benchmark; exposes point-adjust inflation and flawed datasets | **Implemented & measured** on TSB-AD-U: 350 series / 18,160,361 points; raw VUS-PR **0.4834**, VUS-ROC 0.8725; rank **1/33** ahead of Sub-PCA 0.4234 by +0.0601; causal percentile VUS-PR **0.3114**; strictly causal. Also **measured on TSB-AD-M** (180 series / 19,588,816 rows / 245,823,278 cell updates): raw VUS-PR **0.5042**, VUS-ROC 0.8542 (AUC-PR 0.4706 / AUC-ROC 0.8184) with causal per-dimension reliability weighting plus the `MultivariateEnvelopeChannel`; **2nd of 32** published entries (behind only CHARM_kNN 0.5394; ahead of AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE 0.4353, xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned baselines, best CNN 0.3130 by +0.1912); causal percentile VUS-PR **0.3891** (+0.0339 over the 0.3551 checkpoint; +0.0106 from the `percentileWindow` 32768 -> 65536 extension, entry 31) |
 | **TSB-UAD / VUS** | Paparrizos et al., VLDB 2022 ([repo](https://github.com/TheDatumOrg/TSB-UAD), [VUS](https://github.com/TheDatumOrg/VUS)) | Univariate collections | VUS / VUS-PR, range-based measures | Formalizes range-aware evaluation; standard toolkit | **Implemented** exact vectorized VUS/VUS-PR verified against official `get_metrics`/`RangeAUC_volume_opt` |
 | **SMAP / MSL** | Hundman et al., *Detecting Spacecraft Anomalies Using LSTMs and Nonparametric Dynamic Thresholding*, KDD 2018 | NASA telemetry channels, point anomalies | Point-level P/R/F1 (telemanom) | Classic multivariate telemetry evaluation | **Evaluated inside TSB-AD-M** (SMAP 25 series mean VUS-PR 0.6124, MSL 14 series 0.6153 after reliability weighting); dedicated telemanom P/R/F1 protocol report still pending |
 | **SMD** | Su et al., *Robust Anomaly Detection for Multivariate Time Series through Stochastic Recurrent Neural Network* (OmniAnomaly), KDD 2019 | 28 server entities, 38 dimensions | Point-level P/R/F1 | Standard server-metric benchmark | **Evaluated inside TSB-AD-M** (20 series mean VUS-PR 0.4664 vs best pinned 0.3642 PCA); dedicated entity-level P/R/F1 report still pending |
@@ -811,7 +811,7 @@ channels are eligible for acceptance.
     score quantiles, so a strictly monotone global transform cannot change it
     (directly verified with `fast_vus`), and the earlier 0.3637 "global-CDF
     bound" is retracted. Design: a bounded `RollingWindow` of length
-    `percentileWindow` (default 32768, validated integer >= 16) holds the
+    `percentileWindow` (default 65536 since entry 31; validated integer >= 16) holds the
     fused score stream; each valid update pushes the fused score, ranks it in
     the trailing window and breaks ties with the saturating grade in `[0, 1]`:
     `grade = 1 - exp(-score)`, `percentile = rank * (1 - eps) + grade * eps`,
@@ -912,6 +912,68 @@ channels are eligible for acceptance.
     shards 3,377.5-3,505.0 s, evaluations ~40 s per field; reliability adds
     O(1) per dimension and seven scalars per dimension to state.
 
+31. **Percentile history extension (`percentileWindow` 32768 -> 65536) and
+    rejected causal joint-window-statistics kNN (JWS-kNN) channel** — the
+    0.5394 CHARM_kNN gap was re-attacked after entry 30 showed raw VUS-PR at
+    0.5042 (2nd of 32). Two independent avenues were audited. (a) Envelope
+    percentile history: because `RollingWindow.rankPercentile` is the exact
+    average-rank percentile over the trailing window (including the current
+    sample, ties handled), replaying the cached fused score streams on all
+    180 series gave VUS-PR 0.3785 (32768), 0.3857 (49152) and 0.3891
+    (65536); a 30-series sample continues 0.3907 (98304), 0.3928 (131072)
+    and 0.3948 (196608) with diminishing returns. The power-of-two default
+    was extended to **65536** (bounded ring 256 KiB -> 512 KiB, one
+    order-statistic update per row); univariate NAB/TSB-AD-U paths never
+    instantiate `MultivariateEnvelopeChannel`, so their outputs and the
+    multivariate raw `score` stream are bit-identical. Full 180-series
+    result (`--verify 3` both fields): raw VUS-PR **0.5041553921684978**,
+    VUS-ROC **0.8541548405262455**, AUC-PR **0.47055942593083305**, AUC-ROC
+    **0.8184318989571968**; percentile VUS-PR **0.3890887892443296**,
+    VUS-ROC **0.8470690525717834**, AUC-PR **0.3697608724537955**, AUC-ROC
+    **0.8128199933344284** (+0.010628 / +0.002282 / +0.007581 / +0.002106
+    over entry 30; all four percentile metrics improve; 59/180 series rise
+    >0.005, 50 rise >0.01, 4 decline <-0.005, none decline >0.01; worst PSM
+    id 1 -0.0088, best GHL id 3 +0.1444). The causal percentile remains below
+    raw because a trailing rank is not globally monotone (VUS-PR is invariant
+    only to strictly monotone global transforms). (b) Joint
+    window-statistics kNN, all channels: windows of length `ws` and stride
+    `s` summarised by five per-channel statistics `[std, range, max, min,
+    mean]`, z-standardised against warmup windows, clipped to +-20, nearest
+    distance over a warmup library of <=1024 windows plus a rolling library
+    of the latest L=512 windows (k=3), scaled by the warmup self-kNN median;
+    strict causal write-back at the window end. Single-scale `ws=128,
+    stride=4` and multi-scale `32/64/128/256/512, stride=ws/16` prototypes
+    and 27 full-split fusion configurations (`base * (1 + wgt * cn^p)`,
+    additive, rolling causal rank `pc`, AND-gated `g = clip((pct - g0)/(1 -
+    g0), 0, 1)`, percentile promotion) were **rejected**: best all-channel
+    config `q50q99_add_0.2` reached 0.5090 (+0.0048 over raw 0.5042) but
+    regressed SMD -0.0351 and TAO -0.0137; additive/rank/AND-gate variants
+    peaked at +0.0039 to +0.0056 with TAO -0.0453 or OPPORTUNITY -0.0081;
+    percentile-gated promotion was strongly negative (-0.1329 / -0.1457);
+    per-channel (single-dimension) multi-scale JWS-kNN fusion with bounded
+    percentile gains peaked at +0.0050 (AND gate `w=0.2, g=0.8, p=4`) with
+    mixed family regressions; oracle `max(base, candidate)` over all 180
+    series is only 0.5384, i.e. remaining headroom is small and lies outside
+    a simple window-statistics novelty score. Diagnostics on Genesis, MITDB
+    id 3 and SVDB id 23 show every single-channel view <=0.066 VUS-PR while
+    multichannel statistics reach 0.29-0.52, consistent with CHARM_kNN's
+    advantage coming from a non-causal learned channel-aware representation,
+    not from a causal window-statistic distance. Also rejected: causal
+    autocorrelation period-grid expansion (`maxLag` 128 -> 340/512,
+    `threshold` 0.7/0.9; MITDB id 3 0.0399 -> 0.0408 but SVDB id 23 0.0883 ->
+    0.0754 and Exathlon 0.9566 -> 0.9517) and the degenerate-window scale
+    fallback (entry 30); a Fisher/logit quantile blend over the old
+    per-dimension percentile degraded every variant. Verification: workspace
+    569 tests (core 536 across 43 files, node 18, web 15); core coverage
+    99.6 / 98.29 / 100 / 99.82, node 97.58 / 96.19 / 100 / 100, web 99.20 /
+    99.12 / 100 / 100; lint/typecheck/build clean; fresh NAB rerun reproduces
+    73.42 / 66.25 / 78.39 and TSB-AD-U reproduces all eight raw/percentile
+    metrics bit-identically; an end-to-end `benchmarks/tsb-ad-m/run.mjs` run
+    on five series (short MSL n=1096/1827, 18-dim Genesis, 66-dim SWaT,
+    150k-row SVDB) matches both raw and percentile outputs bit-identically
+    (`TSB_VERIFY_ENGINE=1`, max diff <= 1e-9) with unchanged runtime (150k
+    SVDB 18.7 s at both window sizes).
+
 ## 4. Quantified gaps to SOTA and replication plan
 
 | Capability / metric | Current | SOTA reference | Gap | Competitor to study | Concrete replication plan (with acceptance gate) |
@@ -926,7 +988,7 @@ channels are eligible for acceptance.
 | Range metric RF1 (NAB) | 0.2776 | Numenta HTM 0.2808 | -0.0032 | Numenta HTM | **P1**: collective-window and range-aware score smoothing; the dispersion channel traded raw RF1 0.2816 -> 0.2776 (calibrated 0.2230 -> 0.2239) for all-metric TSB and NAB tp gains; gate: RF1 >= 0.275 with official profile non-regression (currently 0.2776). |
 | TSB-AD-U VUS-PR (percentile) | **0.3114** | Sub-PCA raw 0.4234 (not an identical output; hybrid calibration target) | -0.1120 | Sub-PCA / CAD OSE | **P1**: hybrid rank-preserving calibration; gate: percentile VUS-PR >= 0.30 while raw VUS-PR stays >= 0.4834 (now met: 0.3114 / 0.4834); next target >= 0.32 through hybrid rank-preserving tail calibration. |
 | TSB-AD-M VUS-PR (raw score) | **0.5042 (2nd of 32)** | CHARM_kNN 0.5394 (below us AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE 0.4353, xLSTMAD 0.3923, TSPulse FT 0.3866) | -0.0353 vs CHARM (-6.5%; 83/180 pair wins); +0.0088 over AxonAD; +0.0452 over CHARM_ZS; +0.0688 over StreamVAE; +0.1119 over xLSTMAD; +0.1912 over best pinned CNN 0.3130 (+61.1%) | CHARM, AxonAD | **P0**: reliability weighting lifted raw VUS-PR 0.4425 -> 0.5042 (+13.9%) and SMAP/MSL 0.3466/0.3079 -> 0.6124/0.6153; pass CHARM_kNN 0.5394 with causal cross-channel covariance/whitening residuals and phase-aligned window PCA attacking Genesis 0.0243, MITDB 0.0904, Daphnet 0.0664, SVDB 0.3060, SWaT 0.2081, PSM 0.1277, LTDB 0.3472, CATSv2 0.0444, plus envelope false-activation cleanup (SVDB id 23, SMD id 18); gate: raw VUS-PR >= 0.5394 with no NAB Standard drop > 0.5 and no TSB-AD-U raw VUS-PR/ROC decline. |
-| TSB-AD-M VUS-PR (percentile) | **0.3785** | raw score 0.5042 (different output; CHARM_kNN raw 0.5394) | -0.1257 vs own raw | same | **P0**: causal online percentile calibration (`updateWithPercentile`, `percentileWindow=32768`, grade tie-break) plus reliability-weighted fused scores lifted percentile VUS-PR 0.3551 -> 0.3785 (from 0.2248 initially; SMAP 0.2572 -> 0.3462, MSL 0.1811 -> 0.3064, Genesis 0.0105 -> 0.0317); gate >= 0.30 met. Next: drift/regime-robust calibration (adaptive window or rank-preserving quantile blend) closing the raw/percentile gap; gate: percentile VUS-PR >= 0.42 while raw VUS-PR stays >= 0.5394; report all four metrics raw + percentile. |
+| TSB-AD-M VUS-PR (percentile) | **0.3891** | raw score 0.5042 (different output; CHARM_kNN raw 0.5394) | -0.1151 vs own raw | same | **P0**: causal online percentile calibration (`updateWithPercentile`, `percentileWindow=65536`, grade tie-break) plus reliability-weighted fused scores lifted percentile VUS-PR 0.3551 -> 0.3785 -> **0.3891** (from 0.2248 initially; SMAP 0.2572 -> 0.3462, MSL 0.1811 -> 0.3064, Genesis 0.0105 -> 0.0317; 32768 -> 65536 added +0.0106 with all four percentile metrics rising); gate >= 0.30 met. Next: drift/regime-robust calibration (adaptive window or rank-preserving quantile blend, or per-file causal selection) closing the raw/percentile gap; gate: percentile VUS-PR >= 0.42 while raw VUS-PR stays >= 0.5394; report all four metrics raw + percentile. |
 | Attribution | Leave-one-out Shapley (deterministic) | Kernel SHAP / Deep SHAP | unquantified | SHAP literature | **P2**: synthetic ground-truth attribution benchmark (known causal dimensions); gate: rank correlation >= 0.9 on synthetic, Shapley axioms tests stay green. |
 | Forecasting | AutoETS/AutoARIMA/Theta/Croston fallback + TimesFM 2.x Node/Web | Chronos / MOMENT / TimesFM fine-tuned | unquantified | TimesFM 2.x, Chronos, MOMENT | **P2**: rolling-origin backtest with MASE/CRPS on NAB/TSB series; gate: fallback chain never fails on >=2 points, interval coverage within nominal +-5%. |
 | Scale / performance | ~0.202 ms/point on NAB (createDetector, fresh 73.8 s full run); TSB-AD-U direct path 4 concurrent shards in 7m42s scan wall (9m09s including `--verify 3` evaluations) | embedded libraries ~sub-ms | on target | — | Keep gate: < 1 ms/point univariate on CI benchmark. |
@@ -934,7 +996,21 @@ channels are eligible for acceptance.
 ## 5. Next-step roadmap (ordered by leverage)
 
 1. **P0 — Signal quality and product readiness (next gate: NAB Standard >= 74, Low FP >= 67, Low FN >= 78 (now 78.39), TSB raw VUS-PR >= 0.4834 while percentile VUS-PR >= 0.3114; TSB-AD-M raw VUS-PR >= 0.5394 while percentile VUS-PR >= 0.42, keeping NAB/TSB-AD-U).**
-   - Achieved in this iteration: causal per-dimension reliability weighting
+   - Achieved in this iteration: extending the envelope percentile history
+     (`percentileWindow` 32768 -> 65536, BENCHMARK §4.22) lifted full-split
+     TSB-AD-M percentile VUS-PR **0.3785 -> 0.3891** (+0.0106, +2.8%
+     relative; VUS-ROC 0.8448 -> 0.8471, AUC-PR 0.3622 -> 0.3698, AUC-ROC
+     0.8107 -> 0.8128; all four percentile metrics rise, 59 series up >0.005
+     and 4 down >0.005) while raw outputs (0.5042 / 0.8542 / 0.4706 /
+     0.8184), NAB (73.42 / 66.25 / 78.39) and TSB-AD-U (0.4834 / 0.8725;
+     percentile 0.3114 / 0.8477) stayed bit-identical. A causal
+     joint-window-statistics kNN channel (all-channel and per-channel,
+     single- and multi-scale, 27 + 19 fusion variants), causal ACF
+     period-grid expansion and quantile blends were evaluated and rejected
+     (best all-channel fusion +0.0048 with SMD -0.0351; oracle headroom
+     only 0.5384); workspace 569 tests (core 536), core coverage 99.6 /
+     98.29 / 100 / 99.82, lint/typecheck/build clean.
+   - Previous iteration: causal per-dimension reliability weighting
      (`DimensionReliability`, `BINARY_CHATTER_TAU = 5e-4`; continuous channels
      weight 1, binary channels `1 / (1 + changeRate / 5e-4)`) lifted full
      TSB-AD-M raw VUS-PR **0.4425 -> 0.5042** (+13.9%; VUS-ROC 0.8542,
@@ -1179,16 +1255,18 @@ channels are eligible for acceptance.
    - Acceptance: NAB Standard >= 74, Low FP >= 67, Low FN >= 78 (78.39
      reached), raw AP >= 0.225 (now 0.2738); TSB raw VUS-PR >= 0.4834 and
      percentile VUS-PR >= 0.3114; TSB-AD-M raw VUS-PR >= 0.5042 (2nd of 32)
-     and percentile VUS-PR >= 0.3785; core coverage >= 95% per dimension;
+     and percentile VUS-PR >= 0.3891; core coverage >= 95% per dimension;
      all tests green.
 2. **P1 — Benchmark breadth and calibration.**
    - TSB-AD-M full harness, full-split result, causal multivariate
      envelope, causal online percentile calibration and causal
      per-dimension reliability weighting: **done** (`benchmarks/tsb-ad-m/`,
-     raw VUS-PR 0.5042, 2nd of 32; percentile VUS-PR 0.3785, see gap table
+     raw VUS-PR 0.5042, 2nd of 32; percentile VUS-PR 0.3891, see gap table
      and BENCHMARK §6). Reliability weighting lifted raw VUS-PR 0.4425 ->
      0.5042 (+13.9%), VUS-ROC 0.8361 -> 0.8542, SMAP 0.3466 -> 0.6124 and
-     MSL 0.3079 -> 0.6153 while leaving NAB and TSB-AD-U bit-identical.
+     MSL 0.3079 -> 0.6153 while leaving NAB and TSB-AD-U bit-identical; the
+     32768 -> 65536 percentile window then lifted percentile VUS-PR 0.3785
+     -> 0.3891 with all four percentile metrics rising and raw bit-identical.
      Remaining: dedicated telemanom-style SMD / SMAP-MS / PSM / SWaT point
      P/R/F1 reports and WADI coverage; drift-robust percentile calibration
      closing the raw/percentile gap; correlate TSB-AD-M family gaps with

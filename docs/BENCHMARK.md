@@ -270,7 +270,12 @@ AUC-ROC **0.810714**), moving to **2nd of 32** published entries ahead of
 AxonAD (0.4954) and all 23 pinned baselines and behind only CHARM_kNN
 (0.5394, gap -0.0353). SMAP moves 0.3466 -> 0.6124 and MSL 0.3079 -> 0.6153;
 univariate NAB and TSB-AD-U outputs remain bit-identical because weighting
-runs only inside multivariate fusion.
+runs only inside multivariate fusion. The Section 4.22 percentile-window
+extension (`percentileWindow=32768 -> 65536`) leaves raw score and univariate
+outputs bit-identical and lifts full-split percentile VUS-PR 0.378460 ->
+**0.389089** (+0.010628, VUS-ROC 0.844787 -> **0.847069**, AUC-PR 0.362180 ->
+**0.369761**, AUC-ROC 0.810714 -> **0.812820**; 59 series up and 4 down
+>0.005, none down >0.01).
 
 ## 4. Calibration experiments
 
@@ -2473,6 +2478,110 @@ web 99.20 / 99.12 / 100 / 100, 10 real-Chromium browser tests,
 lint/typecheck/build clean, fresh end-to-end NAB harness run 73.8 s
 (~0.202 ms/point).
 
+### 4.22 Multivariate percentile-history extension and rejected joint window-statistics kNN channel
+
+**Motivation.** The only published leaderboard entry above the detector remains
+CHARM_kNN (0.5394 vs raw 0.5042, gap -0.0353; family deficits Genesis -0.9061,
+MITDB -0.3670, Daphnet -0.3211, SVDB -0.3075, SWaT -0.2455, SMAP -0.1099,
+PSM -0.0987, LTDB -0.0933, CATSv2 -0.0742). CHARM builds a 128-sample window
+embedding with channel-aware averaging and cosine kNN against the full
+training prefix at stride 1; our protocol is strictly causal and has no
+learned representation. This iteration tested a causal multivariate
+joint-window-statistics kNN (JWS-kNN) channel and, independently, the causal
+percentile history length of the multivariate envelope.
+
+**Accepted: envelope percentile window 32768 -> 65536.** The univariate
+paths (NAB, TSB-AD-U) never instantiate `MultivariateEnvelopeChannel`, so the
+change touches only the multivariate `percentile` output; the raw `score`
+stream is bit-identical. With production `updateWithPercentile` semantics
+(`rankPercentile` average rank over the trailing window including the current
+sample, `grade = 1 - exp(-score)`, `percentile = rank * (1 - eps) + grade *
+eps`, `eps = 1 / (2 * (percentileWindow + 1))`), replaying the cached fused
+score streams on all 180 series gives VUS-PR 0.3785 (32768), 0.3857 (49152)
+and 0.3891 (65536); a 30-series sample continues 0.3907 (98304), 0.3928
+(131072) and 0.3948 (196608) with diminishing returns. The power-of-two
+65536 default doubles the bounded ring from 256 KiB to 512 KiB doubles and
+captures most of the asymptotic gain. Full-split official evaluation
+(`evaluate.py --verify 3` both fields): raw metrics bit-identical to the
+`400b5c1` checkpoint (VUS-PR **0.5041553921684978**, VUS-ROC
+**0.8541548405262455**, AUC-PR **0.47055942593083305**, AUC-ROC
+**0.8184318989571968**); percentile VUS-PR **0.3890887892443296**
+(+0.010628, +2.81% relative), VUS-ROC **0.8470690525717834**
+(+0.002282), AUC-PR **0.3697608724537955** (+0.007581) and AUC-ROC
+**0.8128199933344284** (+0.002106) — all four percentile metrics improve.
+Per-family percentile VUS-PR changes: GHL +0.0446 (0.3385 -> 0.3831), GECCO
++0.0310, LTDB +0.0190, Exathlon +0.0157, SVDB +0.0128, SWaT +0.0029, MITDB
++0.0026, CreditCard +0.0018, PSM -0.0088, Daphnet -0.0001, CATSv2 -0.0001,
+other families flat; 59/180 series rise >0.005, 50 rise >0.01, 4 decline
+<-0.005 and none decline >0.01 (worst PSM id 1 -0.0088, SVDB id 15 -0.0079,
+MITDB id 1 -0.0073; best GHL id 3 +0.1444, GHL id 22 +0.1243, GHL id 17
++0.1193). The calibrated percentile remains below raw (0.3891 vs 0.5042)
+because a causal trailing rank is not globally monotone. Verification: the
+full unit suite passes (43 files, 536 core tests; workspace 569 tests, core
+coverage 99.6 / 98.29 / 100 / 99.82 unchanged), lint/typecheck/build clean,
+and an end-to-end `benchmarks/tsb-ad-m/run.mjs` run on five series covering
+short MSL (n=1096, 1827), 18-dim Genesis, 66-dim SWaT and 150k-row 2-dim
+SVDB reproduces both raw and percentile outputs bit-identically
+(`TSB_VERIFY_ENGINE=1`, max diff <= 1e-9); runtime was unchanged within noise
+(150k-row SVDB 18.7 s at both window sizes).
+
+**Rejected: causal joint window-statistics kNN channel (JWS-kNN).** For a
+window length `ws`, stride `s` and multivariate samples `X` (`n x C`), each
+window is summarised by five per-channel statistics
+`[std, range, max, min, mean]` (a `5C`-dimensional vector). Features are
+standardised by the mean/std of the warmup windows, near-constant features
+are dropped, values clipped to +/-20, and the query window's mean distance to
+its `k=3` nearest neighbours is divided by the median warmup self-kNN
+distance (floor 0.05). Two causal reference libraries are used: a fixed
+warmup library (993 windows from 4096 samples, subsampled to 1024) and a
+rolling library of the last 512 windows; the query takes the smaller
+distance. Window scores are written at the window end and forward-filled.
+With the single-scale default (`ws=128, stride=4`), full-split standalone
+VUS-PR was 0.3473 (below the 0.5042 base); the per-file oracle `max(base,
+cand)` reaches only 0.5384 (+0.0342 total), showing that even an oracle
+per-file switch cannot pass CHARM_kNN (0.5394) with this signal. Fusion grids
+on the full split: calibrated log-tail additive/multiplicative (`>= q99`
+gates on `[4224, 6272)`) peaked at +0.0048 (`q50q99_add_0.2`, 0.5090) while
+regressing SMD -0.0351 and TAO -0.0137; bounded causal-rank fusion
+`score * (1 + w * pc)` peaked at +0.0039 (`w=0.05`, 0.5081) with TAO -0.0024,
+OPPORTUNITY -0.0044 and GHL -0.0015, while stronger `w`/powers reached +0.0056
+at the cost of TAO -0.0453 and OPPORTUNITY -0.0122; AND-gated boosts using
+the base percentile peaked at +0.0050 with TAO -0.041; percentile-only
+promotion by the candidate rank degraded full-split percentile VUS-PR (plain
+`max(pct, pc)` 0.3042; gated `pc>=0.99 & pct>=0.9` -0.1329 delta). A
+multi-scale per-channel variant (`ws=32, 64, 128, 256`; stride `ws/16`) is a
+stronger standalone detector on weak families — Genesis 0.5233 (base 0.0243),
+MITDB id 3 0.3144 (0.0399), SVDB id 23 0.2967 (0.0883), SWaT id 1 0.4861
+(0.2505), SMAP id 1 0.9768 (0.9688), Exathlon id 1 0.9946 (0.9566) — but
+collapses on GHL id 1 0.0066 (0.5330), MSL id 1 0.0256 (0.6270), SMD id 8
+0.1587 (0.6316), TAO id 1 0.8021 (0.9582) and OPPORTUNITY id 1 0.0304
+(0.0659); any fixed-weight post-fusion still has to trade those near-saturated
+families against weak ones (e.g. `score*(1+0.1*pc^4)` on the five-file
+check moved Genesis 0.0243 -> 0.0425, MITDB id 3 0.0399 -> 0.0533 and SVDB
+id 23 0.0883 -> 0.1471 while SMD id 8 fell 0.6316 -> 0.6057 and TAO id 1
+0.9582 -> 0.9425). Rejected: no label-free causal per-file selector exists
+yet to choose between two streams whose relative strength differs by family
+while both are unilateral streaming scores.
+
+**Rejected: longer autocorrelation period grid.** ECG autocorrelation shows
+primary periods ~299 samples on MITDB id 3 and ~105/98 on SVDB id 23/id 6;
+`DEFAULT_AUTO_PERIOD_CONFIG.maxLag=128` and `threshold=0.9` miss them. A
+six-series test (MITDB id 3, SVDB id 23, SVDB id 6, TAO id 1, SMAP id 1,
+Exathlon id 1) with `maxLag=340` at threshold 0.9 was bit-identical at four
+decimals; `maxLag=340, threshold=0.7` moved MITDB id 3 0.0399 -> 0.0408 but
+regressed SVDB id 23 0.0883 -> 0.0754, SVDB id 6 0.0546 -> 0.0485, TAO id 1
+0.9582 -> 0.9528 and Exathlon id 1 0.9566 -> 0.9517; `history=2048,
+maxLag=512, threshold=0.7` was worse (MITDB id 3 0.0379). Rejected.
+
+**Remaining steps.** Multi-scale JWS-kNN is the first causal signal that
+strongly changes the weak-family ordering (Genesis, MITDB, SVDB, SWaT, PSM,
+CATSv2); closing CHARM needs either a causal per-file expert-selection
+principle or an adaptive channel that does not dilute strong families. The
+next P0 paths remain cross-channel covariance/whitening residuals,
+drift-aware percentile calibration toward >= 0.42, and a phase-aligned
+window PCA; all must keep raw >= 0.5042 (target 0.5394), percentile >= 0.3891
+(target 0.42), NAB 73.42/66.25/78.39 and TSB-AD-U 0.4834/0.8725.
+
 ## 5. TSB-AD-U results
 
 Corpus: official TSB-AD-U evaluation split (`TSB-AD-U-Eva.csv`, 350 series,
@@ -2667,8 +2776,8 @@ the activity-gated envelope evidence in z space:
 `fused = baseMean + baseScale * (baseZ + gate * (envZ - baseZ))`
 (`gate = 1 / (1 + (activity / 0.02)^2)`). The returned `percentile` is the
 channel's causal rank of the fused score over a trailing
-`percentileWindow = 32768` window: `rank * (1 - eps) + grade * eps` with
-`eps = 1 / (2 * (32768 + 1))` and `grade = 1 - exp(-score)`; the
+`percentileWindow = 65536` window: `rank * (1 - eps) + grade * eps` with
+`eps = 1 / (2 * (65536 + 1))` and `grade = 1 - exp(-score)`; the
 per-dimension `max(percentile_i)` remains only as the fallback for invalid
 observations. No labels or future points enter scoring; the public
 `TrcfDetector.processMultivariateRobust` path uses the identical channel.
@@ -2739,25 +2848,28 @@ scoring a stale reconstruction and is superseded by this exact measurement.
 Window ablation on the cached fused scores (average-rank percentile):
 `1024: 0.1980`, `4096: 0.2751`, `8192: 0.3117`, `16384: 0.3334`,
 `32768: 0.3511`, `65536: 0.3628`, `131072: 0.3695`; expanding rank `0.3707`.
-With the production grade tie-break and reliability-weighted fused scores,
-`percentileWindow = 32768` yields **0.378460** while keeping the window bounded
-(32,768 doubles) and adding one order-statistic update per row.
+Those ablation values predate the reliability-weighted fused scores; on the
+current checkpoint the full-split sweep in Section 4.22 gives 0.3785
+(32768), 0.3857 (49152) and **0.3891 (65536)**, so `percentileWindow = 65536`
+is the default while keeping the window bounded (65,536 doubles) and adding
+one order-statistic update per row.
 
 | Metric | Raw `score` | Causal `percentile` |
 |--------|------------:|--------------------:|
-| VUS-PR | **0.5042** | **0.3785** |
-| VUS-ROC | **0.8542** | **0.8448** |
-| AUC-PR | **0.4706** | **0.3622** |
-| AUC-ROC | **0.8184** | **0.8107** |
+| VUS-PR | **0.5042** | **0.3891** |
+| VUS-ROC | **0.8542** | **0.8471** |
+| AUC-PR | **0.4706** | **0.3698** |
+| AUC-ROC | **0.8184** | **0.8128** |
 
 Exact means: raw VUS-PR **0.5041553921684978**, VUS-ROC
 **0.8541548405262455**, AUC-PR **0.47055942593083305**, AUC-ROC
-**0.8184318989571968**; percentile VUS-PR **0.3784604962208808**, VUS-ROC
-**0.8447872820209199**, AUC-PR **0.3621797775238676**, AUC-ROC
-**0.8107140564475783** (from 0.3550734991970152 / 0.8221129689092186 /
-0.3384007492395057 / 0.7850378253865435: +0.0233869970238656 /
-+0.0226743131117013 / +0.0237790282843619 / +0.0256762310610348, +6.6%
-relative VUS-PR). Relative to the previous raw checkpoint (VUS-PR
+**0.8184318989571968**; percentile VUS-PR **0.3890887892443296**, VUS-ROC
+**0.8470690525717834**, AUC-PR **0.3697608724537955**, AUC-ROC
+**0.8128199933344284** (from 0.3784604962208808 / 0.8447872820209199 /
+0.3621797775238676 / 0.8107140564475783: +0.0106282930234487 /
++0.0022817705508635 / +0.0075810949299279 / +0.0021059368868501, +2.8%
+relative VUS-PR; see Section 4.22 for per-family moves and the rejected
+joint-window-statistics kNN channel). Relative to the previous raw checkpoint (VUS-PR
 0.442530480739413, VUS-ROC 0.8361324104066543, AUC-PR 0.41463116878811235,
 AUC-ROC 0.7994259340964588), reliability weighting lifts all four raw
 metrics by +0.0616249114290848 / +0.0180224301195911 / +0.0559282571427207 /
@@ -2859,7 +2971,7 @@ SWaT id 2 (51 dimensions, 399,919 rows, 20.4M cell updates) is the largest
 series; it scores raw VUS-PR 0.1658 / VUS-ROC 0.6432 / AUC-PR 0.1599 /
 AUC-ROC 0.6516 (+0.0030 VUS-PR over 0.1628) and percentile VUS-PR 0.1392
 (SWaT family mean percentile 0.2058). The calibrated percentile remains
-below raw (0.3785 vs 0.5042) because a trailing causal rank is not globally
+below raw (0.3891 vs 0.5042) because a trailing causal rank is not globally
 monotone, especially on families whose fused score scale drifts (PSM,
 CreditCard, Genesis) and on short series where the window is effectively
 expanding; it nevertheless lifts every percentile metric strongly and clears
@@ -2872,7 +2984,7 @@ LTDB 0.3472 and CATSv2 0.0444; (ii) targeted envelope refinement to remove
 remaining SVDB/SMD gate false activations without weakening GHL; (iii)
 adaptive percentile calibration preserving local magnitude (hybrid rank/grade
 mapping or drift-aware window) to close the raw/percentile gap. Acceptance
-gate: full TSB-AD-M raw VUS-PR >= 0.5394 and percentile VUS-PR >= 0.3785 with
+gate: full TSB-AD-M raw VUS-PR >= 0.5394 and percentile VUS-PR >= 0.3891 with
 no NAB Standard drop > 0.5 and no TSB-AD-U raw VUS-PR/ROC decline, reporting
 all four raw and percentile metrics.
 
@@ -2920,10 +3032,10 @@ all four raw and percentile metrics.
   dimension (three scalar comparisons and one multiply) and stores seven
   scalars per dimension in `reliabilityStates`. The channel adds O(dimensions)
   arithmetic per row, a `16`-entry smoothing ring and one
-  `RollingWindow(32768)` order-statistic update for the percentile, with a
+  `RollingWindow(65536)` order-statistic update for the percentile, with a
   `warmupSize * dimensions` Float64 buffer (608 KiB at the median 19
   dimensions, 8.1 MiB at 248 dimensions) released once the envelope freezes
-  at 4,096 rows plus a 256 KiB percentile ring.
+  at 4,096 rows plus a 512 KiB percentile ring.
 - Detection-only hot path (`detect()`): no forecast model is loaded.
 - Neighbour memory is bounded at `librarySize * windowLength` doubles (default
   256 × 64 = 128 KiB) and fully serializable; the context window-mean ring and
