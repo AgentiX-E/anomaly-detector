@@ -8,13 +8,13 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 546 tests (core 513, node 18, web 15); core 99.59 / 98.25 / 100 / 99.82; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 552 tests (core 519, node 18, web 15); core 99.6 / 98.26 / 100 / 99.82; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.42 / 66.25 / 78.39 (Standard/Low FN tp 378 / fp 174 at 0.999641; Low FP tp 342 / fp 160 at 0.999719) |
 | TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4834 / VUS-ROC 0.8725 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0601; **1st of 33** entries; 217/350 pair wins); percentile VUS-PR 0.3114 / VUS-ROC 0.8477 (AUC-PR 0.2638, AUC-ROC 0.7998) |
-| TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.442530 / VUS-ROC 0.836132 (AUC-PR 0.414631 / AUC-ROC 0.799426); percentile VUS-PR 0.224757 / VUS-ROC 0.743657 (AUC-PR 0.190539 / AUC-ROC 0.700720); **4th of 32** published entries, ahead of all 23 pinned baselines (best CNN 0.3130, +0.129530) and StreamVAE 0.435348 / xLSTMAD 0.392274 / TSPulse FT 0.386577, behind CHARM_kNN 0.539446 / AxonAD 0.495389 / CHARM_ZS 0.458907; 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: multivariate-only change; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and calibrated self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced exactly; full TSB-AD-U all eight raw/percentile metrics bit-identical (raw VUS-PR 0.483446, VUS-ROC 0.872529); TSB-AD-M raw VUS-PR 0.386700 -> 0.442530, VUS-ROC 0.771437 -> 0.836132, AUC-PR 0.356109 -> 0.414631, AUC-ROC 0.732792 -> 0.799426; percentile unchanged |
+| TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.442530 / VUS-ROC 0.836132 (AUC-PR 0.414631 / AUC-ROC 0.799426); percentile VUS-PR 0.3550734991970152 / VUS-ROC 0.8221129689092186 (AUC-PR 0.3384007492395057 / AUC-ROC 0.7850378253865435; +0.130316 / +0.078456 / +0.147862 / +0.084318 over `max(percentile_i)`; 139/180 improve, 41 decline); **4th of 32** published entries, ahead of all 23 pinned baselines (best CNN 0.3130, +0.129530) and StreamVAE 0.435348 / xLSTMAD 0.392274 / TSPulse FT 0.386577, behind CHARM_kNN 0.539446 / AxonAD 0.495389 / CHARM_ZS 0.458907; 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: multivariate-channel change; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and calibrated self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced exactly; full TSB-AD-U all eight raw/percentile metrics bit-identical (raw VUS-PR 0.483446, VUS-ROC 0.872529; percentile VUS-PR 0.311446, VUS-ROC 0.847650); TSB-AD-M raw bit-identical to `a6354af` (VUS-PR 0.442530, VUS-ROC 0.836132, AUC-PR 0.414631, AUC-ROC 0.799426); percentile VUS-PR 0.224757 -> 0.355073, VUS-ROC 0.743657 -> 0.822113, AUC-PR 0.190539 -> 0.338401, AUC-ROC 0.700720 -> 0.785038 |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -1265,8 +1265,11 @@ remains 532 tests (core 499, node 18, web 15), core coverage 99.65 / 98.45 /
   **0.442530480739413**, VUS-ROC **0.8361324104066543**, AUC-PR
   **0.41463116878811235**, AUC-ROC **0.7994259340964588** (all four up from
   0.3867003597780058 / 0.7714367818371588 / 0.35610861754904244 /
-  0.7327920512747587); percentile unchanged (0.22475699477247993 /
-  0.7436568628417622 / 0.1905385768659822 / 0.7007203202680539). 88 series
+  0.7327920512747587); at this checkpoint percentile remained
+  `max(percentile_i)` (0.22475699477247993 / 0.7436568628417622 /
+  0.1905385768659822 / 0.7007203202680539), superseded by the causal
+  percentile calibration in §1.24 (0.3550734991970152 / 0.8221129689092186 /
+  0.3384007492395057 / 0.7850378253865435, raw unchanged). 88 series
   improve, 35 decline, 57 tie; GHL family 0.0079 -> 0.4353 (+0.4275); rank
   **4th of 32** (overtaking StreamVAE, xLSTMAD, TSPulse FT), pair wins
   74/180 vs CHARM_kNN, 60/180 vs AxonAD, 85/180 vs CHARM_ZS, 83/180 vs
@@ -1279,10 +1282,12 @@ remains 532 tests (core 499, node 18, web 15), core coverage 99.65 / 98.45 /
   AUC-PR 0.4217886419763232, AUC-ROC 0.8270193176587015; percentile VUS-PR
   0.3114460517913451, VUS-ROC 0.8476502312095908, AUC-PR 0.2638109813521819,
   AUC-ROC 0.7998347071312948.
-- Percentile diagnostic: an offline empirical-CDF bound on the fused raw
-  score reaches percentile VUS-PR 0.3637, confirming causal online percentile
-  calibration is the next P0 (current `percentile = max(percentile_i)`
-  remains 0.2248).
+- Percentile diagnostic (superseded): an earlier draft reported an "offline
+  empirical-CDF bound" of 0.3637 as the next P0 target; that number came from
+  a stale prototype reconstruction and is retracted. VUS-PR is invariant to
+  strictly monotone transforms of the score (thresholds are score quantiles,
+  verified directly with `fast_vus`), so no global monotone CDF can change
+  raw VUS-PR. The causal percentile calibration in §1.24 is implemented.
 
 **Criteria**
 1. Config validation: `normalizeEnvelopeConfig` merges partial input and
@@ -1301,21 +1306,128 @@ remains 532 tests (core 499, node 18, web 15), core coverage 99.65 / 98.45 /
    (warmup, quantiles, calibration, finalized); malformed/partial snapshots
    reset or sanitize defensively; `reset()` restores fresh state.
 4. Integration: `TrcfDetector` multivariate `score` passes through the channel
-   while `grade = max(maxGrade, gradeFromScore(score))` and `percentile` stays
-   `max(percentile_i)`; `TrcfDetector` state includes `envelopeState` and
-   legacy snapshots without it restore an empty channel.
+   while `grade = max(maxGrade, gradeFromScore(score))` and `percentile` is
+   the channel's causal calibrated percentile (invalid-input fallback
+   `max(percentile_i)`, see §1.24); `TrcfDetector` state includes
+   `envelopeState` (with `percentileValues`) and legacy snapshots without it
+   restore an empty channel.
 5. Official harness: `benchmarks/tsb-ad-m/run.mjs` imports
    `MultivariateEnvelopeChannel` from the built package and applies it after
    `baseCombined`; `TSB_VERIFY_ENGINE=1` matches `createDetector()` on the
    first 200 points (max diff <= 1e-9); full 180-series raw/percentile metrics
    above with `--verify 3` passing on both fields.
-6. Workspace verification: 546 tests (core 513, node 18, web 15) pass; core
-   coverage 99.59 / 98.25 / 100 / 99.82 (`envelope.ts` 98.98 / 96.08 / 100 /
+6. Workspace verification: 552 tests (core 519, node 18, web 15) pass; core
+   coverage 99.6 / 98.26 / 100 / 99.82 (`envelope.ts` 99.04 / 96.31 / 100 /
    100), node 97.58 / 96.19 / 100 / 100, web 99.20 / 99.12 / 100 / 100; 10
    real-Chromium browser tests (6 core + 4 web) pass; lint/typecheck/build
    clean; no module mocks of the subject under test.
 
-**Existing tests**: `test/unit/detect/envelope.test.ts` (14 tests),
+**Existing tests**: `test/unit/detect/envelope.test.ts` (20 tests, including
+the §1.24 percentile calibration), `test/unit/detect/trcf-detector.test.ts`.
+
+## 1.24 Causal online percentile calibration (`MultivariateEnvelopeChannel.updateWithPercentile`)
+
+**Scientific check**
+- Root cause: on the multivariate path `percentile = max(percentile_i)` over
+  dimensions saturates near one (split mean 0.93) and ignores the
+  envelope-fused magnitude; the calibrated percentile output was therefore
+  much weaker than raw score VUS-PR (0.224757 vs 0.442530 on TSB-AD-M). A
+  strictly monotone global transform cannot change VUS-PR because threshold
+  selection only depends on the score ordering; an earlier 0.3637
+  "empirical-CDF bound" was an artifact of stale prototype scores and is
+  retracted (see `docs/BENCHMARK.md` §6).
+- Design: a bounded `RollingWindow` of length `percentileWindow` (default and
+  validated integer >= 16, production 32768) stores the fused score stream
+  (including the pre-calibration base score). Each valid update pushes the
+  fused score and computes `rank = percentileWindow.rankPercentile(score)`;
+  ties are broken by the saturating grade inside `[0, 1]`:
+  `grade = 1 - exp(-score)` (0 for non-positive scores),
+  `percentile = rank * (1 - eps) + grade * eps` with
+  `eps = 1 / (2 * (percentileWindow + 1))`. Invalid observations
+  (non-finite score, non-finite `basePercentile` sanitised into `[0, 1]`, or
+  null/non-numeric-length/empty/non-finite value arrays) leave the window and
+  channel state unchanged and return `{ score: baseScore, percentile:
+  fallback }`. `update(values, baseScore)` remains as the compatibility
+  wrapper calling `updateWithPercentile(values, baseScore, 0).score`.
+- Config/state: `EnvelopeConfig.percentileWindow` defaults to 32768 and
+  `normalizeEnvelopeConfig` merges partial configs while throwing `RangeError`
+  for non-integer or `< 16` values; `DetectorConfig.detector.trcf.envelope`
+  exposes `percentileWindow?: number`. `getState()` serialises
+  `percentileValues` (tail of the ring); `setState()`/`reset()` restore it
+  defensively in both the warmup and quantiles-ready branches, ignoring
+  non-array or non-finite entries and retaining at most `percentileWindow`
+  trailing values; legacy snapshots without `percentileValues` restore an
+  empty ring. Memory: one bounded ring of `percentileWindow` doubles (256 KiB
+  at 32768).
+- Wiring: `TrcfDetector.processMultivariateRobust` calls
+  `this.envelopeFusion.updateWithPercentile(dimensionValues, baseCombined,
+  maxPercentile)` and returns `score = updated.score`,
+  `grade = max(maxGrade, gradeFromScore(updated.score))`, `percentile =
+  updated.percentile`; `benchmarks/tsb-ad-m/run.mjs` calls the same API and
+  emits `[score, percentile]` pairs. `TSB_VERIFY_ENGINE=1` matches
+  `createDetector()` on the first 200 points (max diff <= 1e-9).
+- Window ablation on cached fused scores (average-rank offline percentile):
+  `1024: 0.197986`, `4096: 0.275062`, `8192: 0.311652`, `16384: 0.333381`,
+  `32768: 0.351113`, `65536: 0.362793`, `131072: 0.369474`, expanding rank
+  `0.370651`; blending or maxing the old `max(percentile_i)` degraded every
+  variant (0.321639 / 0.314139 / 0.306791 / 0.260453). Production
+  `percentileWindow = 32768` with the grade tie-break yields
+  **0.3550734991970152**. Trailing-mean/EWMA/max smoothing probes did not
+  improve raw VUS-PR and were rejected.
+- Full TSB-AD-M result (`--verify 3`, both fields): raw score is bit-identical
+  to the §1.23 checkpoint (VUS-PR **0.442530480739413**, VUS-ROC
+  **0.8361324104066543**, AUC-PR **0.41463116878811235**, AUC-ROC
+  **0.7994259340964588**); percentile VUS-PR **0.3550734991970152**, VUS-ROC
+  **0.8221129689092186**, AUC-PR **0.3384007492395057**, AUC-ROC
+  **0.7850378253865435** (+0.130316 / +0.078456 / +0.147862 / +0.084318 vs
+  0.22475699477247993 / 0.7436568628417622 / 0.1905385768659822 /
+  0.7007203202680539; +58.0% relative VUS-PR). Percentile VUS-PR improves on
+  139/180 series and declines on 41 (125 up >0.005, 33 down >0.005); largest
+  declines SMAP id 2 -0.1716 (0.3019 -> 0.1303), SMAP id 22 -0.1165, MSL id 6
+  -0.1029, Genesis -0.0909, SMAP id 3 -0.0907. Family percentile means: TAO
+  0.9531, Exathlon 0.7401, GHL 0.3367, SMD 0.3335, LTDB 0.3210, SVDB 0.2835,
+  SMAP 0.2572, SWaT 0.2031, MSL 0.1811, PSM 0.1381, OPPORTUNITY 0.0924,
+  GECCO 0.0869, MITDB 0.0655, Daphnet 0.0543, CreditCard 0.0456, CATSv2
+  0.0436, Genesis 0.0105. Raw rank remains **4th of 32**.
+- Regression: univariate path unchanged; fresh NAB rerun reproduces
+  73.42 / 66.25 / 78.39 (tp 378 / fp 174 and tp 342 / fp 160) with calibrated
+  self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410; full TSB-AD-U
+  rerun (4 shards, `--verify 3` both fields) reproduces all eight raw and
+  percentile metrics bit-identically (raw VUS-PR 0.4834458786446651, VUS-ROC
+  0.8725293336001761, AUC-PR 0.4217886419763232, AUC-ROC 0.8270193176587015;
+  percentile VUS-PR 0.3114460517913451, VUS-ROC 0.8476502312095908, AUC-PR
+  0.2638109813521819, AUC-ROC 0.7998347071312948).
+
+**Criteria**
+1. Config validation: `percentileWindow` defaults to 32768; valid integers
+   >= 16 accepted (e.g. 16, 32); non-integer / < 16 / non-finite values throw
+   `RangeError`; partial configs merge without mutating input.
+2. Causality and fallback: each valid update pushes the fused score, ranks
+   it inside the trailing window and returns `score` unchanged with
+   `percentile = rank * (1 - eps) + grade * eps` in `[0, 1]`; repeated equal
+   scores increase with grade; invalid observations return the sanitised
+   `basePercentile` fallback without mutating state (rank history length
+   unchanged); ordering of valid-only samples is identical to offline
+   average-rank percentile plus grade tie-break.
+3. State: `percentileValues` round-trips through `getState()`/`setState()`
+   exactly (subsequent percentiles match the continuous stream) including
+   across warmup and quantiles-ready phases; malformed snapshots (non-array,
+   non-finite entries, overlong arrays, missing field) reset or trim
+   defensively; dimension changes reset the ring.
+4. Integration: `TrcfDetector` returns the calibrated percentile from
+   `updateWithPercentile(..., maxPercentile)` while `grade = max(maxGrade,
+   gradeFromScore(score))`; restoring detector state restores percentile
+   history so subsequent percentile outputs match a continuous run.
+5. Official harness: `benchmarks/tsb-ad-m/run.mjs` writes
+   `[score, percentile]` from one `updateWithPercentile` call; full 180-series
+   metrics above with `--verify 3` on both fields.
+6. Workspace verification: 552 tests (core 519, node 18, web 15) pass; core
+   coverage 99.6 / 98.26 / 100 / 99.82 (`envelope.ts` 99.04 / 96.31 / 100 /
+   100), node 97.58 / 96.19 / 100 / 100, web 99.20 / 99.12 / 100 / 100; 10
+   real-Chromium browser tests (6 core + 4 web) pass; lint/typecheck/build
+   clean; no module mocks of the subject under test.
+
+**Existing tests**: `test/unit/detect/envelope.test.ts` (20 tests),
 `test/unit/detect/trcf-detector.test.ts`.
 
 ## 2. Incremental / streaming semantics and state persistence

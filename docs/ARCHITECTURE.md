@@ -48,7 +48,7 @@ core/src/
 │   ├── poly.ts            PolynomialResidualChannel (causal local polynomial residual)
 │   ├── regime.ts          AnchoredRegimeChannel (frozen warmup window-mean anchor)
 │   ├── dispersion.ts      DispersionShiftChannel (anchored one-sided log-dispersion collapse)
-│   ├── envelope.ts        MultivariateEnvelopeChannel (causal warmup envelope + activity-gated fusion)
+│   ├── envelope.ts        MultivariateEnvelopeChannel (causal warmup envelope, activity-gated fusion + fused-score percentile rank)
 │   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
 │   ├── window-stats-knn.ts WindowStatsKnnChannel (causal window-statistics kNN)
@@ -260,7 +260,13 @@ core/src/
      Before `calibrationSize` the base score is returned unchanged. Bounded
      state: a `warmupSize * dimensions` Float64 buffer until freeze, then
      `5 * dimensions + smoothing` scalars plus running moments, all fully
-     serialisable as `envelopeState`; the univariate path is untouched;
+     serialisable as `envelopeState`; the univariate path is untouched. The
+     channel also keeps a bounded `percentileWindow=32768` trailing
+     `RollingWindow` of fused scores and returns a causal percentile
+     `rank * (1 - eps) + grade * eps` (`eps = 1 / (2 * (percentileWindow + 1))`,
+     `grade = 1 - exp(-score)`) through `updateWithPercentile`, replacing the
+     per-dimension maximum percentile; the window serialises as
+     `percentileValues` and is restored defensively;
    - warmup ramp `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`;
    - `linearTotal = sum(w_i * log1p(z_i)) + sum(w_c * c)` with no hard cap
      (`novelty` is bounded in `[0, 1]`, `neighbor` is a non-negative
@@ -330,12 +336,12 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 546 tests across 3 packages (core 513, node 18, web 15),
+- **Unit**: 552 tests across 3 packages (core 519, node 18, web 15),
   no module mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright; 6 core + 4 web)
   covering detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.59% stmts / 98.25% branch / 100% funcs / 99.82% lines
-  (`dispersion.ts` 100 / 96.18 / 100 / 100, `envelope.ts` 98.98 / 96.08 /
+- **Coverage**: core 99.6% stmts / 98.26% branch / 100% funcs / 99.82% lines
+  (`dispersion.ts` 100 / 96.18 / 100 / 100, `envelope.ts` 99.04 / 96.31 /
   100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100
   (gate: >=95% per dimension per package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.25 / 78.39),
@@ -343,9 +349,10 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
   19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.4425 / VUS-ROC
-  0.8361, causal percentile VUS-PR 0.2248 / VUS-ROC 0.7437; rank 4/32;
+  0.8361, causal percentile VUS-PR 0.3551 / VUS-ROC 0.8221; rank 4/32;
   per-dimension `RobustResidualDetector` fused by `0.75 * max + 0.25 * mean`
-  then `MultivariateEnvelopeChannel`, with `max` percentile)
+  then `MultivariateEnvelopeChannel`, with `updateWithPercentile` over a
+  32,768-sample trailing window)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

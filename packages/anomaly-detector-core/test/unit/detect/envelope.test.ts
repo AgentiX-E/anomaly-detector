@@ -31,6 +31,7 @@ const SMALL = {
   rateAlpha: 0.01,
   rateScale: 0.05,
   minIqrRatio: 1e-9,
+  percentileWindow: 32,
 } as const
 
 /** Three-channel stream with a sparse out-of-envelope burst after calibration. */
@@ -57,6 +58,7 @@ describe('multivariate envelope channel', () => {
     expect(ExportedChannel).toBe(MultivariateEnvelopeChannel)
     expect(DEFAULT_ENVELOPE_CONFIG.warmupSize).toBe(4096)
     expect(DEFAULT_ENVELOPE_CONFIG.calibrationSize).toBe(16384)
+    expect(DEFAULT_ENVELOPE_CONFIG.percentileWindow).toBe(32768)
   })
 
   it('normalizes partial configurations', () => {
@@ -103,6 +105,9 @@ describe('multivariate envelope channel', () => {
     expect(() => normalizeEnvelopeConfig({ activityPower: 0 })).toThrow(RangeError)
     expect(() => normalizeEnvelopeConfig({ scaleFloor: 0 })).toThrow(RangeError)
     expect(() => normalizeEnvelopeConfig({ minIqrRatio: -1 })).toThrow(RangeError)
+    expect(() => normalizeEnvelopeConfig({ percentileWindow: 15 })).toThrow(RangeError)
+    expect(() => normalizeEnvelopeConfig({ percentileWindow: 16.5 })).toThrow(RangeError)
+    expect(normalizeEnvelopeConfig({ percentileWindow: 16 }).percentileWindow).toBe(16)
   })
 
   it('returns a defensive configuration copy and tracks dimension count', () => {
@@ -327,4 +332,153 @@ describe('multivariate envelope channel', () => {
     detector.reset()
     expect(detector.getState().length).toBeGreaterThan(0)
   })
+  it('tracks a causal percentile rank of the fused score', () => {
+    const channel = new MultivariateEnvelopeChannel(SMALL)
+    const rising = [1, 2, 3, 4, 5]
+    const early = rising.map((value) => channel.updateWithPercentile([value], value, 0.5))
+    for (const result of early) {
+      expect(result.score).toBeGreaterThanOrEqual(0)
+      expect(result.percentile).toBeGreaterThanOrEqual(0)
+      expect(result.percentile).toBeLessThanOrEqual(1)
+    }
+    expect(early[4]!.percentile).toBeGreaterThan(early[0]!.percentile)
+    const drop = channel.updateWithPercentile([-3], -3, 0.5)
+    expect(drop.percentile).toBeLessThan(early[4]!.percentile)
+    const plain = new MultivariateEnvelopeChannel(SMALL)
+    const detailed = new MultivariateEnvelopeChannel(SMALL)
+    for (let i = 0; i < 12; i++) {
+      const value = Math.sin(i) + i / 10
+      expect(plain.update([value], value)).toBe(detailed.updateWithPercentile([value], value, 0).score)
+    }
+  })
+
+  it('returns fallback percentiles for invalid observations', () => {
+    const channel = new MultivariateEnvelopeChannel(SMALL)
+    expect(channel.updateWithPercentile([1, 2], 1, 0.7)).toEqual({
+      score: 1,
+      percentile: expect.any(Number),
+    })
+    const state = channel.getState()
+    expect(channel.updateWithPercentile([1, Number.NaN], 2, 0.4)).toEqual({ score: 2, percentile: 0.4 })
+    expect(channel.updateWithPercentile([], 3, 2)).toEqual({ score: 3, percentile: 1 })
+    expect(channel.updateWithPercentile([1, 2], Number.NaN, 0.4)).toEqual({ score: 0, percentile: 0.4 })
+    expect(channel.updateWithPercentile([1, Number.NaN], 3, Number.NaN)).toEqual({ score: 3, percentile: 0 })
+    expect(channel.updateWithPercentile([1, Number.NaN], 3, -1)).toEqual({ score: 3, percentile: 0 })
+    expect(channel.updateWithPercentile([1, Number.NaN], 3, 0.2)).toEqual({ score: 3, percentile: 0.2 })
+    const arrayLike = channel.updateWithPercentile({ length: 1, 0: 4 } as unknown as number[], 4, 0.3)
+    expect(arrayLike.score).toBe(4)
+    expect(arrayLike.percentile).toBeGreaterThan(0)
+    expect(channel.updateWithPercentile(null as unknown as number[], 5, 0.3)).toEqual({
+      score: 5,
+      percentile: 0.3,
+    })
+    expect(state.percentileValues.length).toBe(1)
+    expect(channel.getState().percentileValues.length).toBe(1)
+  })
+
+  it('promotes sparse burst percentiles after calibration', () => {
+    const channel = new MultivariateEnvelopeChannel(SMALL)
+    const { rows, bases } = sparseBurstStream()
+    let quietPercentile = 0
+    let burstPercentile = 0
+    for (let i = 0; i < rows.length; i++) {
+      const result = channel.updateWithPercentile(rows[i]!, bases[i]!, 0)
+      if (i === 15) quietPercentile = result.percentile
+      if (i >= 20) burstPercentile = Math.max(burstPercentile, result.percentile)
+    }
+    expect(burstPercentile).toBeGreaterThan(quietPercentile)
+    expect(burstPercentile).toBeGreaterThan(0.9)
+  })
+
+  it('round-trips percentile history and resets it on dimension changes', () => {
+    const { rows, bases } = sparseBurstStream()
+    const channel = new MultivariateEnvelopeChannel(SMALL)
+    for (let i = 0; i < 20; i++) channel.updateWithPercentile(rows[i]!, bases[i]!, 0)
+    const snapshot = channel.getState()
+    expect(snapshot.percentileValues.length).toBeLessThanOrEqual(32)
+    const restored = new MultivariateEnvelopeChannel(SMALL)
+    restored.setState(snapshot)
+    for (let i = 20; i < rows.length; i++) {
+      const a = channel.updateWithPercentile(rows[i]!, bases[i]!, 0.5)
+      const b = restored.updateWithPercentile(rows[i]!, bases[i]!, 0.5)
+      expect(b.score).toBeCloseTo(a.score, 10)
+      expect(b.percentile).toBeCloseTo(a.percentile, 10)
+    }
+    channel.reset()
+    expect(channel.getState().percentileValues).toEqual([])
+    for (let i = 0; i < 4; i++) channel.updateWithPercentile([1, 2, 3], 1, 0)
+    const before = channel.getState().percentileValues.length
+    channel.updateWithPercentile([1, 2], 1, 0)
+    expect(channel.getState().dimensionCount).toBe(2)
+    expect(channel.getState().percentileValues.length).toBeLessThan(before)
+  })
+
+  it('tolerates malformed serialized percentile history', () => {
+    const channel = new MultivariateEnvelopeChannel(SMALL)
+    const readyBase = {
+      config: SMALL,
+      dimensionCount: 1,
+      count: 20,
+      quantilesReady: true,
+      qLo: [0],
+      qHi: [1],
+      invSpan: [1],
+      exceedCounts: [0],
+      rate: [0.01],
+      ring: [0, 0],
+      ringHead: 0,
+      ringSum: 0,
+    }
+    channel.setState({ ...readyBase, percentileValues: 'bad' as never })
+    expect(channel.getState().percentileValues).toEqual([])
+    channel.setState({ ...readyBase, percentileValues: [1, Number.NaN, 2, 3] })
+    expect(channel.getState().percentileValues).toEqual([1, 2, 3])
+    const long = Array.from({ length: 40 }, (_, i) => i)
+    channel.setState({ ...readyBase, percentileValues: long })
+    expect(channel.getState().percentileValues.length).toBe(32)
+    expect(channel.getState().percentileValues[0]).toBe(8)
+    // Warmup-phase restore also replays the percentile history.
+    const warm = new MultivariateEnvelopeChannel(SMALL)
+    warm.setState({
+      dimensionCount: 2,
+      count: 2,
+      quantilesReady: false,
+      warmupRows: [[1, 2], [3, 4]],
+      percentileValues: [0.5, 0.75],
+    })
+    expect(warm.getState().percentileValues).toEqual([0.5, 0.75])
+  })
+
+  it('exposes calibrated multivariate percentiles through TrcfDetector state', () => {
+    const envelope = { ...SMALL }
+    const detector = new TrcfDetector({
+      envelope,
+      attributionEnabled: false,
+      driftEnabled: false,
+      numberOfTrees: 2,
+      windowSize: 8,
+    })
+    const dims = (i: number) => ({ a: 10 * Math.sin(i / 2) + (i >= 20 ? 60 : 0), b: i % 3 })
+    const results = []
+    for (let i = 0; i < 24; i++) results.push(detector.detect({ value: 0, timestamp: i, dimensions: dims(i) }, []))
+    for (const result of results) {
+      expect(result.percentile).toBeGreaterThanOrEqual(0)
+      expect(result.percentile).toBeLessThanOrEqual(1)
+    }
+    const snapshot = detector.getState()
+    const restored = new TrcfDetector({
+      envelope,
+      attributionEnabled: false,
+      driftEnabled: false,
+      numberOfTrees: 2,
+      windowSize: 8,
+    })
+    restored.setState(snapshot)
+    const nextPoint = { value: 0, timestamp: 24, dimensions: dims(24) }
+    const a = detector.detect(nextPoint)
+    const b = restored.detect(nextPoint)
+    expect(b.score).toBeCloseTo(a.score, 9)
+    expect(b.percentile).toBeCloseTo(a.percentile, 9)
+  })
+
 })

@@ -387,6 +387,7 @@ export interface DetectorConfig {
         activityPower?: number
         scaleFloor?: number
         minIqrRatio?: number
+        percentileWindow?: number
       }
     }
     attribution?: {

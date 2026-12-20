@@ -426,11 +426,15 @@ export class TrcfDetector implements IDetector {
     }
     const meanScore = scores.reduce((a, b) => a + b, 0) / scores.length
     const baseCombined = 0.75 * maxScore + 0.25 * meanScore
-    const combined = this.envelopeFusion.update(dimensionValues, baseCombined)
+    const updated = this.envelopeFusion.updateWithPercentile(
+      dimensionValues,
+      baseCombined,
+      maxPercentile,
+    )
     return {
-      score: combined,
-      grade: Math.max(maxGrade, gradeFromScore(combined)),
-      percentile: maxPercentile,
+      score: updated.score,
+      grade: Math.max(maxGrade, gradeFromScore(updated.score)),
+      percentile: updated.percentile,
       pointZ: maxPointZ,
       seasonalZ: maxSeasonalZ,
       diffZ: maxDiffZ,

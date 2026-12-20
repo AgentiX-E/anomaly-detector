@@ -112,6 +112,7 @@ export type {
   EnvelopeConfig,
   EnvelopeConfigInput,
   EnvelopeState,
+  EnvelopeUpdate,
 } from './envelope.js'
 export {
   AutoPeriodEstimator,

@@ -107,8 +107,9 @@ function scoreSeries(columns) {
     if (count === 0) continue
     for (let d = 0; d < dims; d++) row[d] = columns[d][i]
     const baseCombined = 0.75 * maxScore[i] + 0.25 * (sumScore[i] / count)
-    output[i * 2] = envelope.update(row, baseCombined)
-    output[i * 2 + 1] = maxPercentile[i]
+    const updated = envelope.updateWithPercentile(row, baseCombined, maxPercentile[i])
+    output[i * 2] = updated.score
+    output[i * 2 + 1] = updated.percentile
   }
   return output
 }

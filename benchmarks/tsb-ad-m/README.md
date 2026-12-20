@@ -32,13 +32,16 @@ The dataset and the reference repository are **not** vendored here.
   (`DEFAULT_ENVELOPE_CONFIG`: per-dimension 1% tails + IQR span learned on
   the first 4,096 rows, 16,384-row calibration with 8,192-row provisional
   split, exceedance-rate EWMA suppression, 16-row evidence smoothing and
-  activity-gated z-space fusion). `percentile = max(percentile_i)` is
-  unchanged. `run.mjs` computes this directly by importing
-  `MultivariateEnvelopeChannel` from the built package (dimension streams are
-  independent, so it is mathematically identical to the public detector path
-  and avoids orthogonal RRCF/attribution work). `TSB_VERIFY_ENGINE=1` checks
-  the first 200 points of the first assigned series against
-  `createDetector()` (max diff <= 1e-9).
+  activity-gated z-space fusion). The returned `percentile` is the channel's
+  causal rank of the fused score over a trailing `percentileWindow=32768`
+  window (`updateWithPercentile`: `rank * (1 - eps) + grade * eps`, with
+  `eps = 1 / (2 * (percentileWindow + 1))` and `grade = 1 - exp(-score)`);
+  `max(percentile_i)` remains only as the fallback for invalid observations.
+  `run.mjs` computes this directly by importing `MultivariateEnvelopeChannel`
+  from the built package (dimension streams are independent, so it is
+  mathematically identical to the public detector path and avoids orthogonal
+  RRCF/attribution work). `TSB_VERIFY_ENGINE=1` checks the first 200 points
+  of the first assigned series against `createDetector()` (max diff <= 1e-9).
 - Raw `score` and causal `percentile` are stored interleaved as little-endian
   Float64 pairs (`[score, percentile]` per row).
 - The official sliding window `find_length_rank(first_feature, rank=1)` is
@@ -77,10 +80,10 @@ All 180 series, official `TSB-AD-M-Eva.csv`, `--verify 3`:
 
 | Metric | Raw `score` | Causal `percentile` |
 |--------|------------:|--------------------:|
-| VUS-PR | **0.442530** | 0.224757 |
-| VUS-ROC | **0.836132** | 0.743657 |
-| AUC-PR | **0.414631** | 0.190539 |
-| AUC-ROC | **0.799426** | 0.700720 |
+| VUS-PR | **0.442530** | **0.355073** |
+| VUS-ROC | **0.836132** | **0.822113** |
+| AUC-PR | **0.414631** | **0.338401** |
+| AUC-ROC | **0.799426** | **0.785038** |
 
 The raw score places **4th among 32 published entries** (23 pinned baseline
 columns plus 9 newer leaderboard submissions): behind CHARM_kNN 0.5394
@@ -89,5 +92,9 @@ columns plus 9 newer leaderboard submissions): behind CHARM_kNN 0.5394
 xLSTMAD 0.3923 (+0.0503; 100/180), TSPulse (FT) 0.3866 (+0.0560; 98/180)
 and all 23 pinned baseline columns (best CNN 0.3130, lead +0.1295; 116/180
 pair wins). The causal multivariate envelope lifts raw VUS-PR from 0.3867 to
-0.4425 (+14.4% relative; GHL family 0.0079 -> 0.4353). Details, per-family
-gaps and validity caveats are in `docs/BENCHMARK.md` §6/§8.
+0.4425 (+14.4% relative; GHL family 0.0079 -> 0.4353), and the causal online
+percentile calibration lifts percentile VUS-PR from 0.224757 (`max` of
+per-dimension percentiles) to 0.355073 (+0.130316, +58.0% relative) with the
+raw score bit-identical; percentile VUS-PR improves on 139/180 series and
+declines on 41 (125 up >0.005, 33 down >0.005). Details, window ablation,
+per-family gaps and validity caveats are in `docs/BENCHMARK.md` §6/§8.

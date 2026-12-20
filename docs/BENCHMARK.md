@@ -254,7 +254,13 @@ lifting full-split TSB-AD-M raw VUS-PR from **0.386700** to **0.442530**
 **4th of 32** published entries and overtaking StreamVAE (0.4353), xLSTMAD
 (0.3923) and TSPulse (FT) (0.3866). A fresh end-to-end NAB rerun on the
 final tree reproduced 73.42 / 66.25 / 78.39 and calibrated self-metrics
-0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 exactly.
+0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 exactly. The same multivariate
+channel now also returns a causal percentile rank of the fused score
+(`updateWithPercentile`, `percentileWindow=32768`): full-split percentile
+VUS-PR moves 0.224757 -> **0.355073** (+0.130316, +58.0%), VUS-ROC 0.743657
+-> **0.822113**, AUC-PR 0.190539 -> **0.338401**, AUC-ROC 0.700720 ->
+**0.785038**, while raw score stays bit-identical 0.442530 and univariate
+NAB/TSB-AD-U stay bit-identical.
 
 ## 4. Calibration experiments
 
@@ -2645,8 +2651,12 @@ calibration horizon (`calibrationSize = 16384` points) the channel returns
 `baseCombined` unchanged; afterwards it fuses the normalised base score with
 the activity-gated envelope evidence in z space:
 `fused = baseMean + baseScale * (baseZ + gate * (envZ - baseZ))`
-(`gate = 1 / (1 + (activity / 0.02)^2)`). `percentile = max(percentile_i)`
-is unchanged. No labels or future points enter scoring; the public
+(`gate = 1 / (1 + (activity / 0.02)^2)`). The returned `percentile` is the
+channel's causal rank of the fused score over a trailing
+`percentileWindow = 32768` window: `rank * (1 - eps) + grade * eps` with
+`eps = 1 / (2 * (32768 + 1))` and `grade = 1 - exp(-score)`; the
+per-dimension `max(percentile_i)` remains only as the fallback for invalid
+observations. No labels or future points enter scoring; the public
 `TrcfDetector.processMultivariateRobust` path uses the identical channel.
 The official evaluation window `find_length_rank(first_feature, rank=1)` is
 used per series, and VUS-PR/VUS-ROC are computed with the vectorized exact
@@ -2681,26 +2691,52 @@ GHL-like series are quiet inside the warmup envelope and produce concentrated
 excess bursts only during anomalies, whereas SMD/Exathlon-like series exceed
 their envelope continuously.
 
+**Causal percentile calibration.** A bounded `RollingWindow(32768)` holds
+the fused score stream (including the pre-calibration base scores); each
+valid sample is pushed and ranked against the window, with ties broken by
+the saturating grade inside `[0, 1]`. This replaces `max(percentile_i)`,
+whose maximum over many dimensions saturates near one (mean 0.93 in the
+split) and ignores the envelope-fused magnitude. A strictly monotone global
+CDF of the fused score cannot change VUS-PR because the metric thresholds
+are score quantiles; an earlier 0.3637 "global-CDF bound" was an artifact of
+scoring a stale reconstruction and is superseded by this exact measurement.
+Window ablation on the cached fused scores (average-rank percentile):
+`1024: 0.1980`, `4096: 0.2751`, `8192: 0.3117`, `16384: 0.3334`,
+`32768: 0.3511`, `65536: 0.3628`, `131072: 0.3695`; expanding rank `0.3707`.
+With the production grade tie-break, `percentileWindow = 32768` yields
+**0.355073** while keeping the window bounded (32,768 doubles) and adding
+one order-statistic update per row.
+
 | Metric | Raw `score` | Causal `percentile` |
 |--------|------------:|--------------------:|
-| VUS-PR | **0.4425** | 0.2248 |
-| VUS-ROC | **0.8361** | 0.7437 |
-| AUC-PR | **0.4146** | 0.1905 |
-| AUC-ROC | **0.7994** | 0.7007 |
+| VUS-PR | **0.4425** | **0.3551** |
+| VUS-ROC | **0.8361** | **0.8221** |
+| AUC-PR | **0.4146** | **0.3384** |
+| AUC-ROC | **0.7994** | **0.7850** |
 
 Exact means: raw VUS-PR **0.442530480739413**, VUS-ROC
 **0.8361324104066543**, AUC-PR **0.41463116878811235**, AUC-ROC
-**0.7994259340964588**; percentile VUS-PR **0.22475699477247993**, VUS-ROC
-**0.7436568628417622**, AUC-PR **0.1905385768659822**, AUC-ROC
-**0.7007203202680539**. Relative to the previous checkpoint (raw VUS-PR
-0.386700, VUS-ROC 0.771437, AUC-PR 0.356109, AUC-ROC 0.732792) the channel
-lifts all four raw metrics (+0.055830 / +0.064696 / +0.058523 / +0.066634);
-88 series improve, 35 decline and 57 are unchanged (38 up >0.005, 8 down
->0.005). Largest gains are GHL ids 3/21/12/4/17/24/8/20/14/1 (+0.5248 to
-+0.7745 each: e.g. GHL id 3 0.0062 -> 0.7807, id 21 0.0037 -> 0.7222,
-id 12 0.0053 -> 0.7230); largest declines are SVDB id 23 -0.0469 (0.1352 ->
-0.0883), SMD id 18 -0.0306 (0.5681 -> 0.5375), SVDB id 1 -0.0171, MITDB id 3
--0.0171 and SVDB id 5 -0.0098.
+**0.7994259340964588**; percentile VUS-PR **0.3550734991970152**, VUS-ROC
+**0.8221129689092186**, AUC-PR **0.3384007492395057**, AUC-ROC
+**0.7850378253865435** (from 0.22475699477247993 / 0.7436568628417622 /
+0.1905385768659822 / 0.7007203202680539: +0.1303165044245353 /
++0.0784561060674564 / +0.1478621723735235 / +0.0843175051184896, +58.0%
+relative VUS-PR). Percentile VUS-PR improves on 139/180 series and declines
+on 41 (125 up >0.005, 33 down >0.005); largest declines are SMAP id 2
+-0.1716 (0.3019 -> 0.1303), SMAP id 22 -0.1165, MSL id 6 -0.1029, Genesis
+-0.0909 and SMAP id 3 -0.0907. Family percentile means: TAO 0.9531, Exathlon
+0.7401, GHL 0.3367, SMD 0.3335, LTDB 0.3210, SVDB 0.2835, SMAP 0.2572, SWaT
+0.2031, MSL 0.1811, PSM 0.1381, OPPORTUNITY 0.0924, GECCO 0.0869, MITDB
+0.0655, Daphnet 0.0543, CreditCard 0.0456, CATSv2 0.0436, Genesis 0.0105.
+Relative to the previous raw checkpoint (raw VUS-PR 0.386700, VUS-ROC
+0.771437, AUC-PR 0.356109, AUC-ROC 0.732792) the envelope channel lifts all
+four raw metrics (+0.055830 / +0.064696 / +0.058523 / +0.066634); 88 series
+improve, 35 decline and 57 are unchanged (38 up >0.005, 8 down >0.005).
+Largest raw gains are GHL ids 3/21/12/4/17/24/8/20/14/1 (+0.5248 to +0.7745
+each: e.g. GHL id 3 0.0062 -> 0.7807, id 21 0.0037 -> 0.7222, id 12 0.0053
+-> 0.7230); largest raw declines are SVDB id 23 -0.0469 (0.1352 -> 0.0883),
+SMD id 18 -0.0306 (0.5681 -> 0.5375), SVDB id 1 -0.0171, MITDB id 3 -0.0171
+and SVDB id 5 -0.0098.
 
 The raw score ranks **4th of 32 published entries** on the TSB-AD-M
 leaderboard:
@@ -2778,23 +2814,24 @@ Exathlon (+0.0221), SMD (+0.1012) and GHL (+0.3703) and trail the other 14
 OPPORTUNITY -0.1504, MSL -0.1274).
 
 SWaT id 2 (51 dimensions, 399,919 rows, 20.4M cell updates) is the largest
-series; it scores VUS-PR 0.1628 / VUS-ROC 0.6372 / AUC-PR 0.1568 / AUC-ROC
-0.6452 (unchanged: it is continuously active, so the gate suppresses the
-envelope view). The causal percentile output is still weaker than the raw
-score (0.2248 vs 0.4425) because `percentile = max(percentile_i)` is not a
-calibrated cross-dimension fusion; an offline empirical-CDF bound computed on
-the fused raw score reaches percentile VUS-PR 0.3637, confirming that causal
-online percentile calibration is the highest-leverage next step. Next P0 for
-multivariate quality: (i) causal cross-dimension percentile calibration
-(online order-statistic / quantile mapping of the fused score) to close the
-0.4425 -> 0.2248 percentile gap toward the 0.3637 bound; (ii) strictly causal
-cross-channel residual channels (recursive shrinkage cross-covariance or
-lagged multivariate predictor, phase-aligned window PCA) to attack Genesis
-0.0085, SMAP 0.3466, MSL 0.3079, SVDB 0.3060, SWaT 0.2037, MITDB 0.0904 and
-Daphnet 0.0664; (iii) targeted envelope refinement to remove the remaining
-SVDB/SMD gate false activations without weakening the GHL regime. Acceptance
-gate: full TSB-AD-M raw VUS-PR >= 0.4589 (pass CHARM_ZS) with percentile
-VUS-PR >= 0.30, no NAB Standard drop > 0.5 and no TSB-AD-U raw VUS-PR/ROC
+series; it scores raw VUS-PR 0.1628 / VUS-ROC 0.6372 / AUC-PR 0.1568 /
+AUC-ROC 0.6452 (unchanged: it is continuously active, so the gate suppresses
+the envelope view) and percentile VUS-PR 0.2031 (+0.0448 from 0.1583). The
+calibrated percentile remains below raw (0.3551 vs 0.4425) because a
+trailing causal rank is not globally monotone, especially on families whose
+fused score scale drifts (SMAP, MSL, PSM, CreditCard) and on short series
+where the window is effectively expanding (Genesis); it nevertheless lifts
+every percentile metric strongly and clears the >=0.30 acceptance gate. Next
+P0 for multivariate quality: (i) strictly causal cross-channel residual
+channels (online covariance / Mahalanobis whitening, lagged multivariate
+predictors, phase-aligned window PCA) to attack Genesis 0.0085, SMAP 0.3466,
+MSL 0.3079, SVDB 0.3060, SWaT 0.2037, MITDB 0.0904 and Daphnet 0.0664; (ii)
+targeted envelope refinement to remove the remaining SVDB/SMD gate false
+activations without weakening the GHL regime; (iii) adaptive percentile
+calibration preserving local magnitude (hybrid rank/grade mapping or
+drift-aware window) to recover the SMAP/MSL/PSM declines. Acceptance gate:
+full TSB-AD-M raw VUS-PR >= 0.4589 (pass CHARM_ZS) and percentile VUS-PR >=
+0.3551 with no NAB Standard drop > 0.5 and no TSB-AD-U raw VUS-PR/ROC
 decline, reporting all four raw and percentile metrics.
 
 ## 7. Performance
@@ -2830,16 +2867,18 @@ decline, reporting all four raw and percentile metrics.
   change inside the existing capped view; neither adds state or buffers.
 - Full TSB-AD-M direct multivariate scan: 180 series / 19,588,816 rows /
   245,823,278 per-dimension updates in five concurrent shards on 4 vCPUs;
-  the slowest shard (containing the 20.4M-cell SWaT id 2 series) took
-  4,391.0 s (73.2 min wall), the other four shards took 3,310-3,413 s, and
-  both raw and percentile `--verify 3` evaluations took ~35 s each. The
-  multivariate path runs one fresh `RobustResidualDetector` per dimension,
-  fuses `0.75 * max + 0.25 * mean` for `baseCombined`, and passes it through
-  `MultivariateEnvelopeChannel` for the returned `score` (`percentile` stays
-  `max(percentile_i)`); the channel adds O(dimensions) arithmetic per row
-  and a `16`-entry smoothing ring, with a `warmupSize * dimensions` Float64
-  buffer (608 KiB at the median 19 dimensions, 8.1 MiB at 248 dimensions)
-  that is released once the envelope freezes at 4,096 rows.
+  the slowest shard (containing the 20.4M-cell SWaT id 2 series and five
+  Exathlon series) took 4,561.4 s (76.0 min wall), the other four shards
+  took 3,396.5-3,481.8 s, and both raw and percentile `--verify 3`
+  evaluations took ~38 s each. The multivariate path runs one fresh
+  `RobustResidualDetector` per dimension, fuses `0.75 * max + 0.25 * mean`
+  for `baseCombined`, and passes it through `MultivariateEnvelopeChannel`
+  for the returned `score` and calibrated `percentile`; the channel adds
+  O(dimensions) arithmetic per row, a `16`-entry smoothing ring and one
+  `RollingWindow(32768)` order-statistic update for the percentile, with a
+  `warmupSize * dimensions` Float64 buffer (608 KiB at the median 19
+  dimensions, 8.1 MiB at 248 dimensions) released once the envelope freezes
+  at 4,096 rows plus a 256 KiB percentile ring.
 - Detection-only hot path (`detect()`): no forecast model is loaded.
 - Neighbour memory is bounded at `librarySize * windowLength` doubles (default
   256 × 64 = 128 KiB) and fully serializable; the context window-mean ring and
@@ -2912,11 +2951,15 @@ decline, reporting all four raw and percentile metrics.
   `include` gate caused small regressions on 8 series (SVDB id 23 -0.0469,
   SMD id 18 -0.0306) but all four aggregate raw metrics rose strongly and
   no NAB or TSB-AD-U output changed.
-- The causal TSB-AD-M `percentile = max(percentile_i)` is not calibrated
-  across dimensions (raw VUS-PR 0.4425 vs percentile 0.2248); treat raw
-  `score` as primary until a calibrated cross-dimension percentile fusion is
-  validated. VUS-ROC is reported for all entries only where per-series data
-  exists and is not part of the pinned VUS-PR ranking table. Dedicated
+- TSB-AD-M percentile is measured with the causal fused-score rank
+  (`percentileWindow=32768`): VUS-PR 0.355073 vs raw 0.442530. The window
+  size trades local/global monotonicity and memory (32,768 doubles); the
+  ablation above approaches the expanding-rank ceiling (~0.3707) without
+  reaching raw-score VUS-PR, and some SMAP/MSL/Genesis series decline versus
+  the old per-dimension max percentile (largest SMAP id 2 -0.1716). Treat raw
+  `score` as the leaderboard metric while percentile is the calibrated
+  streaming output. VUS-ROC is reported for all entries only where per-series
+  data exists and is not part of the pinned VUS-PR ranking table. Dedicated
   telemanom-style SMD / SMAP / MSL point-P/R/F1 reports separate from
   TSB-AD-M remain pending; see `docs/RESEARCH.md` for the roadmap and
   `docs/ACCEPTANCE.md` for the acceptance gates.
