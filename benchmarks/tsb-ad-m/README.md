@@ -103,7 +103,7 @@ columns plus 9 newer leaderboard submissions): ahead of CHARM_kNN 0.5394
 (+0.0024; 87/180 pair wins), AxonAD 0.4954 (+0.0464; 91/180), CHARM_ZS 0.4589
 (+0.0829; 96/180), StreamVAE 0.4353 (+0.1065; 101/180), xLSTMAD 0.3923
 (+0.1495; 134/180), TSPulse FT 0.3866 (+0.1552; 137/180) and all 23 pinned
-baseline columns (best CNN 0.3130, lead +0.2288; at least 128/180 pair wins).
+baseline columns (best CNN 0.3130, lead +0.2288; at least 139/180 pair wins (PCA)).
 The causal multivariate surge channel and detrended percentile calibration
 lift raw VUS-PR from 0.504155 to 0.541808 (+0.037652, +7.5% relative;
 VUS-ROC 0.854155 -> 0.872114, AUC-PR 0.470559 -> 0.497932, AUC-ROC 0.818432

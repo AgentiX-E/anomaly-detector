@@ -2696,8 +2696,9 @@ raw score places **1st of 32 published entries**, ahead of CHARM_kNN 0.5394
 0.4589 (+0.0829; 96/180), StreamVAE 0.4353 (+0.1065; 101/180), xLSTMAD 0.3923
 (+0.1495; 134/180), TSPulse (FT) 0.3866 (+0.1552; 137/180) and all 23 pinned
 baselines (best CNN 0.3130, +0.2288; 141/180 pair wins). Percentile VUS-PR
-clears the 0.42 gate by +0.0316 and exceeds every leaderboard entry except
-CHARM_kNN and AxonAD but is not directly ranked against raw-score entries.
+clears the 0.42 gate by +0.0316 and exceeds all published raw entries except
+CHARM_kNN (0.5394), AxonAD (0.4954) and CHARM_ZS (0.4589), but is not
+directly ranked against raw-score entries.
 
 Per-series raw VUS-PR: 118 rise / 62 decline (>0.005: 98 up / 42 down; >0.01:
 84 up / 34 down); percentile: 125 rise / 55 decline (>0.005: 114 up / 48
@@ -3097,15 +3098,16 @@ AxonAD, StreamVAE, Time-RCD, TSPulse ZS/FT, MMPAD, xLSTMAD). Relative to the
 pinned leaderboard our raw score beats every column, including the strongest
 baseline CNN (**+0.2288**, +73.1% relative; 141/180 pair wins), OmniAnomaly
 (+0.2296), PCA (+0.2322; 139/180), LSTMAD (+0.2352), USAD (+0.2377),
-AutoEncoder (+0.2469) and KMeansAD (+0.2469). Relative to the newer
+AutoEncoder (+0.2468) and KMeansAD (+0.2469). Relative to the newer
 submissions we lead CHARM_kNN by +0.0024 (+0.4% relative; 87/180 pair wins),
 AxonAD by +0.0464 (91/180), CHARM_ZS by +0.0829 (96/180), StreamVAE by +0.1065
 (101/180), xLSTMAD by +0.1495 (134/180), TSPulse (FT) by +0.1552 (137/180),
 TSPulse (ZS) by +0.1808 (147/180), MMPAD by +0.1879 (139/180) and Time-RCD by
 +0.2251 (132/180). The lead over every pinned baseline is at least 128/180
 series, and the calibrated percentile output (0.4516) clears the 0.42 gate
-and exceeds all published raw entries except CHARM_kNN and AxonAD (not an
-identical output; the raw-score rank table remains the leaderboard metric).
+and exceeds all published raw entries except CHARM_kNN (0.5394), AxonAD
+(0.4954) and CHARM_ZS (0.4589) (not an identical output; the raw-score rank
+table remains the leaderboard metric).
 
 Per-family mean raw VUS-PR (17 families, 180 series) shows where the official
 mean is won and where the structural gap sits:

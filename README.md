@@ -153,7 +153,7 @@ returns synchronously:
   moves); **1st of 32 published entries**, ahead of CHARM_kNN 0.5394 (+0.0024;
   87/180 pair wins), AxonAD 0.4954 (+0.0464; 91/180), CHARM_ZS 0.4589,
   StreamVAE 0.4353, xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned
-  baselines (best CNN 0.3130, +0.2288; at least 128/180 pair wins)
+  baselines (best CNN 0.3130, +0.2288; at least 139/180 pair wins (PCA))
   (`benchmarks/tsb-ad-m/`, `--verify 3`)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
