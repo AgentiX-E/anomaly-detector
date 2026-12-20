@@ -36,6 +36,7 @@ import {
   type EnvelopeConfigInput,
   type EnvelopeState,
 } from './envelope.js'
+import { DimensionReliability, type DimensionReliabilityState } from './reliability.js'
 
 export interface TrcfDetectorConfig {
   windowSize: number
@@ -74,6 +75,7 @@ interface SerializedState {
   driftState?: unknown
   robustState?: unknown
   robustStates?: Record<string, unknown>
+  reliabilityStates?: Record<string, DimensionReliabilityState> | null
   envelopeState?: Partial<EnvelopeState> | null
   scoreHistory?: number[]
   lastProcessedTimestamp?: number | null
@@ -103,6 +105,7 @@ export class TrcfDetector implements IDetector {
   private isMultivariate = false
   private robustDetector: RobustResidualDetector
   private robustByDimension = new Map<string, RobustResidualDetector>()
+  private reliabilityByDimension = new Map<string, DimensionReliability>()
   private envelopeFusion: MultivariateEnvelopeChannel
   private scoreHistory = new RollingWindow(512)
   private lastProcessedTimestamp: number | null = null
@@ -128,6 +131,10 @@ export class TrcfDetector implements IDetector {
   getState(): Uint8Array {
     const robustStates: Record<string, unknown> = {}
     for (const [name, det] of this.robustByDimension) robustStates[name] = det.getState()
+    const reliabilityStates: Record<string, DimensionReliabilityState> = {}
+    for (const [name, tracker] of this.reliabilityByDimension) {
+      reliabilityStates[name] = tracker.getState()
+    }
     const state: SerializedState = {
       version: 2,
       config: this.config,
@@ -137,6 +144,7 @@ export class TrcfDetector implements IDetector {
       driftState: this.driftDetector?.getState() ?? null,
       robustState: this.robustDetector.getState(),
       robustStates,
+      reliabilityStates,
       envelopeState: this.envelopeFusion.getState(),
       scoreHistory: this.scoreHistory.values(),
       lastProcessedTimestamp: this.lastProcessedTimestamp,
@@ -171,6 +179,7 @@ export class TrcfDetector implements IDetector {
       this.robustDetector.setState(parsed.robustState as ReturnType<RobustResidualDetector['getState']>)
     }
     this.robustByDimension.clear()
+    this.reliabilityByDimension.clear()
     if (this.isMultivariate && parsed.robustStates) {
       for (const name of this.dimensionNames) {
         const dimState = parsed.robustStates[name]
@@ -179,6 +188,13 @@ export class TrcfDetector implements IDetector {
           det.setState(dimState as ReturnType<RobustResidualDetector['getState']>)
           this.robustByDimension.set(name, det)
         }
+      }
+    }
+    if (this.isMultivariate && parsed.reliabilityStates) {
+      for (const [name, stored] of Object.entries(parsed.reliabilityStates)) {
+        const tracker = new DimensionReliability()
+        tracker.setState(stored)
+        this.reliabilityByDimension.set(name, tracker)
       }
     }
     this.envelopeFusion = new MultivariateEnvelopeChannel(this.config.envelope)
@@ -199,6 +215,7 @@ export class TrcfDetector implements IDetector {
     this.attributor = this.config.attributionEnabled ? new DimensionAttributor() : null
     this.robustDetector = new RobustResidualDetector(this.config.robustConfig)
     this.robustByDimension.clear()
+    this.reliabilityByDimension.clear()
     this.envelopeFusion = new MultivariateEnvelopeChannel(this.config.envelope)
     this.scoreHistory.reset()
     this.lastProcessedTimestamp = null
@@ -256,6 +273,7 @@ export class TrcfDetector implements IDetector {
       this.isMultivariate = true
       this.recreateDetector()
       this.robustByDimension.clear()
+      this.reliabilityByDimension.clear()
       this.envelopeFusion = new MultivariateEnvelopeChannel(this.config.envelope)
       for (const name of this.dimensionNames) {
         this.robustByDimension.set(name, new RobustResidualDetector(this.config.robustConfig))
@@ -396,10 +414,16 @@ export class TrcfDetector implements IDetector {
       }
       dimensionValues.push(value)
       const signal = det.update(value, point.timestamp)
-      scores.push(signal.score)
-      if (signal.score > maxScore) {
-        maxScore = signal.score
-        maxGrade = signal.grade
+      let reliability = this.reliabilityByDimension.get(name)
+      if (!reliability) {
+        reliability = new DimensionReliability()
+        this.reliabilityByDimension.set(name, reliability)
+      }
+      const weightedScore = signal.score * reliability.update(value)
+      scores.push(weightedScore)
+      if (weightedScore > maxScore) {
+        maxScore = weightedScore
+        maxGrade = gradeFromScore(weightedScore)
       }
       maxPercentile = Math.max(maxPercentile, signal.percentile)
       maxWindowMeanZ = Math.max(maxWindowMeanZ, signal.windowMeanZ)

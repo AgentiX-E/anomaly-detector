@@ -20,6 +20,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
+  DimensionReliability,
   MultivariateEnvelopeChannel,
   RobustResidualDetector,
 } from '../../packages/anomaly-detector-core/dist/detect/index.js'
@@ -88,13 +89,15 @@ function scoreSeries(columns) {
   const counts = new Uint32Array(n)
   for (let d = 0; d < dims; d++) {
     const detector = new RobustResidualDetector()
+    const reliability = new DimensionReliability()
     const column = columns[d]
     for (let i = 0; i < n; i++) {
       const value = column[i]
       if (!Number.isFinite(value)) continue
       const signal = detector.update(value, 0)
-      if (signal.score > maxScore[i]) maxScore[i] = signal.score
-      sumScore[i] += signal.score
+      const weightedScore = signal.score * reliability.update(value)
+      if (weightedScore > maxScore[i]) maxScore[i] = weightedScore
+      sumScore[i] += weightedScore
       if (signal.percentile > maxPercentile[i]) maxPercentile[i] = signal.percentile
       counts[i]++
     }

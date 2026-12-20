@@ -26,8 +26,14 @@ The dataset and the reference repository are **not** vendored here.
   scored and every score stream length matches `pandas` exactly.
 - The public detector's multivariate robust fusion
   (`TrcfDetector.processMultivariateRobust`) runs one fresh causal
-  `RobustResidualDetector` per dimension on the same rows, combines
-  `baseCombined = 0.75 * max(score_i) + 0.25 * mean(score_i)`, and passes it
+  `RobustResidualDetector` per dimension on the same rows. Each dimension's
+  score is weighted by a causal `DimensionReliability` weight: continuous
+  channels (three or more distinct observed values) keep weight `1`, while
+  binary channels (at most two distinct values) are scaled by
+  `1 / (1 + changeRate / 5e-4)` so high-frequency indicator chatter cannot
+  dominate max/mean fusion while quiet flags keep their weight. The weighted
+  scores are combined as `baseCombined = 0.75 * max(weighted_i) + 0.25 *
+  mean(weighted_i)` and passed
   through the causal `MultivariateEnvelopeChannel`
   (`DEFAULT_ENVELOPE_CONFIG`: per-dimension 1% tails + IQR span learned on
   the first 4,096 rows, 16,384-row calibration with 8,192-row provisional
@@ -80,21 +86,22 @@ All 180 series, official `TSB-AD-M-Eva.csv`, `--verify 3`:
 
 | Metric | Raw `score` | Causal `percentile` |
 |--------|------------:|--------------------:|
-| VUS-PR | **0.442530** | **0.355073** |
-| VUS-ROC | **0.836132** | **0.822113** |
-| AUC-PR | **0.414631** | **0.338401** |
-| AUC-ROC | **0.799426** | **0.785038** |
+| VUS-PR | **0.504155** | **0.378460** |
+| VUS-ROC | **0.854155** | **0.844787** |
+| AUC-PR | **0.470559** | **0.362180** |
+| AUC-ROC | **0.818432** | **0.810714** |
 
-The raw score places **4th among 32 published entries** (23 pinned baseline
+The raw score places **2nd among 32 published entries** (23 pinned baseline
 columns plus 9 newer leaderboard submissions): behind CHARM_kNN 0.5394
-(-0.0969; 74/180 pair wins), AxonAD 0.4954 (-0.0529; 60/180) and CHARM_ZS
-0.4589 (-0.0164; 85/180), and ahead of StreamVAE 0.4353 (+0.0072; 83/180),
-xLSTMAD 0.3923 (+0.0503; 100/180), TSPulse (FT) 0.3866 (+0.0560; 98/180)
-and all 23 pinned baseline columns (best CNN 0.3130, lead +0.1295; 116/180
-pair wins). The causal multivariate envelope lifts raw VUS-PR from 0.3867 to
-0.4425 (+14.4% relative; GHL family 0.0079 -> 0.4353), and the causal online
-percentile calibration lifts percentile VUS-PR from 0.224757 (`max` of
-per-dimension percentiles) to 0.355073 (+0.130316, +58.0% relative) with the
-raw score bit-identical; percentile VUS-PR improves on 139/180 series and
-declines on 41 (125 up >0.005, 33 down >0.005). Details, window ablation,
-per-family gaps and validity caveats are in `docs/BENCHMARK.md` §6/§8.
+(-0.0353; 83/180 pair wins) and ahead of AxonAD 0.4954 (+0.0088; 78/180),
+CHARM_ZS 0.4589 (+0.0452; 93/180), StreamVAE 0.4353 (+0.0688; 93/180),
+xLSTMAD 0.3923 (+0.1119; 114/180), TSPulse (FT) 0.3866 (+0.1176; 108/180)
+and all 23 pinned baseline columns (best CNN 0.3130, lead +0.1912; at least
+128/180 pair wins). Causal per-dimension reliability weighting lifts raw
+VUS-PR from 0.442530 to 0.504155 (+0.061625, +13.9% relative; VUS-ROC
+0.836132 -> 0.854155, AUC-PR 0.414631 -> 0.470559, AUC-ROC 0.799426 ->
+0.818432), driven by SMAP (0.3466 -> 0.6124) and MSL (0.3079 -> 0.6153)
+whose binary indicator channels previously dominated max/mean fusion. The
+causal online percentile output rises from 0.355073 to 0.378460 (+0.023387,
++6.6%; VUS-ROC 0.822113 -> 0.844787). Details, ablations, per-family gaps
+and validity caveats are in `docs/BENCHMARK.md` §6/§8.

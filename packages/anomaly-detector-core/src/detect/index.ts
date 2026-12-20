@@ -7,6 +7,8 @@
 export { TrcfDetector } from './trcf-detector.js'
 export type { TrcfDetectorConfig } from './trcf-detector.js'
 export { DimensionAttributor } from './attribution.js'
+export { DimensionReliability, BINARY_CHATTER_TAU } from './reliability.js'
+export type { DimensionReliabilityState } from './reliability.js'
 export { DriftDetector, computeKs } from './drift.js'
 export type { DriftUpdateResult, DriftConfig, DriftState } from './drift.js'
 export { RobustResidualDetector, RollingWindow, ROBUST_SCALE_FLOOR_RATIO, inferSeasonalPeriod } from './robust.js'

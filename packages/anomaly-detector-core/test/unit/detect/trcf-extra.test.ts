@@ -190,3 +190,58 @@ describe('TrcfDetector — more branches', () => {
     expect(r2.attribution.length).toBe(2)
   })
 })
+
+describe('TrcfDetector — reliability weighting', () => {
+  it('persists per-dimension reliability state and resumes identically', () => {
+    const det = new TrcfDetector({ windowSize: 64, attributionEnabled: false, driftEnabled: false })
+    for (let i = 0; i <= 80; i++) {
+      det.detect(
+        point(i, 10, { dimensions: { flag: i % 2, sensor: 50 + Math.sin(i) * 2 } }),
+        [],
+      )
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(det.getState()))
+    expect(parsed.reliabilityStates.flag.samples).toBe(81)
+    expect(parsed.reliabilityStates.flag.multi).toBe(false)
+    expect(parsed.reliabilityStates.flag.changes).toBe(80)
+    expect(parsed.reliabilityStates.sensor.multi).toBe(true)
+
+    const clone = new TrcfDetector({ windowSize: 64, attributionEnabled: false, driftEnabled: false })
+    clone.setState(det.getState())
+    const next = point(81, 10, { dimensions: { flag: 0, sensor: 50 } })
+    const a = det.detect(next, [])
+    const b = clone.detect(point(81, 10, { dimensions: { flag: 0, sensor: 50 } }), [])
+    expect(b.score).toBeCloseTo(a.score, 12)
+    expect(b.percentile).toBeCloseTo(a.percentile, 12)
+    expect(b.metadata?.robustScore).toBeCloseTo(a.metadata?.robustScore ?? -1, 12)
+  })
+
+  it('suppresses chattering flag scores and keeps grade consistent with weighted score', () => {
+    const det = new TrcfDetector({ windowSize: 64, attributionEnabled: false, driftEnabled: false })
+    for (let i = 0; i < 120; i++) {
+      det.detect(point(i, 10, { dimensions: { flag: i % 2 } }), [])
+    }
+    const r = det.detect(point(120, 10, { dimensions: { flag: 0 } }), [])
+    expect(r.metadata?.robustScore).toBeCloseTo(r.score, 12)
+    expect(r.score).toBeLessThan(0.01)
+    expect(r.grade).toBeCloseTo(1 - Math.exp(-r.score), 4)
+    expect(r.isAnomaly).toBe(false)
+  })
+
+  it('restores legacy states without reliabilityStates and tolerates malformed entries', () => {
+    const det = new TrcfDetector({ windowSize: 64, driftEnabled: false })
+    for (let i = 0; i < 30; i++) {
+      det.detect(point(i, 10, { dimensions: { a: i % 2, b: i } }), [])
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(det.getState()))
+    delete parsed.reliabilityStates
+    const legacy = new TrcfDetector({ windowSize: 64, driftEnabled: false })
+    legacy.setState(new TextEncoder().encode(JSON.stringify(parsed)))
+    expect(() => legacy.detect(point(31, 10, { dimensions: { a: 1, b: 31 } }), [])).not.toThrow()
+
+    parsed.reliabilityStates = { a: null, b: { samples: -1 } }
+    const malformed = new TrcfDetector({ windowSize: 64, driftEnabled: false })
+    malformed.setState(new TextEncoder().encode(JSON.stringify(parsed)))
+    expect(() => malformed.detect(point(32, 10, { dimensions: { a: 0, b: 32 } }), [])).not.toThrow()
+  })
+})

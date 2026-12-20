@@ -49,6 +49,7 @@ core/src/
 │   ├── regime.ts          AnchoredRegimeChannel (frozen warmup window-mean anchor)
 │   ├── dispersion.ts      DispersionShiftChannel (anchored one-sided log-dispersion collapse)
 │   ├── envelope.ts        MultivariateEnvelopeChannel (causal warmup envelope, activity-gated fusion + fused-score percentile rank)
+│   ├── reliability.ts     DimensionReliability (causal per-dimension binary-chatter weighting)
 │   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
 │   ├── window-stats-knn.ts WindowStatsKnnChannel (causal window-statistics kNN)
@@ -244,6 +245,19 @@ core/src/
      serialisable; importantly, adaptive rolling scales absorb a sustained
      constant plateau, while the frozen anchor keeps the dispersion deficit
      visible for the whole sustained event;
+   - **per-dimension reliability weighting** (`DimensionReliability`,
+     multivariate path only): each dimension's fused contribution is scaled by
+     a causal weight in `(0, 1]`. A channel that has shown three or more
+     distinct values is continuous and keeps weight `1`; a binary channel
+     (at most two distinct values) keeps weight `1 / (1 + rate / 0.0005)`
+     where `rate` is the fraction of observed transitions that changed state.
+     Quiet/constant flags keep most of their weight, while routine
+     high-frequency indicator chatter is smoothly suppressed so a single flip
+     cannot dominate `max` fusion; the weighted score sets the `max`/`mean`
+     terms and the fused `grade` (`gradeFromScore(weightedScore)`), while the
+     raw dimension percentile remains untouched (`reliabilityStates` is
+     serialised per dimension and restored defensively); non-finite inputs do
+     not advance state;
    - **multivariate warmup-envelope channel** (`MultivariateEnvelopeChannel`,
      multivariate path only): learns per-dimension `quantile=0.01` lower/upper
      envelopes and `1/IQR` span from the first `warmupSize=4096` rows,
@@ -300,7 +314,7 @@ prototype-novelty ensemble memory, sustained evidence ring, novelty
 percentile window, window-statistics kNN channel and stats percentile window,
 causal RLS AR residual channel and anchored dispersion-collapse channel
 window/warmup/anchor state, the multivariate `envelopeState` snapshot,
-plus the capped-view, kNN-view,
+per-dimension `reliabilityStates`, plus the capped-view, kNN-view,
 polynomial-view, regime-view, sustain-view, novelty-view, stats-kNN,
 stats-kNN-view, AR, AR-view and dispersion configs)
 and calibration parameters with schema version checks and backward-compatible
@@ -336,11 +350,11 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 552 tests across 3 packages (core 519, node 18, web 15),
+- **Unit**: 569 tests across 3 packages (core 536, node 18, web 15),
   no module mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright; 6 core + 4 web)
   covering detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.6% stmts / 98.26% branch / 100% funcs / 99.82% lines
+- **Coverage**: core 99.6% stmts / 98.29% branch / 100% funcs / 99.82% lines
   (`dispersion.ts` 100 / 96.18 / 100 / 100, `envelope.ts` 99.04 / 96.31 /
   100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100
   (gate: >=95% per dimension per package)
@@ -348,10 +362,11 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
-  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.4425 / VUS-ROC
-  0.8361, causal percentile VUS-PR 0.3551 / VUS-ROC 0.8221; rank 4/32;
-  per-dimension `RobustResidualDetector` fused by `0.75 * max + 0.25 * mean`
-  then `MultivariateEnvelopeChannel`, with `updateWithPercentile` over a
+  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5042 / VUS-ROC
+  0.8542, causal percentile VUS-PR 0.3785 / VUS-ROC 0.8448; rank 2/32;
+  per-dimension `RobustResidualDetector` weighted by causal
+  `DimensionReliability`, fused by `0.75 * max + 0.25 * mean` then
+  `MultivariateEnvelopeChannel`, with `updateWithPercentile` over a
   32,768-sample trailing window)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
