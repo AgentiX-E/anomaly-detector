@@ -48,6 +48,7 @@ core/src/
 │   ├── poly.ts            PolynomialResidualChannel (causal local polynomial residual)
 │   ├── regime.ts          AnchoredRegimeChannel (frozen warmup window-mean anchor)
 │   ├── dispersion.ts      DispersionShiftChannel (anchored one-sided log-dispersion collapse)
+│   ├── envelope.ts        MultivariateEnvelopeChannel (causal warmup envelope + activity-gated fusion)
 │   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
 │   ├── window-stats-knn.ts WindowStatsKnnChannel (causal window-statistics kNN)
@@ -243,6 +244,23 @@ core/src/
      serialisable; importantly, adaptive rolling scales absorb a sustained
      constant plateau, while the frozen anchor keeps the dispersion deficit
      visible for the whole sustained event;
+   - **multivariate warmup-envelope channel** (`MultivariateEnvelopeChannel`,
+     multivariate path only): learns per-dimension `quantile=0.01` lower/upper
+     envelopes and `1/IQR` span from the first `warmupSize=4096` rows,
+     tracks a causal per-dimension exceedance-rate EWMA (`rateAlpha=1e-5`,
+     `rateScale=0.05`) and provisional activity over `[calibrationSplit=8192,
+     calibrationSize=16384)`, and after calibration emits per-row maximum
+     `min(excess / IQR, maxExcess=10) * exp(-rate / rateScale)` smoothed by a
+     `smoothing=16` trailing mean. A cumulative activity estimate (prior
+     `activityPrior=4096`, evidence threshold `activityThreshold=0.01`)
+     produces `gate = 1 / (1 + (activity / activityFloor)^activityPower)`
+     (`activityFloor=0.02`, `activityPower=2`); base and envelope scores are
+     z-standardised with causal Welford statistics (`scaleFloor=1e-3`) and
+     fused as `fused = baseMean + baseScale * (baseZ + gate * (envZ - baseZ))`.
+     Before `calibrationSize` the base score is returned unchanged. Bounded
+     state: a `warmupSize * dimensions` Float64 buffer until freeze, then
+     `5 * dimensions + smoothing` scalars plus running moments, all fully
+     serialisable as `envelopeState`; the univariate path is untouched;
    - warmup ramp `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`;
    - `linearTotal = sum(w_i * log1p(z_i)) + sum(w_c * c)` with no hard cap
      (`novelty` is bounded in `[0, 1]`, `neighbor` is a non-negative
@@ -275,7 +293,8 @@ libraries, polynomial residual channel, anchored regime-shift anchor,
 prototype-novelty ensemble memory, sustained evidence ring, novelty
 percentile window, window-statistics kNN channel and stats percentile window,
 causal RLS AR residual channel and anchored dispersion-collapse channel
-window/warmup/anchor state, plus the capped-view, kNN-view,
+window/warmup/anchor state, the multivariate `envelopeState` snapshot,
+plus the capped-view, kNN-view,
 polynomial-view, regime-view, sustain-view, novelty-view, stats-kNN,
 stats-kNN-view, AR, AR-view and dispersion configs)
 and calibration parameters with schema version checks and backward-compatible
@@ -311,21 +330,22 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 532 tests across 3 packages (core 499, node 18, web 15),
+- **Unit**: 546 tests across 3 packages (core 513, node 18, web 15),
   no module mocking of the code under test (DI seams only)
-- **Browser**: 10 tests in real headless Chromium (Playwright) covering
-  detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.65% stmts / 98.45% branch / 100% funcs / 99.80% lines
-  (`dispersion.ts` 100 / 96.18 / 100 / 100); node 97.58 / 96.19 / 100 / 100;
-  web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
+- **Browser**: 10 tests in real headless Chromium (Playwright; 6 core + 4 web)
+  covering detect + calibrate + utils + TimesFM Web adapter
+- **Coverage**: core 99.59% stmts / 98.25% branch / 100% funcs / 99.82% lines
+  (`dispersion.ts` 100 / 96.18 / 100 / 100, `envelope.ts` 98.98 / 96.08 /
+  100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100
+  (gate: >=95% per dimension per package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.25 / 78.39),
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
-  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.3867 / VUS-ROC
-  0.7714, causal percentile VUS-PR 0.2248 / VUS-ROC 0.7437; rank 6/32;
+  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.4425 / VUS-ROC
+  0.8361, causal percentile VUS-PR 0.2248 / VUS-ROC 0.7437; rank 4/32;
   per-dimension `RobustResidualDetector` fused by `0.75 * max + 0.25 * mean`
-  score and `max` percentile)
+  then `MultivariateEnvelopeChannel`, with `max` percentile)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

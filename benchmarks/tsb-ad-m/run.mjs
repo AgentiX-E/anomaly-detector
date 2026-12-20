@@ -19,7 +19,10 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { RobustResidualDetector } from '../../packages/anomaly-detector-core/dist/detect/index.js'
+import {
+  MultivariateEnvelopeChannel,
+  RobustResidualDetector,
+} from '../../packages/anomaly-detector-core/dist/detect/index.js'
 
 const dataDir = resolve(process.argv[2] ?? process.env.TSB_AD_M_DIR ?? 'TSB-AD-M')
 const fileListPath = resolve(process.argv[3] ?? process.env.TSB_M_FILE_LIST ?? 'TSB-AD-M-Eva.csv')
@@ -97,10 +100,14 @@ function scoreSeries(columns) {
     }
   }
   const output = new Float64Array(n * 2)
+  const envelope = new MultivariateEnvelopeChannel()
+  const row = new Array(dims)
   for (let i = 0; i < n; i++) {
     const count = counts[i]
     if (count === 0) continue
-    output[i * 2] = 0.75 * maxScore[i] + 0.25 * (sumScore[i] / count)
+    for (let d = 0; d < dims; d++) row[d] = columns[d][i]
+    const baseCombined = 0.75 * maxScore[i] + 0.25 * (sumScore[i] / count)
+    output[i * 2] = envelope.update(row, baseCombined)
     output[i * 2 + 1] = maxPercentile[i]
   }
   return output

@@ -104,6 +104,16 @@ export type {
   DispersionShiftState,
 } from './dispersion.js'
 export {
+  MultivariateEnvelopeChannel,
+  normalizeEnvelopeConfig,
+  DEFAULT_ENVELOPE_CONFIG,
+} from './envelope.js'
+export type {
+  EnvelopeConfig,
+  EnvelopeConfigInput,
+  EnvelopeState,
+} from './envelope.js'
+export {
   AutoPeriodEstimator,
   normalizeAutoPeriodConfig,
 } from './period.js'

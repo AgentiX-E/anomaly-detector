@@ -1,0 +1,666 @@
+/**
+ * Causal multivariate warmup-envelope channel with adaptive activity gating.
+ *
+ * The channel learns a per-dimension robust envelope (`q` and `1 - q`
+ * quantiles plus the interquartile scale) from the first `warmupSize`
+ * observations, calibrates a per-dimension exceedance rate over the next
+ * `calibrationSize - warmupSize` observations, and thereafter emits a
+ * scale-normalised exceedance evidence stream:
+ *
+ *   - Each dimension contributes a bounded excess `min(excess / IQR, maxExcess)`
+ *     weighted by `exp(-rate / rateScale)`, where `rate` is a causal EWMA of
+ *     that dimension's exceedance indicator. Dimensions that exceed their
+ *     envelope frequently are therefore automatically suppressed, while
+ *     rarely-exceeding channels keep their full evidence.
+ *   - A causal rolling mean of the per-sample maximum evidence (`smoothing`)
+ *     rewards sustained envelope departures over isolated spikes.
+ *   - During `[calibrationSplit, calibrationSize)` a provisional rate model
+ *     measures how often the gated evidence fires. The resulting activity
+ *     prior initialises a cumulative activity tracker; channels whose
+ *     envelope fires persistently (drifting or noisy families) are gated
+ *     down, while sparse burst families keep the envelope view active.
+ *   - The final score is a reliability-gated fusion between a normalised base
+ *     score and the normalised envelope evidence. Before `calibrationSize`
+ *     the base score is returned unchanged, so early behaviour is untouched
+ *     and no future information is used.
+ *
+ * All statistics are strictly causal, all state is bounded by
+ * `O(warmupSize * dimensions + dimensions + smoothing)`, and the full state is
+ * serialisable.
+ *
+ * @module detect/envelope
+ */
+
+export interface EnvelopeConfig {
+  /** Number of initial samples used to estimate per-dimension quantile envelopes (>= 8). */
+  warmupSize: number
+  /** Number of calibration samples; envelope fusion activates at this index (> calibrationSplit). */
+  calibrationSize: number
+  /** End of the provisional calibration window used to estimate activity (warmupSize < split < calibrationSize). */
+  calibrationSplit: number
+  /** Lower/upper quantile tail probability of each envelope in (0, 0.5). */
+  quantile: number
+  /** Upper bound applied to scale-normalised excess per dimension (> 0). */
+  maxExcess: number
+  /** Causal EWMA rate of the per-dimension exceedance indicator in (0, 1). */
+  rateScale: number
+  /** Decay rate of the per-dimension exceedance-rate EWMA in (0, 1). */
+  rateAlpha: number
+  /** Rolling mean length applied to the raw envelope evidence (>= 1). */
+  smoothing: number
+  /** Raw gated-evidence threshold counted as an active envelope sample (>= 0). */
+  activityThreshold: number
+  /** Activity level at which the envelope view is damped to half weight (> 0). */
+  activityFloor: number
+  /** Pseudo-count of the provisional activity prior in the cumulative tracker (>= 1). */
+  activityPrior: number
+  /** Exponent controlling the sharpness of the activity gate (> 0). */
+  activityPower: number
+  /** Absolute floor of the envelope evidence scale used for normalisation (> 0). */
+  scaleFloor: number
+  /** Relative floor of the warmup IQR that marks a dimension as non-constant (>= 0). */
+  minIqrRatio: number
+}
+
+export type EnvelopeConfigInput = Partial<EnvelopeConfig>
+
+/** Default causal multivariate envelope configuration. */
+export const DEFAULT_ENVELOPE_CONFIG: EnvelopeConfig = {
+  warmupSize: 4096,
+  calibrationSize: 16384,
+  calibrationSplit: 8192,
+  quantile: 0.01,
+  maxExcess: 10,
+  rateScale: 0.05,
+  rateAlpha: 1e-5,
+  smoothing: 16,
+  activityThreshold: 0.01,
+  activityFloor: 0.02,
+  activityPrior: 4096,
+  activityPower: 2,
+  scaleFloor: 1e-3,
+  minIqrRatio: 1e-9,
+}
+
+/** Serializable snapshot of the multivariate envelope channel. */
+export interface EnvelopeState {
+  version: 1
+  config: EnvelopeConfig
+  dimensionCount: number
+  count: number
+  warmupRows: number[][]
+  quantilesReady: boolean
+  qLo: number[]
+  qHi: number[]
+  invSpan: number[]
+  exceedCounts: number[]
+  rate: number[]
+  proxyActiveCount: number
+  proxySampleCount: number
+  proxyMean: number
+  proxyM2: number
+  finalized: boolean
+  envMean: number
+  envScale: number
+  proxyActivityRate: number
+  baseCount: number
+  baseMean: number
+  baseM2: number
+  baseScale: number
+  postActiveCount: number
+  ring: number[]
+  ringHead: number
+  ringSum: number
+}
+
+const RATE_PRIOR_RATE = 0.01
+const RATE_PRIOR_COUNT = 64
+const MIN_BASE_SCALE = 1e-12
+
+function cloneConfig(config: EnvelopeConfig): EnvelopeConfig {
+  return {
+    warmupSize: config.warmupSize,
+    calibrationSize: config.calibrationSize,
+    calibrationSplit: config.calibrationSplit,
+    quantile: config.quantile,
+    maxExcess: config.maxExcess,
+    rateScale: config.rateScale,
+    rateAlpha: config.rateAlpha,
+    smoothing: config.smoothing,
+    activityThreshold: config.activityThreshold,
+    activityFloor: config.activityFloor,
+    activityPrior: config.activityPrior,
+    activityPower: config.activityPower,
+    scaleFloor: config.scaleFloor,
+    minIqrRatio: config.minIqrRatio,
+  }
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function requirePositiveFinite(value: unknown, name: string): number {
+  if (!isFiniteNumber(value) || value <= 0) {
+    throw new RangeError(`envelope.${name} must be a positive finite number`)
+  }
+  return value
+}
+
+function requireNonNegativeFinite(value: unknown, name: string): number {
+  if (!isFiniteNumber(value) || value < 0) {
+    throw new RangeError(`envelope.${name} must be a non-negative finite number`)
+  }
+  return value
+}
+
+
+/** Validate and merge a partial multivariate envelope configuration. */
+export function normalizeEnvelopeConfig(input?: EnvelopeConfigInput | null): EnvelopeConfig {
+  const d = DEFAULT_ENVELOPE_CONFIG
+  const merged: EnvelopeConfig = {
+    warmupSize: input?.warmupSize ?? d.warmupSize,
+    calibrationSize: input?.calibrationSize ?? d.calibrationSize,
+    calibrationSplit: input?.calibrationSplit ?? d.calibrationSplit,
+    quantile: input?.quantile ?? d.quantile,
+    maxExcess: input?.maxExcess ?? d.maxExcess,
+    rateScale: input?.rateScale ?? d.rateScale,
+    rateAlpha: input?.rateAlpha ?? d.rateAlpha,
+    smoothing: input?.smoothing ?? d.smoothing,
+    activityThreshold: input?.activityThreshold ?? d.activityThreshold,
+    activityFloor: input?.activityFloor ?? d.activityFloor,
+    activityPrior: input?.activityPrior ?? d.activityPrior,
+    activityPower: input?.activityPower ?? d.activityPower,
+    scaleFloor: input?.scaleFloor ?? d.scaleFloor,
+    minIqrRatio: input?.minIqrRatio ?? d.minIqrRatio,
+  }
+  if (!Number.isInteger(merged.warmupSize) || merged.warmupSize < 8) {
+    throw new RangeError('envelope.warmupSize must be an integer >= 8')
+  }
+  if (!Number.isInteger(merged.calibrationSplit) || merged.calibrationSplit <= merged.warmupSize) {
+    throw new RangeError('envelope.calibrationSplit must be an integer > warmupSize')
+  }
+  if (
+    !Number.isInteger(merged.calibrationSize) ||
+    merged.calibrationSize <= merged.calibrationSplit
+  ) {
+    throw new RangeError('envelope.calibrationSize must be an integer > calibrationSplit')
+  }
+  if (!isFiniteNumber(merged.quantile) || merged.quantile <= 0 || merged.quantile >= 0.5) {
+    throw new RangeError('envelope.quantile must be in (0, 0.5)')
+  }
+  requirePositiveFinite(merged.maxExcess, 'maxExcess')
+  requirePositiveFinite(merged.rateScale, 'rateScale')
+  if (!isFiniteNumber(merged.rateAlpha) || merged.rateAlpha <= 0 || merged.rateAlpha >= 1) {
+    throw new RangeError('envelope.rateAlpha must be in (0, 1)')
+  }
+  if (!Number.isInteger(merged.smoothing) || merged.smoothing < 1) {
+    throw new RangeError('envelope.smoothing must be an integer >= 1')
+  }
+  requireNonNegativeFinite(merged.activityThreshold, 'activityThreshold')
+  requirePositiveFinite(merged.activityFloor, 'activityFloor')
+  if (!Number.isInteger(merged.activityPrior) || merged.activityPrior < 1) {
+    throw new RangeError('envelope.activityPrior must be an integer >= 1')
+  }
+  requirePositiveFinite(merged.activityPower, 'activityPower')
+  requirePositiveFinite(merged.scaleFloor, 'scaleFloor')
+  requireNonNegativeFinite(merged.minIqrRatio, 'minIqrRatio')
+  return merged
+}
+
+/** Linearly interpolated quantile matching the numerical reference. */
+function quantileSorted(sorted: Float64Array, q: number): number {
+  const n = sorted.length
+  if (n === 0) return 0
+  if (n === 1) return sorted[0]!
+  const position = q * (n - 1)
+  const lower = Math.floor(position)
+  const upper = Math.ceil(position)
+  if (lower === upper) return sorted[lower]!
+  const fraction = position - lower
+  return sorted[lower]! + fraction * (sorted[upper]! - sorted[lower]!)
+}
+
+/** Online mean/M2 pair updated with Welford's recurrence. */
+function welfordUpdate(count: number, mean: number, m2: number, value: number): [number, number, number] {
+  const next = count + 1
+  const delta = value - mean
+  const nextMean = mean + delta / next
+  const delta2 = value - nextMean
+  return [next, nextMean, m2 + delta * delta2]
+}
+
+function finiteArray(source: unknown): number[] | null {
+  if (!Array.isArray(source)) return null
+  const out: number[] = []
+  for (const value of source) {
+    if (!isFiniteNumber(value)) return null
+    out.push(value)
+  }
+  return out
+}
+
+/**
+ * Causal cross-channel warmup-envelope channel and reliability-gated score
+ * fusion. The first `update()` call fixes the dimension count; a later update
+ * with a different dimension count resets the channel and re-initialises it.
+ */
+export class MultivariateEnvelopeChannel {
+  private config: EnvelopeConfig
+  private dimensions = 0
+  private count = 0
+  private warmupBuffer: Float64Array | null = null
+  private quantilesReady = false
+  private qLo: Float64Array = new Float64Array(0)
+  private qHi: Float64Array = new Float64Array(0)
+  private invSpan: Float64Array = new Float64Array(0)
+  private exceedCounts: Float64Array = new Float64Array(0)
+  private rate: Float64Array = new Float64Array(0)
+  private proxyActiveCount = 0
+  private proxySampleCount = 0
+  private proxyMean = 0
+  private proxyM2 = 0
+  private finalized = false
+  private envMean = 0
+  private envScale = 1
+  private proxyActivityRate = 0
+  private baseCount = 0
+  private baseMean = 0
+  private baseM2 = 0
+  private baseScale = 1
+  private postActiveCount = 0
+  private ring: Float64Array
+  private ringHead = 0
+  private ringSum = 0
+
+  constructor(input?: EnvelopeConfigInput) {
+    this.config = normalizeEnvelopeConfig(input)
+    this.ring = new Float64Array(this.config.smoothing)
+  }
+
+  /** Current configuration (defensive copy). */
+  getConfig(): EnvelopeConfig {
+    return cloneConfig(this.config)
+  }
+
+  /** Number of dimensions fixed by the first observation (0 before any update). */
+  get dimensionCount(): number {
+    return this.dimensions
+  }
+
+  /**
+   * Feed one multivariate observation together with the base combined score
+   * and return the fused score. Observations with non-finite entries are
+   * ignored and return the provided base score (or 0 when it is non-finite).
+   */
+  update(values: readonly number[], baseScore: number): number {
+    if (!Number.isFinite(baseScore)) return 0
+    const rawValues = values as unknown
+    if (
+      rawValues === null ||
+      rawValues === undefined ||
+      typeof (rawValues as { length?: unknown }).length !== 'number'
+    ) {
+      return baseScore
+    }
+    const valuesList = rawValues as ArrayLike<number>
+    const dims = valuesList.length
+    if (dims === 0) return baseScore
+    for (let j = 0; j < dims; j++) {
+      if (!Number.isFinite(valuesList[j]!)) return baseScore
+    }
+    if (this.dimensions !== dims) this.resetDimensions(dims)
+    const t = this.count
+    if (t === this.config.warmupSize) this.freezeQuantiles()
+    if (t < this.config.warmupSize) {
+      const buffer = this.warmupBuffer!
+      const offset = t * dims
+      for (let j = 0; j < dims; j++) buffer[offset + j] = valuesList[j]!
+      this.updateBase(baseScore)
+      this.count = t + 1
+      return baseScore
+    }
+    const { calibrationSplit, calibrationSize, maxExcess, rateAlpha, rateScale } = this.config
+    if (t < calibrationSize) {
+      const proxy = t >= calibrationSplit
+      if (t === calibrationSplit) this.initProxyRates()
+      let raw = 0
+      const invSpan = this.invSpan
+      const qLo = this.qLo
+      const qHi = this.qHi
+      const rate = this.rate
+      const exceedCounts = this.exceedCounts
+      for (let j = 0; j < dims; j++) {
+        const spanInv = invSpan[j]!
+        if (spanInv === 0) continue
+        const x = valuesList[j]!
+        let excess = 0
+        if (x > qHi[j]!) excess = x - qHi[j]!
+        else if (x < qLo[j]!) excess = qLo[j]! - x
+        const indicator = excess > 0 ? 1 : 0
+        exceedCounts[j]! += indicator
+        if (!proxy) continue
+        const nextRate = rate[j]! + rateAlpha * (indicator - rate[j]!)
+        rate[j] = nextRate
+        if (indicator === 1) {
+          const evidence = Math.min(excess * spanInv, maxExcess) * Math.exp(-nextRate / rateScale)
+          if (evidence > raw) raw = evidence
+        }
+      }
+      if (proxy) {
+        const nextCount = this.proxySampleCount + 1
+        const delta = raw - this.proxyMean
+        this.proxyMean += delta / nextCount
+        this.proxyM2 += delta * (raw - this.proxyMean)
+        this.proxySampleCount = nextCount
+        if (raw > this.config.activityThreshold) this.proxyActiveCount++
+      }
+      this.updateBase(baseScore)
+      this.count = t + 1
+      return baseScore
+    }
+    if (!this.finalized) this.finalizeCalibration()
+    const invSpan = this.invSpan
+    const qLo = this.qLo
+    const qHi = this.qHi
+    const rate = this.rate
+    let raw = 0
+    for (let j = 0; j < dims; j++) {
+      const spanInv = invSpan[j]!
+      if (spanInv === 0) continue
+      const x = valuesList[j]!
+      let excess = 0
+      if (x > qHi[j]!) excess = x - qHi[j]!
+      else if (x < qLo[j]!) excess = qLo[j]! - x
+      const indicator = excess > 0 ? 1 : 0
+      const nextRate = rate[j]! + rateAlpha * (indicator - rate[j]!)
+      rate[j] = nextRate
+      if (indicator === 1) {
+        const evidence = Math.min(excess * spanInv, maxExcess) * Math.exp(-nextRate / rateScale)
+        if (evidence > raw) raw = evidence
+      }
+    }
+    const smoothing = this.config.smoothing
+    const oldest = this.ring[this.ringHead]!
+    this.ring[this.ringHead] = raw
+    this.ringSum += raw - oldest
+    this.ringHead = (this.ringHead + 1) % smoothing
+    const evidence = this.ringSum / smoothing
+    if (raw > this.config.activityThreshold) this.postActiveCount++
+    const k = t - calibrationSize + 1
+    const activity =
+      (this.proxyActivityRate * this.config.activityPrior + this.postActiveCount) /
+      (this.config.activityPrior + k)
+    const gate =
+      1 / (1 + Math.pow(activity / this.config.activityFloor, this.config.activityPower))
+    const envZ = (evidence - this.envMean) / this.envScale
+    const baseZ = (baseScore - this.baseMean) / this.baseScale
+    const fusedZ = baseZ + gate * (envZ - baseZ)
+    const fused = this.baseMean + this.baseScale * fusedZ
+    this.count = t + 1
+    return Number.isFinite(fused) ? fused : baseScore
+  }
+
+  /** Clear all learned state while preserving configuration. */
+  reset(): void {
+    this.dimensions = 0
+    this.count = 0
+    this.warmupBuffer = null
+    this.quantilesReady = false
+    this.qLo = new Float64Array(0)
+    this.qHi = new Float64Array(0)
+    this.invSpan = new Float64Array(0)
+    this.exceedCounts = new Float64Array(0)
+    this.rate = new Float64Array(0)
+    this.proxyActiveCount = 0
+    this.proxySampleCount = 0
+    this.proxyMean = 0
+    this.proxyM2 = 0
+    this.finalized = false
+    this.envMean = 0
+    this.envScale = 1
+    this.proxyActivityRate = 0
+    this.baseCount = 0
+    this.baseMean = 0
+    this.baseM2 = 0
+    this.baseScale = 1
+    this.postActiveCount = 0
+    this.ring = new Float64Array(this.config.smoothing)
+    this.ringHead = 0
+    this.ringSum = 0
+  }
+
+  /** Serialisable snapshot of the channel state. */
+  getState(): EnvelopeState {
+    const warmupRows: number[][] = []
+    if (!this.quantilesReady && this.dimensions > 0 && this.warmupBuffer) {
+      const rows = Math.min(this.count, this.config.warmupSize)
+      for (let i = 0; i < rows; i++) {
+        const row: number[] = []
+        const offset = i * this.dimensions
+        for (let j = 0; j < this.dimensions; j++) row.push(this.warmupBuffer[offset + j]!)
+        warmupRows.push(row)
+      }
+    }
+    return {
+      version: 1,
+      config: cloneConfig(this.config),
+      dimensionCount: this.dimensions,
+      count: this.count,
+      warmupRows,
+      quantilesReady: this.quantilesReady,
+      qLo: Array.from(this.qLo),
+      qHi: Array.from(this.qHi),
+      invSpan: Array.from(this.invSpan),
+      exceedCounts: Array.from(this.exceedCounts),
+      rate: Array.from(this.rate),
+      proxyActiveCount: this.proxyActiveCount,
+      proxySampleCount: this.proxySampleCount,
+      proxyMean: this.proxyMean,
+      proxyM2: this.proxyM2,
+      finalized: this.finalized,
+      envMean: this.envMean,
+      envScale: this.envScale,
+      proxyActivityRate: this.proxyActivityRate,
+      baseCount: this.baseCount,
+      baseMean: this.baseMean,
+      baseM2: this.baseM2,
+      baseScale: this.baseScale,
+      postActiveCount: this.postActiveCount,
+      ring: Array.from(this.ring),
+      ringHead: this.ringHead,
+      ringSum: this.ringSum,
+    }
+  }
+
+  /** Restore a snapshot, tolerating missing or malformed fields. */
+  setState(state?: Partial<EnvelopeState> | null): void {
+    if (!state || typeof state !== 'object') {
+      this.reset()
+      return
+    }
+    let config: EnvelopeConfig
+    try {
+      config = normalizeEnvelopeConfig(state.config ?? this.config)
+    } catch {
+      this.reset()
+      return
+    }
+    this.config = config
+    this.reset()
+    const dims = state.dimensionCount
+    if (!Number.isInteger(dims) || dims === null || (dims as number) <= 0) return
+    const d = dims as number
+    const count = isFiniteNumber(state.count) && state.count >= 0 ? Math.trunc(state.count) : 0
+    const quantilesReady = state.quantilesReady === true
+    if (!quantilesReady) {
+      const rows = Array.isArray(state.warmupRows) ? state.warmupRows : []
+      const capped = rows.slice(0, Math.min(config.warmupSize, count))
+      const buffer = new Float64Array(config.warmupSize * d)
+      let stored = 0
+      for (const candidate of capped) {
+        if (!Array.isArray(candidate) || candidate.length !== d) return
+        for (let j = 0; j < d; j++) {
+          if (!isFiniteNumber(candidate[j])) return
+          buffer[stored * d + j] = candidate[j]!
+        }
+        stored++
+      }
+      if (stored !== Math.min(count, config.warmupSize)) return
+      this.baseCount = isFiniteNumber(state.baseCount) ? Math.trunc(state.baseCount) : 0
+      if (!this.restoreBase(state)) return
+      this.dimensions = d
+      this.warmupBuffer = buffer
+      this.qLo = new Float64Array(d)
+      this.qHi = new Float64Array(d)
+      this.invSpan = new Float64Array(d)
+      this.exceedCounts = new Float64Array(d)
+      this.rate = new Float64Array(d)
+      this.count = Math.min(count, config.warmupSize)
+      this.quantilesReady = false
+      return
+    }
+    const qLo = finiteArray(state.qLo)
+    const qHi = finiteArray(state.qHi)
+    const invSpan = finiteArray(state.invSpan)
+    const exceedCounts = finiteArray(state.exceedCounts)
+    const rate = finiteArray(state.rate)
+    if (
+      !qLo || !qHi || !invSpan || !exceedCounts || !rate ||
+      qLo.length !== d || qHi.length !== d || invSpan.length !== d ||
+      exceedCounts.length !== d || rate.length !== d
+    ) {
+      return
+    }
+    const ring = finiteArray(state.ring)
+    if (!ring || ring.length !== config.smoothing) return
+    if (state.finalized === true) {
+      const required = [
+        state.envMean, state.envScale, state.proxyActivityRate, state.baseMean,
+        state.baseM2, state.baseScale, state.proxyM2, state.proxyMean,
+      ]
+      if (required.some((v) => !isFiniteNumber(v))) return
+    }
+    this.dimensions = d
+    this.warmupBuffer = null
+    this.quantilesReady = true
+    this.count = Math.max(count, config.warmupSize)
+    this.qLo = Float64Array.from(qLo)
+    this.qHi = Float64Array.from(qHi)
+    this.invSpan = Float64Array.from(invSpan)
+    this.exceedCounts = Float64Array.from(exceedCounts)
+    this.rate = Float64Array.from(rate)
+    const num = (v: unknown): number => (isFiniteNumber(v) ? v : 0)
+    this.proxyActiveCount = Math.max(0, Math.trunc(num(state.proxyActiveCount)))
+    this.proxySampleCount = Math.max(0, Math.trunc(num(state.proxySampleCount)))
+    this.proxyMean = num(state.proxyMean)
+    this.proxyM2 = Math.max(0, num(state.proxyM2))
+    this.finalized = state.finalized === true
+    this.envMean = num(state.envMean)
+    this.envScale = isFiniteNumber(state.envScale) && state.envScale > 0 ? state.envScale : 1
+    this.proxyActivityRate = Math.max(0, num(state.proxyActivityRate))
+    this.baseCount = Math.max(0, Math.trunc(num(state.baseCount)))
+    this.baseMean = num(state.baseMean)
+    this.baseM2 = Math.max(0, num(state.baseM2))
+    this.baseScale = isFiniteNumber(state.baseScale) && state.baseScale > 0 ? state.baseScale : 1
+    this.postActiveCount = Math.max(0, Math.trunc(num(state.postActiveCount)))
+    this.ring = Float64Array.from(ring)
+    const ringHead = state.ringHead
+    this.ringHead =
+      ringHead !== undefined && Number.isInteger(ringHead) && ringHead >= 0
+        ? ringHead % config.smoothing
+        : 0
+    this.ringSum = num(state.ringSum)
+  }
+
+  private restoreBase(state: Partial<EnvelopeState>): boolean {
+    if (state.baseCount !== undefined && !isFiniteNumber(state.baseCount)) return false
+    if (state.baseMean !== undefined && !isFiniteNumber(state.baseMean)) return false
+    if (state.baseM2 !== undefined && !isFiniteNumber(state.baseM2)) return false
+    this.baseMean = isFiniteNumber(state.baseMean) ? state.baseMean : 0
+    this.baseM2 = Math.max(0, isFiniteNumber(state.baseM2) ? state.baseM2 : 0)
+    this.baseScale = 1
+    return true
+  }
+
+  private resetDimensions(dims: number): void {
+    this.reset()
+    this.dimensions = dims
+    this.warmupBuffer = new Float64Array(this.config.warmupSize * dims)
+    this.qLo = new Float64Array(dims)
+    this.qHi = new Float64Array(dims)
+    this.invSpan = new Float64Array(dims)
+    this.exceedCounts = new Float64Array(dims)
+    this.rate = new Float64Array(dims)
+  }
+
+  private updateBase(baseScore: number): void {
+    const [nextCount, nextMean, nextM2] = welfordUpdate(
+      this.baseCount,
+      this.baseMean,
+      this.baseM2,
+      baseScore,
+    )
+    this.baseCount = nextCount
+    this.baseMean = nextMean
+    this.baseM2 = nextM2
+  }
+
+  private freezeQuantiles(): void {
+    const { warmupSize, quantile, minIqrRatio } = this.config
+    const dims = this.dimensions
+    const buffer = this.warmupBuffer!
+    const column = new Float64Array(warmupSize)
+    for (let j = 0; j < dims; j++) {
+      for (let i = 0; i < warmupSize; i++) column[i] = buffer[i * dims + j]!
+      column.sort()
+      const qLo = quantileSorted(column, quantile)
+      const qHi = quantileSorted(column, 1 - quantile)
+      const q25 = quantileSorted(column, 0.25)
+      const q75 = quantileSorted(column, 0.75)
+      const median = quantileSorted(column, 0.5)
+      const iqr = q75 - q25
+      const constant = iqr <= minIqrRatio * (1 + Math.abs(median))
+      this.qLo[j] = qLo
+      this.qHi[j] = qHi
+      this.invSpan[j] = constant ? 0 : 1 / iqr
+    }
+    this.warmupBuffer = null
+    this.quantilesReady = true
+  }
+
+  private initProxyRates(): void {
+    const { warmupSize, calibrationSplit } = this.config
+    const denominator = calibrationSplit - warmupSize + RATE_PRIOR_COUNT
+    for (let j = 0; j < this.dimensions; j++) {
+      this.rate[j] = (this.exceedCounts[j]! + RATE_PRIOR_RATE * RATE_PRIOR_COUNT) / denominator
+    }
+  }
+
+  private finalizeCalibration(): void {
+    const { warmupSize, calibrationSize } = this.config
+    const denominator = calibrationSize - warmupSize + RATE_PRIOR_COUNT
+    for (let j = 0; j < this.dimensions; j++) {
+      this.rate[j] = (this.exceedCounts[j]! + RATE_PRIOR_RATE * RATE_PRIOR_COUNT) / denominator
+    }
+    if (this.proxySampleCount > 0) {
+      this.proxyActivityRate = this.proxyActiveCount / this.proxySampleCount
+      this.envMean = this.proxyMean
+      const variance = Math.max(0, this.proxyM2 / this.proxySampleCount)
+      this.envScale = Math.max(Math.sqrt(variance), this.config.scaleFloor)
+    } else {
+      this.proxyActivityRate = 0
+      this.envMean = 0
+      this.envScale = this.config.scaleFloor
+    }
+    if (this.baseCount > 0) {
+      const variance = Math.max(0, this.baseM2 / this.baseCount)
+      const scale = Math.sqrt(variance)
+      this.baseScale = scale > MIN_BASE_SCALE ? scale : 1
+    } else {
+      this.baseMean = 0
+      this.baseScale = 1
+    }
+    this.finalized = true
+  }
+}

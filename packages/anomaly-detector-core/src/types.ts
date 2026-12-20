@@ -371,6 +371,23 @@ export interface DetectorConfig {
           trendMinHistory?: number
         }
       }
+      /** Cross-channel warmup-envelope fusion tuning for multivariate points. */
+      envelope?: {
+        warmupSize?: number
+        calibrationSize?: number
+        calibrationSplit?: number
+        quantile?: number
+        maxExcess?: number
+        rateScale?: number
+        rateAlpha?: number
+        smoothing?: number
+        activityThreshold?: number
+        activityFloor?: number
+        activityPrior?: number
+        activityPower?: number
+        scaleFloor?: number
+        minIqrRatio?: number
+      }
     }
     attribution?: {
       enabled?: boolean

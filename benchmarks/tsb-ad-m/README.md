@@ -26,13 +26,19 @@ The dataset and the reference repository are **not** vendored here.
   scored and every score stream length matches `pandas` exactly.
 - The public detector's multivariate robust fusion
   (`TrcfDetector.processMultivariateRobust`) runs one fresh causal
-  `RobustResidualDetector` per dimension on the same rows, then combines
-  `score = 0.75 * max(score_i) + 0.25 * mean(score_i)` and
-  `percentile = max(percentile_i)`. `run.mjs` computes this directly
-  (dimension streams are independent, so it is mathematically identical to
-  the public detector path and avoids orthogonal RRCF/attribution work).
-  `TSB_VERIFY_ENGINE=1` checks the first 200 points of the first assigned
-  series against `createDetector()`.
+  `RobustResidualDetector` per dimension on the same rows, combines
+  `baseCombined = 0.75 * max(score_i) + 0.25 * mean(score_i)`, and passes it
+  through the causal `MultivariateEnvelopeChannel`
+  (`DEFAULT_ENVELOPE_CONFIG`: per-dimension 1% tails + IQR span learned on
+  the first 4,096 rows, 16,384-row calibration with 8,192-row provisional
+  split, exceedance-rate EWMA suppression, 16-row evidence smoothing and
+  activity-gated z-space fusion). `percentile = max(percentile_i)` is
+  unchanged. `run.mjs` computes this directly by importing
+  `MultivariateEnvelopeChannel` from the built package (dimension streams are
+  independent, so it is mathematically identical to the public detector path
+  and avoids orthogonal RRCF/attribution work). `TSB_VERIFY_ENGINE=1` checks
+  the first 200 points of the first assigned series against
+  `createDetector()` (max diff <= 1e-9).
 - Raw `score` and causal `percentile` are stored interleaved as little-endian
   Float64 pairs (`[score, percentile]` per row).
 - The official sliding window `find_length_rank(first_feature, rank=1)` is
@@ -71,14 +77,17 @@ All 180 series, official `TSB-AD-M-Eva.csv`, `--verify 3`:
 
 | Metric | Raw `score` | Causal `percentile` |
 |--------|------------:|--------------------:|
-| VUS-PR | **0.386700** | 0.224757 |
-| VUS-ROC | **0.771437** | 0.743657 |
-| AUC-PR | **0.356109** | 0.190539 |
-| AUC-ROC | **0.732792** | 0.700720 |
+| VUS-PR | **0.442530** | 0.224757 |
+| VUS-ROC | **0.836132** | 0.743657 |
+| AUC-PR | **0.414631** | 0.190539 |
+| AUC-ROC | **0.799426** | 0.700720 |
 
-The raw score places 6th among 32 published entries (23 pinned baseline
-columns plus 9 newer leaderboard submissions): behind CHARM_kNN 0.5394,
-AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE 0.4353 and xLSTMAD 0.3923, at
-parity with TSPulse (FT) 0.3866 (+0.0001), and ahead of all 23 pinned
-baseline columns (best CNN 0.3130, lead +0.073716; 97/180 pair wins). Details,
-per-family gaps and validity caveats are in `docs/BENCHMARK.md` §6/§8.
+The raw score places **4th among 32 published entries** (23 pinned baseline
+columns plus 9 newer leaderboard submissions): behind CHARM_kNN 0.5394
+(-0.0969; 74/180 pair wins), AxonAD 0.4954 (-0.0529; 60/180) and CHARM_ZS
+0.4589 (-0.0164; 85/180), and ahead of StreamVAE 0.4353 (+0.0072; 83/180),
+xLSTMAD 0.3923 (+0.0503; 100/180), TSPulse (FT) 0.3866 (+0.0560; 98/180)
+and all 23 pinned baseline columns (best CNN 0.3130, lead +0.1295; 116/180
+pair wins). The causal multivariate envelope lifts raw VUS-PR from 0.3867 to
+0.4425 (+14.4% relative; GHL family 0.0079 -> 0.4353). Details, per-family
+gaps and validity caveats are in `docs/BENCHMARK.md` §6/§8.

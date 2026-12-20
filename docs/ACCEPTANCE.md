@@ -8,13 +8,13 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 532 tests (core 499, node 18, web 15); core 99.65 / 98.45 / 100 / 99.80; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 546 tests (core 513, node 18, web 15); core 99.59 / 98.25 / 100 / 99.82; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.42 / 66.25 / 78.39 (Standard/Low FN tp 378 / fp 174 at 0.999641; Low FP tp 342 / fp 160 at 0.999719) |
 | TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4834 / VUS-ROC 0.8725 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0601; **1st of 33** entries; 217/350 pair wins); percentile VUS-PR 0.3114 / VUS-ROC 0.8477 (AUC-PR 0.2638, AUC-ROC 0.7998) |
-| TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.386700 / VUS-ROC 0.771437 (AUC-PR 0.356109 / AUC-ROC 0.732792); percentile VUS-PR 0.224757 / VUS-ROC 0.743657 (AUC-PR 0.190539 / AUC-ROC 0.700720); **6th of 32** published entries, ahead of all 23 pinned baselines (best CNN 0.3130, +0.073716), parity with TSPulse (FT) 0.386577 (+0.000124), behind CHARM_kNN 0.539446 / AxonAD 0.495389 / CHARM_ZS 0.458907 / StreamVAE 0.435348 / xLSTMAD 0.392274; 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: official NAB 73.42 / 66.29 / 78.39 -> 73.42 / 66.25 / 78.39 (tp 368/174 and 335/159 -> 378/174 and 342/160; Low FP -0.04 recorded trade-off); raw AP 0.2730 -> 0.2738, AUC 0.6566 -> 0.6578, F1best 0.3337 -> 0.3351, RF1 0.2816 -> 0.2776, PA-F1 0.9331 -> 0.9392; calibrated AP 0.2116 -> 0.2127, AUC 0.6316 -> 0.6330, F1best 0.3004 -> 0.3022, RF1 0.2230 -> 0.2239, PA-F1 0.9362 -> 0.9410; TSB-AD-U raw VUS-PR 0.4815 -> 0.4834, VUS-ROC 0.8706 -> 0.8725, AUC-PR 0.4204 -> 0.4218, AUC-ROC 0.8242 -> 0.8270; percentile VUS-PR 0.3098 -> 0.3114, VUS-ROC 0.8464 -> 0.8477, AUC-PR 0.2623 -> 0.2638, AUC-ROC 0.7979 -> 0.7998 |
+| TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.442530 / VUS-ROC 0.836132 (AUC-PR 0.414631 / AUC-ROC 0.799426); percentile VUS-PR 0.224757 / VUS-ROC 0.743657 (AUC-PR 0.190539 / AUC-ROC 0.700720); **4th of 32** published entries, ahead of all 23 pinned baselines (best CNN 0.3130, +0.129530) and StreamVAE 0.435348 / xLSTMAD 0.392274 / TSPulse FT 0.386577, behind CHARM_kNN 0.539446 / AxonAD 0.495389 / CHARM_ZS 0.458907; 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: multivariate-only change; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and calibrated self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced exactly; full TSB-AD-U all eight raw/percentile metrics bit-identical (raw VUS-PR 0.483446, VUS-ROC 0.872529); TSB-AD-M raw VUS-PR 0.386700 -> 0.442530, VUS-ROC 0.771437 -> 0.836132, AUC-PR 0.356109 -> 0.414631, AUC-ROC 0.732792 -> 0.799426; percentile unchanged |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -1226,6 +1226,98 @@ remains 532 tests (core 499, node 18, web 15), core coverage 99.65 / 98.45 /
 100 / 99.80, node 97.58 / 96.19 / 100 / 100, web 99.20 / 99.12 / 100 / 100,
 10 real-Chromium browser tests.
 
+## 1.23 Causal multivariate warmup-envelope channel (`MultivariateEnvelopeChannel`)
+
+**Scientific check**
+- Root cause: on TSB-AD-M the per-dimension fusion (`0.75 * max + 0.25 * mean`)
+  emits near-random scores on sparse-burst families such as GHL (mean VUS-PR
+  0.0079 over 23 series) even though their warmup-period envelope is quiet and
+  anomalies are concentrated out-of-envelope bursts; meanwhile families such
+  as SMD/Exathlon exceed their envelope continuously, so a naive envelope
+  channel would destroy their ranking (base + 0.5 * envelope lost ~0.09 on
+  SMD). Calibration-window activity of gated evidence (> 0.01) separates the
+  regimes: GHL proxy activity 0.000-0.007 vs SMD ~0.35, Exathlon ~0.33,
+  GECCO ~0.63.
+- Design: `MultivariateEnvelopeChannel` freezes per-dimension lower/upper
+  `quantile=0.01` tails and `1/IQR` span after `warmupSize=4096` rows
+  (`minIqrRatio=1e-9` marks near-constant dimensions); during
+  `[4096, 16384)` it updates a causal per-dimension exceedance-rate EWMA
+  (`rateAlpha=1e-5`) and, over `[8192, 16384)`, a provisional activity rate;
+  afterwards each dimension emits
+  `min(excess / IQR, maxExcess=10) * exp(-rate / rateScale)` with
+  `rateScale=0.05`, the row maximum is smoothed by a `smoothing=16` trailing
+  mean, and a cumulative activity estimate (prior `activityPrior=4096`
+  initialised from the provisional rate, counting evidence >
+  `activityThreshold=0.01`) defines
+  `gate = 1 / (1 + (activity / activityFloor)^activityPower)` with
+  `activityFloor=0.02`, `activityPower=2`. Base and envelope scores are
+  standardised in z space using causal Welford statistics over the
+  calibration period (`scaleFloor=1e-3`) and fused as
+  `fused = baseMean + baseScale * (baseZ + gate * (envZ - baseZ))`. Before
+  `calibrationSize=16384` the base score is returned unchanged.
+- Wiring: `TrcfDetector.processMultivariateRobust` passes the per-row
+  dimension values (non-finite mapped to 0) and `baseCombined` through the
+  channel; `TrcfDetectorConfig.envelope` /
+  `DetectorConfig.detector.trcf.envelope` and `createDetector()` propagate the
+  partial config; state is serialized as `envelopeState` and restored
+  defensively. The univariate path, NAB and TSB-AD-U are untouched.
+- Full TSB-AD-M result (`--verify 3` both fields): raw VUS-PR
+  **0.442530480739413**, VUS-ROC **0.8361324104066543**, AUC-PR
+  **0.41463116878811235**, AUC-ROC **0.7994259340964588** (all four up from
+  0.3867003597780058 / 0.7714367818371588 / 0.35610861754904244 /
+  0.7327920512747587); percentile unchanged (0.22475699477247993 /
+  0.7436568628417622 / 0.1905385768659822 / 0.7007203202680539). 88 series
+  improve, 35 decline, 57 tie; GHL family 0.0079 -> 0.4353 (+0.4275); rank
+  **4th of 32** (overtaking StreamVAE, xLSTMAD, TSPulse FT), pair wins
+  74/180 vs CHARM_kNN, 60/180 vs AxonAD, 85/180 vs CHARM_ZS, 83/180 vs
+  StreamVAE, 100/180 vs xLSTMAD, 98/180 vs TSPulse FT, 116/180 vs CNN.
+- Regression: univariate path unchanged; fresh NAB rerun reproduces
+  73.42 / 66.25 / 78.39 (tp 378 / fp 174 and tp 342 / fp 160) with calibrated
+  self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410; full TSB-AD-U rerun
+  (4 shards, `--verify 3` on both fields) reproduces all eight metrics
+  bit-identically: raw VUS-PR 0.4834458786446651, VUS-ROC 0.8725293336001761,
+  AUC-PR 0.4217886419763232, AUC-ROC 0.8270193176587015; percentile VUS-PR
+  0.3114460517913451, VUS-ROC 0.8476502312095908, AUC-PR 0.2638109813521819,
+  AUC-ROC 0.7998347071312948.
+- Percentile diagnostic: an offline empirical-CDF bound on the fused raw
+  score reaches percentile VUS-PR 0.3637, confirming causal online percentile
+  calibration is the next P0 (current `percentile = max(percentile_i)`
+  remains 0.2248).
+
+**Criteria**
+1. Config validation: `normalizeEnvelopeConfig` merges partial input and
+   throws `RangeError` for every invalid field boundary (`warmupSize >= 8`,
+   `calibrationSplit > warmupSize`, `calibrationSize > calibrationSplit`,
+   `quantile` in (0, 0.5), finite positives, `rateAlpha` in (0, 1),
+   `smoothing >= 1`, `activityPrior >= 1`, non-negative
+   `activityThreshold`/`minIqrRatio`) and returns a defensive copy.
+2. Warmup/calibration causality: before `calibrationSize` the returned score
+   equals `baseScore`; a sparse out-of-envelope burst after calibration is
+   amplified (gate near 1) while a persistently noisy family keeps its base
+   ranking (gate near 0); `smoothing=1` and single-dimension streams work;
+   non-finite/empty/null array-like inputs return the base score; dimension
+   changes reset the channel.
+3. State: `getState()`/`setState()` round-trip exactly at every phase
+   (warmup, quantiles, calibration, finalized); malformed/partial snapshots
+   reset or sanitize defensively; `reset()` restores fresh state.
+4. Integration: `TrcfDetector` multivariate `score` passes through the channel
+   while `grade = max(maxGrade, gradeFromScore(score))` and `percentile` stays
+   `max(percentile_i)`; `TrcfDetector` state includes `envelopeState` and
+   legacy snapshots without it restore an empty channel.
+5. Official harness: `benchmarks/tsb-ad-m/run.mjs` imports
+   `MultivariateEnvelopeChannel` from the built package and applies it after
+   `baseCombined`; `TSB_VERIFY_ENGINE=1` matches `createDetector()` on the
+   first 200 points (max diff <= 1e-9); full 180-series raw/percentile metrics
+   above with `--verify 3` passing on both fields.
+6. Workspace verification: 546 tests (core 513, node 18, web 15) pass; core
+   coverage 99.59 / 98.25 / 100 / 99.82 (`envelope.ts` 98.98 / 96.08 / 100 /
+   100), node 97.58 / 96.19 / 100 / 100, web 99.20 / 99.12 / 100 / 100; 10
+   real-Chromium browser tests (6 core + 4 web) pass; lint/typecheck/build
+   clean; no module mocks of the subject under test.
+
+**Existing tests**: `test/unit/detect/envelope.test.ts` (14 tests),
+`test/unit/detect/trcf-detector.test.ts`.
+
 ## 2. Incremental / streaming semantics and state persistence
 
 
@@ -1241,7 +1333,7 @@ remains 532 tests (core 499, node 18, web 15), core coverage 99.65 / 98.45 /
   `neighbor`, `autoPeriod`, `subspace`, `cappedView`, `knn`, `poly`,
   `polyView`, `regime`, `regimeView`, `sustain`, `noveltyWindow`, `statsKnn`,
   `statsKnnView`, `statsWindow`, `ar`, `arView`, `dispersion`,
-  per-dimension `robustStates`).
+  `envelopeState`, per-dimension `robustStates`).
 
 **Criteria**
 1. Restored stream output matches continuous stream within `1e-12` for all

@@ -31,6 +31,11 @@ import {
   type RobustConfigInput,
   type RobustSignal,
 } from './robust.js'
+import {
+  MultivariateEnvelopeChannel,
+  type EnvelopeConfigInput,
+  type EnvelopeState,
+} from './envelope.js'
 
 export interface TrcfDetectorConfig {
   windowSize: number
@@ -45,6 +50,8 @@ export interface TrcfDetectorConfig {
   robust: boolean
   /** Robust detector tuning. */
   robustConfig?: RobustConfigInput
+  /** Cross-channel warmup-envelope fusion tuning for multivariate points. */
+  envelope?: EnvelopeConfigInput
 }
 
 const DEFAULT_CONFIG: TrcfDetectorConfig = {
@@ -67,6 +74,7 @@ interface SerializedState {
   driftState?: unknown
   robustState?: unknown
   robustStates?: Record<string, unknown>
+  envelopeState?: Partial<EnvelopeState> | null
   scoreHistory?: number[]
   lastProcessedTimestamp?: number | null
 }
@@ -95,6 +103,7 @@ export class TrcfDetector implements IDetector {
   private isMultivariate = false
   private robustDetector: RobustResidualDetector
   private robustByDimension = new Map<string, RobustResidualDetector>()
+  private envelopeFusion: MultivariateEnvelopeChannel
   private scoreHistory = new RollingWindow(512)
   private lastProcessedTimestamp: number | null = null
   private recentDimensionPoints: DataPoint[] = []
@@ -108,6 +117,7 @@ export class TrcfDetector implements IDetector {
       ? new DriftDetector(this.config.driftDetector, this.config.driftConfig)
       : null
     this.robustDetector = new RobustResidualDetector(this.config.robustConfig)
+    this.envelopeFusion = new MultivariateEnvelopeChannel(this.config.envelope)
   }
 
   detect(point: DataPoint, context: DataPoint[] = []): DetectionResult {
@@ -127,6 +137,7 @@ export class TrcfDetector implements IDetector {
       driftState: this.driftDetector?.getState() ?? null,
       robustState: this.robustDetector.getState(),
       robustStates,
+      envelopeState: this.envelopeFusion.getState(),
       scoreHistory: this.scoreHistory.values(),
       lastProcessedTimestamp: this.lastProcessedTimestamp,
     }
@@ -170,6 +181,10 @@ export class TrcfDetector implements IDetector {
         }
       }
     }
+    this.envelopeFusion = new MultivariateEnvelopeChannel(this.config.envelope)
+    if (parsed.envelopeState) {
+      this.envelopeFusion.setState(parsed.envelopeState)
+    }
     this.scoreHistory.reset()
     for (const score of parsed.scoreHistory ?? []) this.scoreHistory.push(score)
     this.lastProcessedTimestamp = parsed.lastProcessedTimestamp ?? null
@@ -184,6 +199,7 @@ export class TrcfDetector implements IDetector {
     this.attributor = this.config.attributionEnabled ? new DimensionAttributor() : null
     this.robustDetector = new RobustResidualDetector(this.config.robustConfig)
     this.robustByDimension.clear()
+    this.envelopeFusion = new MultivariateEnvelopeChannel(this.config.envelope)
     this.scoreHistory.reset()
     this.lastProcessedTimestamp = null
     this.recentDimensionPoints = []
@@ -240,6 +256,7 @@ export class TrcfDetector implements IDetector {
       this.isMultivariate = true
       this.recreateDetector()
       this.robustByDimension.clear()
+      this.envelopeFusion = new MultivariateEnvelopeChannel(this.config.envelope)
       for (const name of this.dimensionNames) {
         this.robustByDimension.set(name, new RobustResidualDetector(this.config.robustConfig))
       }
@@ -365,14 +382,19 @@ export class TrcfDetector implements IDetector {
     let maxSeasonalDiffZ = 0
     let period = 0
     const scores: number[] = []
+    const dimensionValues: number[] = []
     for (const name of this.dimensionNames) {
       const value = point.dimensions?.[name]
-      if (typeof value !== 'number' || !Number.isFinite(value)) continue
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        dimensionValues.push(0)
+        continue
+      }
       let det = this.robustByDimension.get(name)
       if (!det) {
         det = new RobustResidualDetector(this.config.robustConfig)
         this.robustByDimension.set(name, det)
       }
+      dimensionValues.push(value)
       const signal = det.update(value, point.timestamp)
       scores.push(signal.score)
       if (signal.score > maxScore) {
@@ -403,7 +425,8 @@ export class TrcfDetector implements IDetector {
       return { score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, windowMeanZ: 0, shapeZ: 0, trendZ: 0, novelty: 0, neighborDistance: 0, subspaceZ: 0, knnScore: 0, polyZ: 0, regimeZ: 0, statsKnnScore: 0, arZ: 0, arQuality: 0, dispersionZ: 0, period }
     }
     const meanScore = scores.reduce((a, b) => a + b, 0) / scores.length
-    const combined = 0.75 * maxScore + 0.25 * meanScore
+    const baseCombined = 0.75 * maxScore + 0.25 * meanScore
+    const combined = this.envelopeFusion.update(dimensionValues, baseCombined)
     return {
       score: combined,
       grade: Math.max(maxGrade, gradeFromScore(combined)),

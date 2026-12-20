@@ -64,7 +64,10 @@ returns synchronously:
   full anchor), a causal anchored dispersion-collapse channel
   (`DispersionShiftChannel`: trailing log-standard-deviation against a frozen
   warmup anchor, one-sided collapse evidence, provisional half-warmup anchor),
-  gated capped-collective / kNN-novelty /
+  a causal multivariate warmup-envelope channel (`MultivariateEnvelopeChannel`:
+  per-dimension 1% quantile envelopes, causal exceedance-rate EWMA
+  suppression, 16-row smoothing and activity-gated z-space fusion on the
+  multivariate path), gated capped-collective / kNN-novelty /
   polynomial-residual / regime-shift scoring views, a causal sustained
   evidence envelope (`sustainView.window=24`, max of the instantaneous score
   and its trailing 24-point mean), a corroborated sparse-novelty promotion
@@ -122,14 +125,16 @@ returns synchronously:
   eight metrics up)
 - **TSB-AD-M multivariate evaluation** — full 180-series split (19,588,816
   rows, 245,823,278 feature-cell updates, 2-248 dimensions) scored strictly
-  causally with one fresh `RobustResidualDetector` per dimension and the
-  public multivariate fusion (`0.75 * max + 0.25 * mean` score,
-  `max` percentile): raw VUS-PR **0.3867**, VUS-ROC 0.7714, AUC-PR 0.3561,
-  AUC-ROC 0.7328; causal percentile VUS-PR 0.2248, VUS-ROC 0.7437, AUC-PR
-  0.1905, AUC-ROC 0.7007; **6th of 32 published entries**, ahead of all 23
-  pinned baselines (best CNN 0.3130, +0.0737) and at parity with TSPulse (FT)
-  0.3866, behind CHARM_kNN 0.5394, AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE
-  0.4353 and xLSTMAD 0.3923 (`benchmarks/tsb-ad-m/`, `--verify 3`)
+  causally with one fresh `RobustResidualDetector` per dimension, fused as
+  `0.75 * max + 0.25 * mean` then passed through the causal
+  `MultivariateEnvelopeChannel` (`max` percentile unchanged): raw VUS-PR
+  **0.4425**, VUS-ROC 0.8361, AUC-PR 0.4146, AUC-ROC 0.7994 (up from
+  0.3867 / 0.7714 / 0.3561 / 0.7328; GHL family 0.0079 -> 0.4353); causal
+  percentile VUS-PR 0.2248, VUS-ROC 0.7437, AUC-PR 0.1905, AUC-ROC 0.7007;
+  **4th of 32 published entries**, ahead of all 23 pinned baselines (best CNN
+  0.3130, +0.1295) and StreamVAE (0.4353) / xLSTMAD (0.3923) / TSPulse FT
+  (0.3866), behind CHARM_kNN 0.5394, AxonAD 0.4954 and CHARM_ZS 0.4589
+  (`benchmarks/tsb-ad-m/`, `--verify 3`)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -151,11 +156,11 @@ returns synchronously:
 | NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 |
 | NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 |
 | TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4834 / 0.8725** (leader Sub-PCA 0.4234, lead +0.0601; **1st of 33 entries**; causal percentile VUS-PR / VUS-ROC 0.3114 / 0.8477, AUC-PR/AUC-ROC 0.2638 / 0.7998) |
-| TSB-AD-M (180 series, 19.59M rows, 245.8M cell updates) raw VUS-PR / VUS-ROC | **0.3867 / 0.7714** (AUC-PR 0.3561 / AUC-ROC 0.7328; **6th of 32 published entries**; ahead of all 23 pinned baselines, best CNN 0.3130; parity with TSPulse FT 0.3866; behind CHARM_kNN 0.5394 / AxonAD 0.4954 / CHARM_ZS 0.4589 / StreamVAE 0.4353 / xLSTMAD 0.3923; causal percentile VUS-PR / VUS-ROC 0.2248 / 0.7437, AUC-PR/AUC-ROC 0.1905 / 0.7007) |
-| Unit tests | 532 tests across 3 packages (core 499, node 18, web 15), zero module mocks of SUT |
-| Coverage (core) | 99.65% stmts / 98.45% branch / 100% funcs / 99.80% lines |
-| Browser tests | 10 tests in real headless Chromium |
-| Performance | ~0.202 ms/point (NAB harness, 73.8 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m42s scan wall (9m09s including `--verify 3` raw + percentile evaluations); TSB-AD-M 245.8M cell updates in 5 shards, 65.8 min wall on 4 vCPUs (~35 s per field evaluation) |
+| TSB-AD-M (180 series, 19.59M rows, 245.8M cell updates) raw VUS-PR / VUS-ROC | **0.4425 / 0.8361** (AUC-PR 0.4146 / AUC-ROC 0.7994; **4th of 32 published entries**; ahead of all 23 pinned baselines, best CNN 0.3130; ahead of StreamVAE 0.4353 / xLSTMAD 0.3923 / TSPulse FT 0.3866; behind CHARM_kNN 0.5394 / AxonAD 0.4954 / CHARM_ZS 0.4589; causal percentile VUS-PR / VUS-ROC 0.2248 / 0.7437, AUC-PR/AUC-ROC 0.1905 / 0.7007) |
+| Unit tests | 546 tests across 3 packages (core 513, node 18, web 15), zero module mocks of SUT |
+| Coverage (core) | 99.59% stmts / 98.25% branch / 100% funcs / 99.82% lines |
+| Browser tests | 10 tests in real headless Chromium (6 core + 4 web) |
+| Performance | ~0.202 ms/point (NAB harness, 73.8 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m42s scan wall (9m09s including `--verify 3` raw + percentile evaluations); TSB-AD-M 245.8M cell updates in 5 shards, 73.2 min wall on 4 vCPUs (~35 s per field evaluation) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md),
@@ -181,7 +186,8 @@ anomaly-detector/
 │   │   │   │                      # ShapeNeighborChannel, SubspaceResidualChannel,
 │   │   │   │                      # MultiScaleKnnChannel, PolynomialResidualChannel,
 │   │   │   │                      # AnchoredRegimeChannel, WindowStatsKnnChannel,
-│   │   │   │                      # DispersionShiftChannel, PrototypeNoveltyEnsemble,
+│   │   │   │                      # DispersionShiftChannel, MultivariateEnvelopeChannel,
+│   │   │   │                      # PrototypeNoveltyEnsemble,
 │   │   │   │                      # AutoPeriodEstimator,
 │   │   │   │                      # Attribution, Drift
 │   │   │   ├── forecast/         # AnofoxForecaster + Browser adapter + AutoModelSelector
