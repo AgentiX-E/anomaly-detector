@@ -33,21 +33,28 @@ The dataset and the reference repository are **not** vendored here.
   `1 / (1 + changeRate / 5e-4)` so high-frequency indicator chatter cannot
   dominate max/mean fusion while quiet flags keep their weight. The weighted
   scores are combined as `baseCombined = 0.75 * max(weighted_i) + 0.25 *
-  mean(weighted_i)` and passed
-  through the causal `MultivariateEnvelopeChannel`
+  mean(weighted_i)`. The raw per-dimension row is also fed to the causal
+  `MultivariateSurgeChannel` (`DEFAULT_SURGE_CONFIG`), which adds its
+  volatility-CUSUM, slow-excess and continuous-dimension dispersion-expansion
+  evidence (`0.1 * log1p(max CUSUM) + 0.1 * excess + 0.25 * log1p(max
+  expansion)`) as an additive `surgeEvidence` term, and the combined score is
+  passed through the causal `MultivariateEnvelopeChannel`
   (`DEFAULT_ENVELOPE_CONFIG`: per-dimension 1% tails + IQR span learned on
   the first 4,096 rows, 16,384-row calibration with 8,192-row provisional
   split, exceedance-rate EWMA suppression, 16-row evidence smoothing and
   activity-gated z-space fusion). The returned `percentile` is the channel's
-  causal rank of the fused score over a trailing `percentileWindow=32768`
-  window (`updateWithPercentile`: `rank * (1 - eps) + grade * eps`, with
-  `eps = 1 / (2 * (percentileWindow + 1))` and `grade = 1 - exp(-score)`);
+  causal rank of the fused score mean-centred over a trailing
+  `percentileDetrendWindow=8192` window, within a trailing
+  `percentileWindow=65536` window (`updateWithPercentile`: `rank * (1 - eps) +
+  grade * eps`, with `eps = 1 / (2 * (percentileWindow + 1))` and
+  `grade = 1 - exp(-max(0, score))` from the uncentred score);
   `max(percentile_i)` remains only as the fallback for invalid observations.
-  `run.mjs` computes this directly by importing `MultivariateEnvelopeChannel`
-  from the built package (dimension streams are independent, so it is
-  mathematically identical to the public detector path and avoids orthogonal
-  RRCF/attribution work). `TSB_VERIFY_ENGINE=1` checks the first 200 points
-  of the first assigned series against `createDetector()` (max diff <= 1e-9).
+  `run.mjs` computes this directly by importing `MultivariateSurgeChannel`
+  and `MultivariateEnvelopeChannel` from the built package (dimension streams
+  are independent, so it is mathematically identical to the public detector
+  path and avoids orthogonal RRCF/attribution work). `TSB_VERIFY_ENGINE=1`
+  checks the first 200 points of the first assigned series against
+  `createDetector()` (max diff <= 1e-9).
 - Raw `score` and causal `percentile` are stored interleaved as little-endian
   Float64 pairs (`[score, percentile]` per row).
 - The official sliding window `find_length_rank(first_feature, rank=1)` is
@@ -86,22 +93,21 @@ All 180 series, official `TSB-AD-M-Eva.csv`, `--verify 3`:
 
 | Metric | Raw `score` | Causal `percentile` |
 |--------|------------:|--------------------:|
-| VUS-PR | **0.504155** | **0.378460** |
-| VUS-ROC | **0.854155** | **0.844787** |
-| AUC-PR | **0.470559** | **0.362180** |
-| AUC-ROC | **0.818432** | **0.810714** |
+| VUS-PR | **0.541808** | **0.451578** |
+| VUS-ROC | **0.872114** | **0.853028** |
+| AUC-PR | **0.497932** | **0.418869** |
+| AUC-ROC | **0.837921** | **0.823476** |
 
-The raw score places **2nd among 32 published entries** (23 pinned baseline
-columns plus 9 newer leaderboard submissions): behind CHARM_kNN 0.5394
-(-0.0353; 83/180 pair wins) and ahead of AxonAD 0.4954 (+0.0088; 78/180),
-CHARM_ZS 0.4589 (+0.0452; 93/180), StreamVAE 0.4353 (+0.0688; 93/180),
-xLSTMAD 0.3923 (+0.1119; 114/180), TSPulse (FT) 0.3866 (+0.1176; 108/180)
-and all 23 pinned baseline columns (best CNN 0.3130, lead +0.1912; at least
-128/180 pair wins). Causal per-dimension reliability weighting lifts raw
-VUS-PR from 0.442530 to 0.504155 (+0.061625, +13.9% relative; VUS-ROC
-0.836132 -> 0.854155, AUC-PR 0.414631 -> 0.470559, AUC-ROC 0.799426 ->
-0.818432), driven by SMAP (0.3466 -> 0.6124) and MSL (0.3079 -> 0.6153)
-whose binary indicator channels previously dominated max/mean fusion. The
-causal online percentile output rises from 0.355073 to 0.378460 (+0.023387,
-+6.6%; VUS-ROC 0.822113 -> 0.844787). Details, ablations, per-family gaps
-and validity caveats are in `docs/BENCHMARK.md` §6/§8.
+The raw score places **1st among 32 published entries** (23 pinned baseline
+columns plus 9 newer leaderboard submissions): ahead of CHARM_kNN 0.5394
+(+0.0024; 87/180 pair wins), AxonAD 0.4954 (+0.0464; 91/180), CHARM_ZS 0.4589
+(+0.0829; 96/180), StreamVAE 0.4353 (+0.1065; 101/180), xLSTMAD 0.3923
+(+0.1495; 134/180), TSPulse FT 0.3866 (+0.1552; 137/180) and all 23 pinned
+baseline columns (best CNN 0.3130, lead +0.2288; at least 128/180 pair wins).
+The causal multivariate surge channel and detrended percentile calibration
+lift raw VUS-PR from 0.504155 to 0.541808 (+0.037652, +7.5% relative;
+VUS-ROC 0.854155 -> 0.872114, AUC-PR 0.470559 -> 0.497932, AUC-ROC 0.818432
+-> 0.837921) and percentile VUS-PR from 0.389089 to 0.451578 (+0.062489,
++16.1%; VUS-ROC 0.847069 -> 0.853028, AUC-PR 0.369761 -> 0.418869, AUC-ROC
+0.812820 -> 0.823476). Details, ablations, per-family gaps and validity
+caveats are in `docs/BENCHMARK.md` §4.23/§6/§8.

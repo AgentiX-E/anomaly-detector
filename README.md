@@ -72,8 +72,12 @@ returns synchronously:
   multivariate warmup-envelope channel (`MultivariateEnvelopeChannel`:
   per-dimension 1% quantile envelopes, causal exceedance-rate EWMA
   suppression, 16-row smoothing and activity-gated z-space fusion on the
-  multivariate path, plus a causal percentile rank of the fused score over a
-  trailing `percentileWindow=65536` window), gated capped-collective / kNN-novelty /
+  multivariate path, plus a causal percentile rank of the mean-centred fused
+  score over a trailing `percentileWindow=65536` window after
+  `percentileDetrendWindow=8192` centring), a causal multivariate surge
+  channel (`MultivariateSurgeChannel`: volatility-CUSUM, slow-baseline excess
+  and continuous-dimension anchored dispersion-expansion evidence summed into
+  the fused score), gated capped-collective / kNN-novelty /
   polynomial-residual / regime-shift scoring views, a causal sustained
   evidence envelope (`sustainView.window=24`, max of the instantaneous score
   and its trailing 24-point mean), a corroborated sparse-novelty promotion
@@ -136,21 +140,21 @@ returns synchronously:
   (continuous channels with >=3 observed values keep weight 1; binary
   channels are scaled by `1 / (1 + changeRate / 5e-4)` so routine indicator
   chatter cannot dominate fusion while quiet flags keep weight), fused as
-  `0.75 * max + 0.25 * mean` then passed through the causal
+  `0.75 * max + 0.25 * mean`, combined with the causal
+  `MultivariateSurgeChannel` evidence (volatility CUSUM + slow excess +
+  continuous-dimension anchored expansion) and passed through the causal
   `MultivariateEnvelopeChannel` (including `updateWithPercentile`,
-  `percentileWindow=65536`): raw VUS-PR **0.5042** (0.504155), VUS-ROC
-  0.8542, AUC-PR 0.4706, AUC-ROC 0.8184 (up from 0.4425 / 0.8361 / 0.4146 /
-  0.7994; SMAP 0.3466 -> 0.6124, MSL 0.3079 -> 0.6153, OPPORTUNITY 0.1490 ->
-  0.1599, SWaT 0.2037 -> 0.2081, Genesis 0.0085 -> 0.0243); causal
-  percentile VUS-PR **0.3891**, VUS-ROC 0.8471, AUC-PR 0.3698, AUC-ROC
-  0.8128 (from 0.3551 / 0.8221 / 0.3384 / 0.7850; SMAP 0.2572 -> 0.3462,
-  MSL 0.1811 -> 0.3064; the 32768 -> 65536 percentile-window extension adds
-  +0.0106 with raw output bit-identical); **2nd of 32 published entries**,
-  ahead of AxonAD
-  0.4954 (+0.0088; 78/180 pair wins), CHARM_ZS 0.4589, StreamVAE 0.4353,
-  xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned baselines (best CNN
-  0.3130, +0.1912; at least 128/180 pair wins), behind only CHARM_kNN 0.5394
-  (-0.0353; 83/180) (`benchmarks/tsb-ad-m/`, `--verify 3`)
+  `percentileWindow=65536` with `percentileDetrendWindow=8192` centring):
+  raw VUS-PR **0.5418** (0.541808), VUS-ROC 0.8721, AUC-PR 0.4979, AUC-ROC
+  0.8379 (up from 0.5042 / 0.8542 / 0.4706 / 0.8184; SVDB 0.3060 -> 0.4603,
+  MSL 0.6153 -> 0.6507, SMD 0.4664 -> 0.4940); causal percentile VUS-PR
+  **0.4516**, VUS-ROC 0.8530, AUC-PR 0.4189, AUC-ROC 0.8235 (from 0.3891 /
+  0.8471 / 0.3698 / 0.8128; PSM +0.1362, SVDB +0.1305, SMAP +0.1264 family
+  moves); **1st of 32 published entries**, ahead of CHARM_kNN 0.5394 (+0.0024;
+  87/180 pair wins), AxonAD 0.4954 (+0.0464; 91/180), CHARM_ZS 0.4589,
+  StreamVAE 0.4353, xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned
+  baselines (best CNN 0.3130, +0.2288; at least 128/180 pair wins)
+  (`benchmarks/tsb-ad-m/`, `--verify 3`)
 - **Multivariate attribution** — leave-one-out Shapley decomposition
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
@@ -172,11 +176,11 @@ returns synchronously:
 | NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 |
 | NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 |
 | TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4834 / 0.8725** (leader Sub-PCA 0.4234, lead +0.0601; **1st of 33 entries**; causal percentile VUS-PR / VUS-ROC 0.3114 / 0.8477, AUC-PR/AUC-ROC 0.2638 / 0.7998) |
-| TSB-AD-M (180 series, 19.59M rows, 245.8M cell updates) raw VUS-PR / VUS-ROC | **0.5042 / 0.8542** (AUC-PR 0.4706 / AUC-ROC 0.8184; **2nd of 32 published entries**; ahead of AxonAD 0.4954, all 23 pinned baselines (best CNN 0.3130) and StreamVAE 0.4353 / xLSTMAD 0.3923 / TSPulse FT 0.3866; behind only CHARM_kNN 0.5394; causal percentile VUS-PR / VUS-ROC **0.3891 / 0.8471**, AUC-PR/AUC-ROC 0.3698 / 0.8128) |
-| Unit tests | 569 tests across 3 packages (core 536, node 18, web 15), zero module mocks of SUT |
-| Coverage (core) | 99.6% stmts / 98.29% branch / 100% funcs / 99.82% lines |
+| TSB-AD-M (180 series, 19.59M rows, 245.8M cell updates) raw VUS-PR / VUS-ROC | **0.5418 / 0.8721** (AUC-PR 0.4979 / AUC-ROC 0.8379; **1st of 32 published entries**; ahead of CHARM_kNN 0.5394 (+0.0024; 87/180), AxonAD 0.4954, all 23 pinned baselines (best CNN 0.3130) and StreamVAE 0.4353 / xLSTMAD 0.3923 / TSPulse FT 0.3866; causal percentile VUS-PR / VUS-ROC **0.4516 / 0.8530**, AUC-PR/AUC-ROC 0.4189 / 0.8235) |
+| Unit tests | 586 tests across 3 packages (core 553, node 18, web 15), zero module mocks of SUT |
+| Coverage (core) | 99.63% stmts / 98.48% branch / 100% funcs / 99.83% lines |
 | Browser tests | 10 tests in real headless Chromium (6 core + 4 web) |
-| Performance | ~0.202 ms/point (NAB harness, 73.8 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m42s scan wall (9m09s including `--verify 3` raw + percentile evaluations); TSB-AD-M 245.8M cell updates in 5 shards, 71.8 min wall (slowest shard 4,305.7 s; ~40 s per field evaluation; 256 KiB percentile ring) |
+| Performance | ~0.202 ms/point (NAB harness, 73.8 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m42s scan wall (9m09s including `--verify 3` raw + percentile evaluations); TSB-AD-M 245.8M cell updates in 5 shards, 74.4 min wall (slowest shard 4,464.8 s; 41 s + 40 s evaluations; 512 KiB percentile ring + 64 KiB detrend ring + ~17.2 KiB/dimension surge rings) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md),
@@ -203,7 +207,7 @@ anomaly-detector/
 │   │   │   │                      # MultiScaleKnnChannel, PolynomialResidualChannel,
 │   │   │   │                      # AnchoredRegimeChannel, WindowStatsKnnChannel,
 │   │   │   │                      # DispersionShiftChannel, MultivariateEnvelopeChannel,
-│   │   │   │                      # PrototypeNoveltyEnsemble,
+│   │   │   │                      # MultivariateSurgeChannel, PrototypeNoveltyEnsemble,
 │   │   │   │                      # AutoPeriodEstimator,
 │   │   │   │                      # Attribution, Drift
 │   │   │   ├── forecast/         # AnofoxForecaster + Browser adapter + AutoModelSelector

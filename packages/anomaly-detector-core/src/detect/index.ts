@@ -110,6 +110,18 @@ export {
   normalizeEnvelopeConfig,
   DEFAULT_ENVELOPE_CONFIG,
 } from './envelope.js'
+export {
+  MultivariateSurgeChannel,
+  normalizeSurgeConfig,
+  DEFAULT_SURGE_CONFIG,
+} from './surge.js'
+export type {
+  MultivariateSurgeConfig,
+  MultivariateSurgeConfigInput,
+  SurgeDimensionState,
+  MultivariateSurgeState,
+  SurgeEvidence,
+} from './surge.js'
 export type {
   EnvelopeConfig,
   EnvelopeConfigInput,

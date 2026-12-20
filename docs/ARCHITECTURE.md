@@ -48,7 +48,8 @@ core/src/
 │   ├── poly.ts            PolynomialResidualChannel (causal local polynomial residual)
 │   ├── regime.ts          AnchoredRegimeChannel (frozen warmup window-mean anchor)
 │   ├── dispersion.ts      DispersionShiftChannel (anchored one-sided log-dispersion collapse)
-│   ├── envelope.ts        MultivariateEnvelopeChannel (causal warmup envelope, activity-gated fusion + fused-score percentile rank)
+│   ├── envelope.ts        MultivariateEnvelopeChannel (causal warmup envelope, activity-gated fusion + detrended fused-score percentile rank)
+│   ├── surge.ts           MultivariateSurgeChannel (causal multivariate dispersion/CUSUM surge evidence)
 │   ├── reliability.ts     DimensionReliability (causal per-dimension binary-chatter weighting)
 │   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
@@ -280,7 +281,30 @@ core/src/
      `rank * (1 - eps) + grade * eps` (`eps = 1 / (2 * (percentileWindow + 1))`,
      `grade = 1 - exp(-score)`) through `updateWithPercentile`, replacing the
      per-dimension maximum percentile; the window serialises as
-     `percentileValues` and is restored defensively;
+     `percentileValues` and is restored defensively. The fused score is
+     mean-centred over a trailing `percentileDetrendWindow=8192` ring
+     (`scoreMeanRing`/`scoreMeanSum`) before the percentile rank, while the
+     saturating `grade = 1 - exp(-score)` tie-break still uses the raw fused
+     score; an additive `surgeEvidence` argument is added to the fused score
+     before both the envelope statistics and the percentile window;
+   - **multivariate surge channel** (`MultivariateSurgeChannel`, multivariate
+     path only): a strictly causal, training-free fast channel summed into the
+     fused score (`DEFAULT_SURGE_CONFIG`: `dispersionWindow=64`,
+     `standardizeWindow=2048`, `standardizeFloor=0.05`, `clip=5`,
+     `cusumAllowance=0.25`, `baselineWindow=4096`, `expansionWindow=32`,
+     `expansionWarmup=1024`, `expansionMinDeviation=0.5`, weights
+     `cusumWeight=0.1`, `excessWeight=0.1`, `expansionWeight=0.25`). Per
+     dimension it keeps four bounded rings and computes numerically stable
+     `centeredVariance` relative to the oldest ring value (avoiding
+     catastrophic cancellation on flat windows); the 64-window `logStd` is
+     z-standardised against a 2048-sample trailing mean/std, clipped to
+     `+/-5`, and fed to a one-sided CUSUM `max(0, cusum + z - 0.25)`. A second
+     term anchors the 32-window `logStd` against the robust median/MAD anchor
+     frozen at `expansionWarmup=1024` samples, contributing positive
+     `(logStd - center) / scale - 0.5` only for continuous dimensions (three
+     or more distinct values). Writing `x = log1p(max_cusum)` over dimensions
+     and `expansion = log1p(max_expansion)`, the emitted evidence is
+     `0.1 * x + 0.1 * max(0, x - mean_4096(x)) + 0.25 * expansion`;
    - warmup ramp `min(1, count / (period ? Math.min(period, minHistory) : minHistory))`;
    - `linearTotal = sum(w_i * log1p(z_i)) + sum(w_c * c)` with no hard cap
      (`novelty` is bounded in `[0, 1]`, `neighbor` is a non-negative
@@ -314,9 +338,9 @@ prototype-novelty ensemble memory, sustained evidence ring, novelty
 percentile window, window-statistics kNN channel and stats percentile window,
 causal RLS AR residual channel and anchored dispersion-collapse channel
 window/warmup/anchor state, the multivariate `envelopeState` snapshot,
-per-dimension `reliabilityStates`, plus the capped-view, kNN-view,
-polynomial-view, regime-view, sustain-view, novelty-view, stats-kNN,
-stats-kNN-view, AR, AR-view and dispersion configs)
+`surgeState`, per-dimension `reliabilityStates`, plus the capped-view,
+kNN-view, polynomial-view, regime-view, sustain-view, novelty-view,
+stats-kNN, stats-kNN-view, AR, AR-view, dispersion and surge configs)
 and calibration parameters with schema version checks and backward-compatible
 fallbacks.
 
@@ -350,24 +374,25 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 569 tests across 3 packages (core 536, node 18, web 15),
+- **Unit**: 586 tests across 3 packages (core 553, node 18, web 15),
   no module mocking of the code under test (DI seams only)
 - **Browser**: 10 tests in real headless Chromium (Playwright; 6 core + 4 web)
   covering detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.6% stmts / 98.29% branch / 100% funcs / 99.82% lines
-  (`dispersion.ts` 100 / 96.18 / 100 / 100, `envelope.ts` 99.04 / 96.31 /
-  100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100
-  (gate: >=95% per dimension per package)
+- **Coverage**: core 99.63% stmts / 98.48% branch / 100% funcs / 99.83% lines
+  (`surge.ts` 100 / 100 / 100 / 100, `dispersion.ts` 100 / 96.18 / 100 / 100,
+  `envelope.ts` 99.14 / 97.33 / 100 / 100); node 97.58 / 96.19 / 100 / 100;
+  web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.25 / 78.39),
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
-  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5042 / VUS-ROC
-  0.8542, causal percentile VUS-PR 0.3891 / VUS-ROC 0.8471; rank 2/32;
+  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5418 / VUS-ROC
+  0.8721, causal percentile VUS-PR 0.4516 / VUS-ROC 0.8530; rank 1/32;
   per-dimension `RobustResidualDetector` weighted by causal
-  `DimensionReliability`, fused by `0.75 * max + 0.25 * mean` then
-  `MultivariateEnvelopeChannel`, with `updateWithPercentile` over a
-  65,536-sample trailing window)
+  `DimensionReliability`, fused by `0.75 * max + 0.25 * mean` plus
+  `MultivariateSurgeChannel` evidence, then `MultivariateEnvelopeChannel`,
+  with `updateWithPercentile` over a 65,536-sample trailing window after
+  8,192-sample mean centring)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

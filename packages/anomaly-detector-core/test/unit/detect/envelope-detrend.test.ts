@@ -1,0 +1,203 @@
+/**
+ * Detrended causal percentile and surge-evidence fusion in the multivariate
+ * envelope channel, plus TrcfDetector / engine configuration wiring.
+ */
+import { describe, it, expect } from 'vitest'
+import {
+  DEFAULT_ENVELOPE_CONFIG,
+  MultivariateEnvelopeChannel,
+  normalizeEnvelopeConfig,
+  type EnvelopeConfigInput,
+} from '../../../src/detect/envelope.js'
+import { TrcfDetector } from '../../../src/detect/index.js'
+import { createDetector } from '../../../src/index.js'
+
+const SMALL: EnvelopeConfigInput = {
+  warmupSize: 8,
+  calibrationSplit: 12,
+  calibrationSize: 16,
+  smoothing: 2,
+  activityThreshold: 0.01,
+  activityFloor: 0.05,
+  activityPrior: 4,
+  activityPower: 2,
+  scaleFloor: 1e-3,
+  maxExcess: 10,
+  quantile: 0.01,
+  rateAlpha: 0.01,
+  rateScale: 0.05,
+  minIqrRatio: 1e-9,
+  percentileWindow: 32,
+  percentileDetrendWindow: 2,
+}
+
+const SURGE = {
+  dispersionWindow: 4,
+  standardizeWindow: 4,
+  standardizeFloor: 0.05,
+  clip: 5,
+  cusumAllowance: 0.25,
+  cusumWeight: 0.1,
+  baselineWindow: 4,
+  excessWeight: 0.1,
+  expansionWindow: 4,
+  expansionWarmup: 12,
+  expansionMinDeviation: 0.5,
+  expansionWeight: 0.25,
+}
+
+describe('detrended multivariate envelope percentiles', () => {
+  it('exposes the detrend window default and validates its range', () => {
+    expect(DEFAULT_ENVELOPE_CONFIG.percentileDetrendWindow).toBe(8192)
+    expect(normalizeEnvelopeConfig({ percentileDetrendWindow: 64 }).percentileDetrendWindow).toBe(64)
+    expect(normalizeEnvelopeConfig({ percentileDetrendWindow: 2 }).percentileDetrendWindow).toBe(2)
+    expect(() => normalizeEnvelopeConfig({ percentileDetrendWindow: 1 })).toThrow(RangeError)
+    expect(() => normalizeEnvelopeConfig({ percentileDetrendWindow: 2.5 })).toThrow(RangeError)
+    expect(() => normalizeEnvelopeConfig({ percentileDetrendWindow: Number.NaN })).toThrow(
+      RangeError,
+    )
+  })
+
+  it('ranks the trailing-mean-centred score while grading the raw score', () => {
+    const channel = new MultivariateEnvelopeChannel(SMALL)
+    const eps = 1 / (2 * (32 + 1))
+    const grade = 1 - Math.exp(-1)
+    const first = channel.updateWithPercentile([1], 1, 0)
+    expect(first.score).toBe(1)
+    expect(first.percentile).toBeCloseTo(1 * (1 - eps) + grade * eps, 12)
+    const second = channel.updateWithPercentile([1], 1, 0)
+    expect(second.percentile).toBeCloseTo(0.75 * (1 - eps) + grade * eps, 12)
+    const third = channel.updateWithPercentile([1], 1, 0)
+    expect(third.percentile).toBeCloseTo((2 / 3) * (1 - eps) + grade * eps, 12)
+    const burst = channel.updateWithPercentile([1], 10, 0)
+    expect(burst.score).toBe(10)
+    expect(burst.percentile).toBeGreaterThan(0.9)
+    const drop = channel.updateWithPercentile([1], -10, 0)
+    expect(drop.score).toBe(-10)
+    expect(drop.percentile).toBeCloseTo(0.2 * (1 - eps), 12)
+  })
+
+  it('adds finite surge evidence after envelope fusion and ignores non-finite values', () => {
+    const plain = new MultivariateEnvelopeChannel(SMALL)
+    const shifted = new MultivariateEnvelopeChannel(SMALL)
+    for (let i = 0; i < 24; i++) {
+      const row = [Math.sin(i / 2), 2 * Math.cos(i / 3)]
+      const base = 1 + (i % 5)
+      const surge = i === 10 || i % 2 === 1 ? 0.25 : 0
+      const a = plain.updateWithPercentile(row, base, 0)
+      const b = shifted.updateWithPercentile(row, base, 0, surge)
+      if (i < 8 || i === 10) expect(b.score - a.score).toBeCloseTo(surge, 12)
+      expect(b.percentile).toBeGreaterThanOrEqual(0)
+      expect(b.percentile).toBeLessThanOrEqual(1)
+    }
+    const direct = new MultivariateEnvelopeChannel(SMALL)
+    const withSurge = new MultivariateEnvelopeChannel(SMALL)
+    expect(withSurge.updateWithPercentile([1], 2, 0.3, 0.5)).toEqual(
+      direct.updateWithPercentile([1], 2.5, 0.3),
+    )
+    const ignored = new MultivariateEnvelopeChannel(SMALL)
+    expect(ignored.updateWithPercentile([1], 2, 0.3, Number.NaN)).toEqual(
+      new MultivariateEnvelopeChannel(SMALL).updateWithPercentile([1], 2, 0.3),
+    )
+    expect(new MultivariateEnvelopeChannel(SMALL).updateWithPercentile([1], Number.NaN, 0.2, 5)).toEqual(
+      { score: 0, percentile: 0.2 },
+    )
+  })
+
+  it('round-trips the score centring ring and tolerates malformed snapshots', () => {
+    const channel = new MultivariateEnvelopeChannel(SMALL)
+    for (let i = 0; i < 20; i++) {
+      channel.updateWithPercentile([10 * Math.sin(i / 2), i % 2], 1 + (i % 4), 0)
+    }
+    const snapshot = channel.getState()
+    expect(snapshot.scoreMeanRing).toHaveLength(2)
+    expect(Number.isFinite(snapshot.scoreMeanSum)).toBe(true)
+    const restored = new MultivariateEnvelopeChannel(SMALL)
+    restored.setState(snapshot)
+    const a = channel.updateWithPercentile([3, 1], 2.5, 0)
+    const b = restored.updateWithPercentile([3, 1], 2.5, 0)
+    expect(b.score).toBe(a.score)
+    expect(b.percentile).toBeCloseTo(a.percentile, 12)
+    channel.reset()
+    expect(channel.getState().scoreMeanRing).toEqual([])
+    expect(channel.getState().scoreMeanSum).toBe(0)
+
+    const malformed = new MultivariateEnvelopeChannel(SMALL)
+    malformed.setState({
+      ...snapshot,
+      scoreMeanRing: 'bad' as never,
+      scoreMeanSum: Number.NaN,
+    })
+    expect(malformed.getState().scoreMeanRing).toEqual([])
+    expect(malformed.getState().scoreMeanSum).toBe(0)
+    malformed.setState({
+      ...snapshot,
+      scoreMeanRing: [1, Number.NaN, 2, 3],
+      scoreMeanSum: undefined,
+    })
+    expect(malformed.getState().scoreMeanRing).toEqual([2, 3])
+    expect(malformed.getState().scoreMeanSum).toBe(5)
+    malformed.setState({
+      ...snapshot,
+      scoreMeanRing: [1, 2, 3, 4, 5],
+      scoreMeanSum: 15,
+    })
+    expect(malformed.getState().scoreMeanRing).toEqual([4, 5])
+    expect(malformed.getState().scoreMeanSum).toBe(15)
+  })
+
+  it('wires surge evidence through TrcfDetector and createDetector', () => {
+    const config = {
+      envelope: SMALL,
+      surge: SURGE,
+      attributionEnabled: false,
+      driftEnabled: false,
+      numberOfTrees: 1,
+      windowSize: 8,
+    }
+    const detector = new TrcfDetector(config)
+    const low = [10, 11, 12, 11]
+    const pointAt = (i: number) => {
+      const a = i < 12 ? low[i % 4]! : i % 2 === 0 ? 10 : 110
+      return {
+        value: a,
+        timestamp: i,
+        dimensions: { a, b: 0.1 * (i % 3) + (i >= 12 ? i % 2 : 0) },
+      }
+    }
+    for (let i = 0; i < 24; i++) {
+      const result = detector.detect(pointAt(i), [])
+      expect(Number.isFinite(result.score)).toBe(true)
+      expect(result.percentile).toBeGreaterThanOrEqual(0)
+      expect(result.percentile).toBeLessThanOrEqual(1)
+    }
+    const state = JSON.parse(new TextDecoder().decode(detector.getState())) as Record<string, unknown>
+    expect(state.surgeState).toBeDefined()
+    const restored = new TrcfDetector(config)
+    restored.setState(detector.getState())
+    const next = pointAt(24)
+    const a = detector.detect(next, [])
+    const b = restored.detect(next, [])
+    expect(b.score).toBeCloseTo(a.score, 9)
+    expect(b.percentile).toBeCloseTo(a.percentile, 9)
+    detector.reset()
+    expect(() => detector.detect({ value: 1, timestamp: 99, dimensions: { a: 1, b: 2 } }, [])).not.toThrow()
+
+    expect(() =>
+      createDetector({ detector: { trcf: { surge: { clip: 0 } } } }),
+    ).toThrow(RangeError)
+    const engine = createDetector({
+      detector: {
+        trcf: { envelope: SMALL, surge: SURGE },
+        drift: { enabled: false },
+        attribution: { enabled: false },
+      },
+    })
+    for (let i = 0; i < 24; i++) {
+      const result = engine.detect(pointAt(i), [])
+      expect(Number.isFinite(result.score)).toBe(true)
+      expect(result.percentile).toBeGreaterThanOrEqual(0)
+      expect(result.percentile).toBeLessThanOrEqual(1)
+    }
+  })
+})

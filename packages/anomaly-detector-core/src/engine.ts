@@ -111,6 +111,7 @@ export function createDetector(config?: DetectorConfig): IAnomalyDetector {
     robust: trcfConfig?.robust ?? true,
     robustConfig: trcfConfig?.robustConfig,
     envelope: trcfConfig?.envelope,
+    surge: trcfConfig?.surge,
   })
 
   const hooks = config?.hooks

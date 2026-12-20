@@ -24,16 +24,23 @@
  *     the base score is returned unchanged, so early behaviour is untouched
  *     and no future information is used.
  *
- * The channel also calibrates the multivariate percentile output. A bounded
- * trailing window (`percentileWindow`) of fused scores produces a causal
- * percentile rank in `[0, 1]`, with ties broken by the saturating grade
- * `1 - exp(-score)`. This replaces the per-dimension maximum percentile
- * (which saturates near one for many dimensions) with a rank of the jointly
- * fused score while leaving the continuous score unchanged.
+ * An optional causal surge evidence (see `detect/surge`) is added after the
+ * envelope fusion, so the envelope's own calibration sees the unchanged base
+ * score while the emitted score carries the extra multivariate evidence.
+ *
+ * The channel also calibrates the multivariate percentile output. Before
+ * ranking, the fused score is centred by subtracting its trailing mean over
+ * `percentileDetrendWindow` samples; this removes slow baseline drift that
+ * would otherwise dominate the causal rank. A bounded trailing window
+ * (`percentileWindow`) of these centred scores produces a percentile rank in
+ * `[0, 1]`, with ties broken by the saturating grade `1 - exp(-score)` of the
+ * uncentred score. This replaces the per-dimension maximum percentile (which
+ * saturates near one for many dimensions) with a rank of the jointly fused
+ * score while leaving the continuous score unchanged.
  *
  * All statistics are strictly causal, all state is bounded by
- * `O(warmupSize * dimensions + dimensions + smoothing + percentileWindow)`,
- * and the full state is serialisable.
+ * `O(warmupSize * dimensions + dimensions + smoothing + percentileWindow +
+ * percentileDetrendWindow)`, and the full state is serialisable.
  *
  * @module detect/envelope
  */
@@ -71,6 +78,8 @@ export interface EnvelopeConfig {
   minIqrRatio: number
   /** Trailing window used to rank fused scores into causal percentiles (integer >= 16). */
   percentileWindow: number
+  /** Trailing window whose mean is subtracted from scores before percentile ranking (integer >= 2). */
+  percentileDetrendWindow: number
 }
 
 export type EnvelopeConfigInput = Partial<EnvelopeConfig>
@@ -92,6 +101,7 @@ export const DEFAULT_ENVELOPE_CONFIG: EnvelopeConfig = {
   scaleFloor: 1e-3,
   minIqrRatio: 1e-9,
   percentileWindow: 65536,
+  percentileDetrendWindow: 8192,
 }
 
 /** Serializable snapshot of the multivariate envelope channel. */
@@ -124,6 +134,10 @@ export interface EnvelopeState {
   ringHead: number
   ringSum: number
   percentileValues: number[]
+  /** Chronological tail of the score centring ring (<= percentileDetrendWindow). */
+  scoreMeanRing: number[]
+  /** Running sum of the score centring ring. */
+  scoreMeanSum: number
 }
 
 const RATE_PRIOR_RATE = 0.01
@@ -147,6 +161,7 @@ function cloneConfig(config: EnvelopeConfig): EnvelopeConfig {
     scaleFloor: config.scaleFloor,
     minIqrRatio: config.minIqrRatio,
     percentileWindow: config.percentileWindow,
+    percentileDetrendWindow: config.percentileDetrendWindow,
   }
 }
 
@@ -188,6 +203,7 @@ export function normalizeEnvelopeConfig(input?: EnvelopeConfigInput | null): Env
     scaleFloor: input?.scaleFloor ?? d.scaleFloor,
     minIqrRatio: input?.minIqrRatio ?? d.minIqrRatio,
     percentileWindow: input?.percentileWindow ?? d.percentileWindow,
+    percentileDetrendWindow: input?.percentileDetrendWindow ?? d.percentileDetrendWindow,
   }
   if (!Number.isInteger(merged.warmupSize) || merged.warmupSize < 8) {
     throw new RangeError('envelope.warmupSize must be an integer >= 8')
@@ -222,6 +238,12 @@ export function normalizeEnvelopeConfig(input?: EnvelopeConfigInput | null): Env
   requireNonNegativeFinite(merged.minIqrRatio, 'minIqrRatio')
   if (!Number.isInteger(merged.percentileWindow) || merged.percentileWindow < 16) {
     throw new RangeError('envelope.percentileWindow must be an integer >= 16')
+  }
+  if (
+    !Number.isInteger(merged.percentileDetrendWindow) ||
+    merged.percentileDetrendWindow < 2
+  ) {
+    throw new RangeError('envelope.percentileDetrendWindow must be an integer >= 2')
   }
   return merged
 }
@@ -297,11 +319,16 @@ export class MultivariateEnvelopeChannel {
   private ringHead = 0
   private ringSum = 0
   private percentileWindow: RollingWindow
+  private scoreMeanRing: Float64Array
+  private scoreMeanHead = 0
+  private scoreMeanFilled = 0
+  private scoreMeanSum = 0
 
   constructor(input?: EnvelopeConfigInput) {
     this.config = normalizeEnvelopeConfig(input)
     this.ring = new Float64Array(this.config.smoothing)
     this.percentileWindow = new RollingWindow(this.config.percentileWindow)
+    this.scoreMeanRing = new Float64Array(this.config.percentileDetrendWindow)
   }
 
   /** Current configuration (defensive copy). */
@@ -325,7 +352,8 @@ export class MultivariateEnvelopeChannel {
 
   /**
    * Feed one multivariate observation and return both the fused score and its
-   * causal percentile rank over the trailing `percentileWindow` fused scores.
+   * causal percentile rank over the trailing `percentileWindow` centred fused
+   * scores. `surgeEvidence` is added to the fused score after envelope fusion.
    * Invalid observations leave the channel state untouched and return the
    * base score with `basePercentile` as fallback.
    */
@@ -333,6 +361,7 @@ export class MultivariateEnvelopeChannel {
     values: readonly number[],
     baseScore: number,
     basePercentile: number,
+    surgeEvidence = 0,
   ): EnvelopeUpdate {
     const fallbackPercentile = Number.isFinite(basePercentile)
       ? Math.min(1, Math.max(0, basePercentile))
@@ -340,6 +369,7 @@ export class MultivariateEnvelopeChannel {
     if (!Number.isFinite(baseScore)) {
       return { score: 0, percentile: fallbackPercentile }
     }
+    const surge = Number.isFinite(surgeEvidence) ? surgeEvidence : 0
     const rawValues = values as unknown
     if (
       rawValues === null ||
@@ -365,7 +395,7 @@ export class MultivariateEnvelopeChannel {
       for (let j = 0; j < dims; j++) buffer[offset + j] = valuesList[j]!
       this.updateBase(baseScore)
       this.count = t + 1
-      return this.finishUpdate(baseScore)
+      return this.finishUpdate(baseScore + surge)
     }
     const { calibrationSplit, calibrationSize, maxExcess, rateAlpha, rateScale } = this.config
     if (t < calibrationSize) {
@@ -404,7 +434,7 @@ export class MultivariateEnvelopeChannel {
       }
       this.updateBase(baseScore)
       this.count = t + 1
-      return this.finishUpdate(baseScore)
+      return this.finishUpdate(baseScore + surge)
     }
     if (!this.finalized) this.finalizeCalibration()
     const invSpan = this.invSpan
@@ -446,12 +476,24 @@ export class MultivariateEnvelopeChannel {
     const fused = this.baseMean + this.baseScale * fusedZ
     this.count = t + 1
     const output = Number.isFinite(fused) ? fused : baseScore
-    return this.finishUpdate(output)
+    return this.finishUpdate(output + surge)
   }
 
   private finishUpdate(score: number): EnvelopeUpdate {
-    this.percentileWindow.push(score)
-    const rank = this.percentileWindow.rankPercentile(score)
+    const detrendLen = this.config.percentileDetrendWindow
+    let evicted = 0
+    if (this.scoreMeanFilled < detrendLen) {
+      this.scoreMeanRing[(this.scoreMeanHead + this.scoreMeanFilled) % detrendLen] = score
+      this.scoreMeanFilled++
+    } else {
+      evicted = this.scoreMeanRing[this.scoreMeanHead]!
+      this.scoreMeanRing[this.scoreMeanHead] = score
+      this.scoreMeanHead = (this.scoreMeanHead + 1) % detrendLen
+    }
+    this.scoreMeanSum += score - evicted
+    const centered = score - this.scoreMeanSum / this.scoreMeanFilled
+    this.percentileWindow.push(centered)
+    const rank = this.percentileWindow.rankPercentile(centered)
     const eps = 1 / (2 * (this.config.percentileWindow + 1))
     const grade =
       Number.isFinite(score) && score > 0 ? Math.min(1, -Math.expm1(-score)) : 0
@@ -487,6 +529,10 @@ export class MultivariateEnvelopeChannel {
     this.ringHead = 0
     this.ringSum = 0
     this.percentileWindow = new RollingWindow(this.config.percentileWindow)
+    this.scoreMeanRing = new Float64Array(this.config.percentileDetrendWindow)
+    this.scoreMeanHead = 0
+    this.scoreMeanFilled = 0
+    this.scoreMeanSum = 0
   }
 
   /** Serialisable snapshot of the channel state. */
@@ -530,7 +576,18 @@ export class MultivariateEnvelopeChannel {
       ringHead: this.ringHead,
       ringSum: this.ringSum,
       percentileValues: this.percentileWindow.values(),
+      scoreMeanRing: this.scoreMeanRingValues(),
+      scoreMeanSum: this.scoreMeanSum,
     }
+  }
+
+  private scoreMeanRingValues(): number[] {
+    const out: number[] = []
+    const capacity = this.config.percentileDetrendWindow
+    for (let i = 0; i < this.scoreMeanFilled; i++) {
+      out.push(this.scoreMeanRing[(this.scoreMeanHead + i) % capacity]!)
+    }
+    return out
   }
 
   /** Restore a snapshot, tolerating missing or malformed fields. */
@@ -579,6 +636,7 @@ export class MultivariateEnvelopeChannel {
       this.count = Math.min(count, config.warmupSize)
       this.quantilesReady = false
       this.restorePercentileWindow(state)
+      this.restoreScoreMeanWindow(state)
       return
     }
     const qLo = finiteArray(state.qLo)
@@ -633,6 +691,28 @@ export class MultivariateEnvelopeChannel {
         : 0
     this.ringSum = num(state.ringSum)
     this.restorePercentileWindow(state)
+    this.restoreScoreMeanWindow(state)
+  }
+
+  private restoreScoreMeanWindow(state: Partial<EnvelopeState>): void {
+    const raw = state.scoreMeanRing
+    let values: number[] = []
+    if (Array.isArray(raw)) {
+      for (const value of raw) if (isFiniteNumber(value)) values.push(value)
+    }
+    const capacity = this.config.percentileDetrendWindow
+    if (values.length > capacity) values = values.slice(values.length - capacity)
+    this.scoreMeanRing = new Float64Array(capacity)
+    for (let i = 0; i < values.length; i++) this.scoreMeanRing[i] = values[i]!
+    this.scoreMeanHead = 0
+    this.scoreMeanFilled = values.length
+    if (isFiniteNumber(state.scoreMeanSum)) {
+      this.scoreMeanSum = state.scoreMeanSum
+    } else {
+      let sum = 0
+      for (const value of values) sum += value
+      this.scoreMeanSum = sum
+    }
   }
 
   private restorePercentileWindow(state: Partial<EnvelopeState>): void {

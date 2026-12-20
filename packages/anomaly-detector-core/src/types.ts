@@ -388,6 +388,22 @@ export interface DetectorConfig {
         scaleFloor?: number
         minIqrRatio?: number
         percentileWindow?: number
+        percentileDetrendWindow?: number
+      }
+      /** Cross-channel causal surge-evidence tuning for multivariate points. */
+      surge?: {
+        dispersionWindow?: number
+        standardizeWindow?: number
+        standardizeFloor?: number
+        clip?: number
+        cusumAllowance?: number
+        cusumWeight?: number
+        baselineWindow?: number
+        excessWeight?: number
+        expansionWindow?: number
+        expansionWarmup?: number
+        expansionMinDeviation?: number
+        expansionWeight?: number
       }
     }
     attribution?: {

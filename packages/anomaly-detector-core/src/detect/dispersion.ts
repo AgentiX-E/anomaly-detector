@@ -122,7 +122,7 @@ function percentileOf(sorted: number[], q: number): number {
  * floored at `MIN_ANCHOR_SCALE` so near-constant log-dispersions do not turn
  * numerical noise into saturation.
  */
-function robustAnchor(values: number[]): { center: number; scale: number } {
+export function robustAnchor(values: number[]): { center: number; scale: number } {
   const center = medianOf(values)
   const sorted = [...values].sort((a, b) => a - b)
   const deviations = new Array<number>(values.length)

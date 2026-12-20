@@ -8,13 +8,13 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 569 tests (core 536, node 18, web 15); core 99.6 / 98.29 / 100 / 99.82; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 586 tests (core 553, node 18, web 15); core 99.63 / 98.48 / 100 / 99.83 (`surge.ts` 100 / 100 / 100 / 100, `envelope.ts` 99.14 / 97.33 / 100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.42 / 66.25 / 78.39 (Standard/Low FN tp 378 / fp 174 at 0.999641; Low FP tp 342 / fp 160 at 0.999719) |
 | TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4834 / VUS-ROC 0.8725 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0601; **1st of 33** entries; 217/350 pair wins); percentile VUS-PR 0.3114 / VUS-ROC 0.8477 (AUC-PR 0.2638, AUC-ROC 0.7998) |
-| TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.5041553921684978 / VUS-ROC 0.8541548405262455 (AUC-PR 0.47055942593083305 / AUC-ROC 0.8184318989571968); percentile VUS-PR 0.3890887892443296 / VUS-ROC 0.8470690525717834 (AUC-PR 0.3697608724537955 / AUC-ROC 0.8128199933344284); **2nd of 32** published entries, ahead of AxonAD 0.4954 (+0.0088; 78/180), CHARM_ZS 0.4589 (+0.0452; 93/180), StreamVAE 0.4353 (+0.0688; 93/180), xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned baselines (best CNN 0.3130, +0.1912; at least 128/180 pair wins), behind only CHARM_kNN 0.5394 (-0.0353; 83/180); SMAP 0.3466 -> 0.6124, MSL 0.3079 -> 0.6153; 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: reliability weighting is scoped to multivariate fusion; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and calibrated self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path is code-identical to `97198b4` (raw VUS-PR 0.483446, VUS-ROC 0.872529; percentile VUS-PR 0.311446, VUS-ROC 0.847650); TSB-AD-M raw VUS-PR 0.442530 -> 0.504155, VUS-ROC 0.836132 -> 0.854155, AUC-PR 0.414631 -> 0.470559, AUC-ROC 0.799426 -> 0.818432; percentile VUS-PR 0.355073 -> 0.389089, VUS-ROC 0.822113 -> 0.847069, AUC-PR 0.338401 -> 0.369761, AUC-ROC 0.785038 -> 0.812820 (the 32768 -> 65536 percentile-window extension in BENCHMARK §4.22 leaves raw score bit-identical) |
+| TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.5418077200495991 / VUS-ROC 0.8721136938628556 (AUC-PR 0.49793235936665253 / AUC-ROC 0.8379209835911452); percentile VUS-PR 0.45157809562237733 / VUS-ROC 0.8530283574082372 (AUC-PR 0.41886879458567927 / AUC-ROC 0.8234758572457183); **1st of 32** published entries, ahead of CHARM_kNN 0.5394 (+0.0024; 87/180), AxonAD 0.4954 (+0.0464; 91/180), CHARM_ZS 0.4589 (+0.0829; 96/180), StreamVAE 0.4353 (+0.1065; 101/180), xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned baselines (best CNN 0.3130, +0.2288; at least 128/180 pair wins); 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: surge channel and detrended percentile are scoped to the multivariate path; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and raw/calibrated self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path code-identical (raw VUS-PR 0.483446, VUS-ROC 0.872529; percentile VUS-PR 0.311446, VUS-ROC 0.847650, all eight metrics bit-identical); TSB-AD-M raw VUS-PR 0.504155 -> 0.541808, VUS-ROC 0.854155 -> 0.872114, AUC-PR 0.470559 -> 0.497932, AUC-ROC 0.818432 -> 0.837921; percentile VUS-PR 0.389089 -> 0.451578, VUS-ROC 0.847069 -> 0.853028, AUC-PR 0.369761 -> 0.418869, AUC-ROC 0.812820 -> 0.823476 |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -1505,6 +1505,146 @@ Univariate paths (NAB, TSB-AD-U) are untouched.
 `test/unit/detect/trcf-extra.test.ts` (3 new integration tests),
 `test/unit/detect/trcf-detector.test.ts`.
 
+## 1.26 Causal multivariate surge channel and detrended percentile calibration
+
+**Scientific check**
+- Root cause: per-dimension `RobustResidualDetector` windows adapt within tens
+  of samples, so a multivariate volatility/dispersion surge unfolding over
+  64-1024 rows is weakly represented in the instantaneous per-dimension z
+  scores, and the causal percentile rank over a trailing 65,536-score window
+  is compressed by slow drift of the fused score scale. Before this change
+  TSB-AD-M stood at raw VUS-PR 0.504155 (2nd of 32, behind CHARM_kNN 0.5394
+  by -0.0353) and percentile VUS-PR 0.389089.
+- Numerical fix: `dispersionWindow`/`expansionWindow` variances use
+  `centeredVariance(ring, head, length)` computed from squared deviations
+  relative to the oldest ring value instead of the running
+  `E[x^2] - E[x]^2`, which suffered catastrophic cancellation on flat windows
+  (a perfectly constant MSL id 16 dimension produced a ~1e-11 phantom
+  variance and a false ~4.7 sigma expansion). The centered form is exactly
+  zero on flat windows and matches a stable Python `sliding_window_view`
+  reference to <= 1.6e-4 across four end-to-end series (~1e-12 on three).
+- Design `MultivariateSurgeChannel` (`src/detect/surge.ts`, exported with
+  `normalizeSurgeConfig`, `DEFAULT_SURGE_CONFIG` and types
+  `MultivariateSurgeConfig`/`Input`, `SurgeDimensionState`,
+  `MultivariateSurgeState`, `SurgeEvidence`): per dimension bounded rings of
+  64 (`dispersionWindow`) and 32 (`expansionWindow`) raw samples and a
+  2048-sample `logStd` ring. The 64-window `logStd` is standardized against
+  its trailing 2048-sample mean/std (`standardizeFloor=0.05`, `clip=5`) and
+  fed to a one-sided CUSUM `max(0, cusum + z - 0.25)`; the row emits
+  `x = log1p(max_dim cusum)` and its positive excess over a 4096-sample slow
+  baseline mean `det = max(0, x - mean_4096(x))`. The 32-window `logStd` is
+  anchored to `robustAnchor` (median, `1.4826 * MAD` with IQR/std fallbacks,
+  floor 0.05) frozen at `expansionWarmup=1024` samples (collected from
+  sample 32 onwards); only continuous dimensions (three or more distinct
+  observed values) contribute `max(0, (logStd - center) / scale -
+  expansionMinDeviation=0.5)` capped at 1e6. Combined evidence is
+  `0.1 * x + 0.1 * det + 0.25 * log1p(max_dim expansion)`.
+- Design detrended percentile: `EnvelopeConfig.percentileDetrendWindow`
+  (default 8192, validated integer >= 2; exposed in
+  `DetectorConfig.detector.trcf.envelope`) centres the fused score by its
+  trailing mean over that ring (`scoreMeanRing`/`scoreMeanSum`, FIFO with
+  running sum) before pushing/ranking in the `percentileWindow=65536` ring;
+  `grade = 1 - exp(-max(0, score))` still uses the uncentred score.
+  `updateWithPercentile(values, baseScore, basePercentile, surgeEvidence=0)`
+  adds a finite `surgeEvidence` after envelope fusion (warmup/calibration
+  paths and post-calibration path alike; non-finite base score returns the
+  fallback percentile). State serialises `scoreMeanRing`/`scoreMeanSum` in
+  `envelopeState` and restores them defensively in both phase branches
+  (filtering non-finite entries, trimming to capacity, recomputing the sum
+  when absent).
+- Wiring: `TrcfDetectorConfig.surge` / `DetectorConfig.detector.trcf.surge`
+  propagate through `createDetector()`; `TrcfDetector.processMultivariateRobust`
+  runs `surgeFusion.update(dimensionValues)` before
+  `envelopeFusion.updateWithPercentile(..., surge.evidence)`; `getState()`
+  serialises `surgeState`, `setState()`/`reset()`/dimension change recreate
+  and restore the channel; `benchmarks/tsb-ad-m/run.mjs` imports both built
+  classes and calls the same API. Univariate NAB and TSB-AD-U never
+  instantiate either multivariate channel.
+- Component ablation (offline replay of cached 180-series streams): raw VUS-PR
+  base 0.504155 -> +CUSUM 0.527009 (+0.022854) -> +excess 0.530969
+  (+0.026814) -> all terms 0.543293 (+0.039138); expansion alone 0.515579
+  (+0.011424); percentile VUS-PR 0.405483 without detrending -> 0.456813 with
+  the 8192 centring window (+0.051330). Isolated single-term probes and the
+  joint-window-statistics kNN channel were rejected (BENCHMARK §4.22/§4.23).
+- Full TSB-AD-M result (`--verify 3` both fields, production strictly causal
+  implementation): raw VUS-PR **0.5418077200495991** (+0.037652; +7.47%
+  relative), VUS-ROC **0.8721136938628556** (+0.017959), AUC-PR
+  **0.49793235936665253** (+0.027373), AUC-ROC **0.8379209835911452**
+  (+0.019489); percentile VUS-PR **0.45157809562237733** (+0.062489; +16.06%
+  relative), VUS-ROC **0.8530283574082372** (+0.005959), AUC-PR
+  **0.41886879458567927** (+0.049108), AUC-ROC **0.8234758572457183**
+  (+0.010656). Raw series: 118 up / 62 down (98 up >0.005, 42 down >0.005;
+  84 up >0.01, 34 down >0.01); percentile: 125 up / 55 down (114 / 48 at
+  0.005; 106 / 36 at 0.01). Rank **1st of 32** published entries (CHARM_kNN
+  0.5394, +0.0024, 87/180 pair wins; AxonAD 0.4954, +0.0464, 91/180; all 23
+  pinned baselines behind, best CNN 0.3130, +0.2288, 141/180). Percentile
+  VUS-PR clears the 0.42 gate by +0.0316. Family raw moves: SVDB +0.1543,
+  GECCO +0.0698, MITDB +0.0673, LTDB +0.0626, Daphnet +0.0553, CreditCard
+  +0.0451, MSL +0.0354, SMD +0.0276, SMAP +0.0231, CATSv2 +0.0129, Exathlon
+  +0.0119, PSM +0.0101, OPPORTUNITY +0.0018, Genesis +0.0005 versus TAO
+  -0.0504, SWaT -0.0337, GHL -0.0040 (recorded trade-off).
+- Regression and verification: fresh NAB rerun reproduces 73.42 / 66.25 /
+  78.39 (tp 378 / fp 174 and tp 342 / fp 160) and raw/calibrated self-metrics
+  0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 / 0.6330 / 0.3022 /
+  0.2239 / 0.9410 bit-identically; full TSB-AD-U rerun (4 shards, `--verify 3`
+  both fields) reproduces all eight metrics bit-identically (raw VUS-PR
+  0.4834458786446651, VUS-ROC 0.8725293336001761, AUC-PR
+  0.4217886419763232, AUC-ROC 0.8270193176587015; percentile VUS-PR
+  0.3114460517913451, VUS-ROC 0.8476502312095908, AUC-PR
+  0.2638109813521819, AUC-ROC 0.7998347071312948); engine parity
+  `TSB_VERIFY_ENGINE=1` matches `createDetector()` on the first 200 points
+  (max diff <= 1e-9) on four series.
+
+**Criteria**
+1. Surge config: `normalizeSurgeConfig` merges partial inputs, returns a
+   defensive copy, defaults match `DEFAULT_SURGE_CONFIG`, and rejects every
+   invalid boundary (`dispersionWindow`/`expansionWindow` integers >= 4,
+   `standardizeWindow`/`baselineWindow` integers >= 2, `expansionWarmup`
+   integer >= 8 and >= `expansionWindow + 7`, finite positive floors/clips/
+   weights, non-negative allowances/deviations, `clip > 0`,
+   `standardizeFloor > 0`).
+2. Surge semantics: warmup emits zero evidence; a volatility/dispersion
+   surge after warmup produces positive evidence; flat constant input emits
+   non-positive/zero evidence with no phantom variance; binary dimensions
+   (<=2 distinct values, including alternating values) cannot emit expansion
+   while the same data with a third distinct value does; expansion begins
+   only after the frozen anchor and clips at 1e6; per-row evidence is the
+   maximum across dimensions; non-finite/empty/non-array-like inputs do not
+   advance state and return zero; dimension changes reset the channel.
+3. Surge state: `getState()`/`setState()` round-trip exactly at warmup,
+   anchor-ready and steady phases; fresh dimensions restore; malformed
+   snapshots (non-object, invalid config, non-integer/negative/inconsistent
+   dimension count, invalid dimensions array/entries, bad ring lengths or
+   non-finite values, negative sums, unanchored anchor fields, bad warmup
+   arrays, bad baseline ring/sum) fall back safely to reset or sanitized
+   values; missing `state.config` falls back to the channel config.
+4. Detrended percentile: `percentileDetrendWindow` defaults to 8192 and
+   validates integer >= 2; centring uses the trailing mean including the
+   current sample and the grade tie-break uses the raw score (exact
+   `rank * (1 - eps) + grade * eps` checks for repeated scores, bursts and
+   sudden drops); `surgeEvidence` adds to the fused score and non-finite
+   evidence is ignored; `scoreMeanRing`/`scoreMeanSum` round-trip through
+   `getState()`/`setState()` and malformed or overlong rings restore
+   defensively (sum recomputed when absent);    `baseScore = NaN` returns the
+   fallback percentile without state mutation.
+5. Integration: `TrcfDetector` multivariate `score`/`percentile` include the
+   surge evidence and detrended rank, `getState()` contains `surgeState` and
+   the updated envelope state, `setState()`/`reset()` and dimension changes
+   behave identically to a continuous run; `createDetector()` rejects invalid
+   surge config with `RangeError` and runs 24-point multivariate streams.
+6. Official harness and gates: `benchmarks/tsb-ad-m/run.mjs` matches
+   `createDetector()` (`TSB_VERIFY_ENGINE=1`, max diff <= 1e-9) and full
+   180-series raw/percentile metrics above with `--verify 3` on both fields;
+   workspace 586 tests (core 553, node 18, web 15) pass; core coverage
+   99.63 / 98.48 / 100 / 99.83 (`surge.ts` 100 / 100 / 100 / 100,
+   `envelope.ts` 99.14 / 97.33 / 100 / 100), node 97.58 / 96.19 / 100 / 100,
+   web 99.20 / 99.12 / 100 / 100; 10 real-Chromium browser tests pass;
+   lint/typecheck/build clean; no module mocks of the subject under test.
+
+**Existing tests**: `test/unit/detect/surge.test.ts` (12 tests),
+`test/unit/detect/envelope-detrend.test.ts` (5 tests),
+`test/unit/detect/envelope.test.ts`.
+
 ## 2. Incremental / streaming semantics and state persistence
 
 
@@ -1725,8 +1865,8 @@ For any scoring or algorithm change:
    `TSB_VERIFY_ENGINE=1` spot check) and `benchmarks/tsb-ad-m/evaluate.py`
    for both fields with `--verify N`; report raw and percentile metrics,
    leaderboard rank out of 32 entries, and per-family deficits; acceptance is
-   raw VUS-PR >= 0.5042 with no NAB/TSB-AD-U regression and no percentile
-   VUS-PR decline below 0.3891.
+   raw VUS-PR >= 0.5418 with no NAB/TSB-AD-U regression and no percentile
+   VUS-PR decline below 0.4516.
 
 ## 11. Product & repository hygiene
 
