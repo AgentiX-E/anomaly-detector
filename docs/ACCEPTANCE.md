@@ -2042,8 +2042,11 @@ For any scoring or algorithm change:
    match measured numbers.
 6. Publish integrity: every sub-package ships its `LICENSE` and `CHANGELOG.md`
    and every path in `files`, `main`, `module`, `types` and `exports` resolves
-   after `pnpm -r build` (`pnpm verify:packages`, enforced in the quality job
-   and before npm publish).
+   after `pnpm -r build`; `pnpm verify:packages` also packs each package with
+   `pnpm pack` and asserts the tarball manifest contains no `workspace:`
+   ranges (workspace dependencies are rewritten to concrete versions by
+   `pnpm publish`, which the release workflow uses). Enforced in the quality
+   job and before publish.
 
 Each package carries its own `CHANGELOG.md`; the 1.0.0 entry mirrors the
 measured capability tables in this repository.

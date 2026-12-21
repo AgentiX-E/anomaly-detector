@@ -74,7 +74,9 @@ jobs:
               cd ../..
               continue
             fi
-            npm publish --access public --provenance
+            # pnpm publish rewrites workspace:* ranges to concrete versions;
+            # npm publish would leak workspace:* into the published manifest.
+            pnpm publish --access public --provenance --no-git-checks
             cd ../..
           done
 

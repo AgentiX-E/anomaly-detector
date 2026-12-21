@@ -7,8 +7,10 @@
  * resolves to a built file. Run after `pnpm -r build` (CI quality job); a
  * failure means the tarball would be missing files or dangling entry points.
  */
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -48,6 +50,42 @@ for (const entry of readdirSync(packagesDir).sort()) {
     if (!existsSync(join(dir, rel))) {
       problems.push(`${name}: entry point "${rel}" does not exist (run pnpm -r build)`)
     }
+  }
+
+  // Verify the actual publish tarball: pnpm pack rewrites workspace: ranges
+  // to concrete versions (npm pack/publish does not) and must contain the
+  // declared files.
+  const packDir = mkdtempSync(join(tmpdir(), 'check-pack-'))
+  try {
+    const packed = execFileSync('pnpm', ['pack', '--pack-destination', packDir], {
+      cwd: dir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim().split(/\r?\n/)
+    const tarball = packed[packed.length - 1]
+    const tarballPath = isAbsolute(tarball) ? tarball : join(packDir, tarball)
+    if (!tarball.endsWith('.tgz')) {
+      problems.push(`${name}: pnpm pack did not report a tarball`)
+    } else {
+      const packedManifest = JSON.parse(
+        execFileSync('tar', ['-xOf', tarballPath, 'package/package.json'], { encoding: 'utf8' }),
+      )
+      for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+        for (const [dep, spec] of Object.entries(packedManifest[field] ?? {})) {
+          if (typeof spec === 'string' && spec.startsWith('workspace:')) {
+            problems.push(`${name}: published ${field}.${dep} still uses "${spec}"`)
+          }
+        }
+      }
+      const listing = execFileSync('tar', ['-tzf', tarballPath], { encoding: 'utf8' })
+      for (const required of ['package/LICENSE', 'package/README.md', 'package/CHANGELOG.md']) {
+        if (!listing.includes(required)) {
+          problems.push(`${name}: tarball is missing ${required}`)
+        }
+      }
+    }
+  } finally {
+    rmSync(packDir, { recursive: true, force: true })
   }
 
   checked.push(`${name} (${targets.size} entry points, ${(manifest.files ?? []).length} files entries)`)
