@@ -98,37 +98,38 @@ All 180 series, official `TSB-AD-M-Eva.csv`, `--verify 3`:
 
 | Metric | Raw `score` | Causal `percentile` |
 |--------|------------:|--------------------:|
-| VUS-PR | **0.551039** | **0.517736** |
-| VUS-ROC | **0.876541** | **0.865966** |
-| AUC-PR | **0.505617** | **0.485872** |
-| AUC-ROC | **0.842337** | **0.835469** |
+| VUS-PR | **0.556781** | **0.522964** |
+| VUS-ROC | **0.881976** | **0.871220** |
+| AUC-PR | **0.509203** | **0.488989** |
+| AUC-ROC | **0.846795** | **0.839416** |
 
 The raw score places **1st among 32 published entries** (23 pinned baseline
 columns plus 9 newer leaderboard submissions): ahead of CHARM_kNN 0.5394
-(+0.0116; 87/180 pair wins), AxonAD 0.4954 (+0.0556; 94/180), CHARM_ZS 0.4589
-(+0.0921; 96/180), StreamVAE 0.4353 (+0.1157; 101/180), xLSTMAD 0.3923
-(+0.1588; 134/180), TSPulse FT 0.3866 (+0.1645; 137/180) and all 23 pinned
-baseline columns (best CNN 0.3130, lead +0.2380; at least 139/180 pair wins
+(+0.0173; 87/180 pair wins), AxonAD 0.4954 (+0.0614; 96/180), CHARM_ZS 0.4589
+(+0.0979; 96/180), StreamVAE 0.4353 (+0.1215; 102/180), xLSTMAD 0.3923
+(+0.1645; 136/180), TSPulse FT 0.3866 (+0.1702; 139/180) and all 23 pinned
+baseline columns (best CNN 0.3130, lead +0.2438; at least 141/180 pair wins
 (PCA)). The causal multivariate surge channel and detrended percentile
 calibration lift raw VUS-PR from 0.504155 to 0.541808 (+0.037652, +7.5%
-relative), and the iteration-20 sustained-evidence plateau envelope lifts it
-further to **0.551039** (+0.009231, +1.70% relative; VUS-ROC 0.872114 ->
-0.876541, AUC-PR 0.497932 -> 0.505617, AUC-ROC 0.837921 -> 0.842337; GHL
-family 0.4322 -> 0.5045, 12 series up > 0.005 and 1 down > 0.005). The
-local-rank + global-grade percentile blend (`percentileGradeWeight=0.5`)
-leaves raw bit-identical and lifts percentile VUS-PR from 0.451578 to
-0.513926 (+0.062348, +13.8%); the plateau envelope then lifts percentile
-VUS-PR to **0.517736** (+0.003810; VUS-ROC 0.857610 -> 0.865966, AUC-PR
-0.482300 -> 0.485872, AUC-ROC 0.827555 -> 0.835469); the calibrated
-percentile now exceeds every published raw entry except CHARM_kNN. Details,
-ablations, per-family gaps and validity caveats are in
-`docs/BENCHMARK.md` §4.23/§4.25/§4.26/§6/§8.
-
+relative), the iteration-20 sustained-evidence plateau envelope lifts it
+further to 0.551039 (+0.009231, +1.70%), and the iteration-21 causal pooled
+window-statistics kNN evidence channel lifts it to **0.556781** (+0.005742,
++1.04% relative; VUS-ROC 0.876541 -> 0.881976, AUC-PR 0.505617 -> 0.509203,
+AUC-ROC 0.842337 -> 0.846795; MSL family 0.6507 -> 0.6867, MITDB 0.1577 ->
+0.1767, SMAP 0.6355 -> 0.6451). The local-rank + global-grade percentile
+blend (`percentileGradeWeight=0.5`) leaves raw bit-identical and lifts
+percentile VUS-PR from 0.451578 to 0.513926 (+0.062348, +13.8%); the
+plateau envelope then lifts percentile to 0.517736 and the pooled channel to
+**0.522964** (+0.005227; VUS-ROC 0.865966 -> 0.871220, AUC-PR 0.485872 ->
+0.488989, AUC-ROC 0.835469 -> 0.839416); the calibrated percentile now
+exceeds every published raw entry except CHARM_kNN. Details, ablations,
+per-family gaps and validity caveats are in `docs/BENCHMARK.md`
+§4.23/§4.25/§4.26/§4.27/§6/§8.
 ## Companion reports
 
 - Telemanom-style point-level precision/recall/F1 and point-adjusted F1 for
   the SMAP, MSL, SMD, PSM and SWaT families (62 series) are produced by
   [`benchmarks/telemanom/evaluate.py`](../telemanom/README.md) from the same
   score streams; see `docs/BENCHMARK.md` §6.1 for the current tables. The
-  calibrated percentile scores best F1 0.5710 / PA-F1 0.9530 against raw
-  0.5770 / 0.9520.
+  calibrated percentile scores best F1 0.5790 / PA-F1 0.9531 against raw
+  0.5848 / 0.9528.

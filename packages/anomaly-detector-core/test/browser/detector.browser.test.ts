@@ -93,6 +93,13 @@ describe('Browser-compatible modules in real Chromium', () => {
         expansionWindow: 8,
         expansionWarmup: 32,
       },
+      pooledStatsKnn: {
+        scales: [{ windowLength: 4, stride: 1 }],
+        librarySize: 8,
+        neighbors: 2,
+        minLibrary: 2,
+        standardizeMinHistory: 4,
+      },
     }
     const d = new TrcfDetector(config)
     let latest = d.detect({ value: 0, timestamp: 0, dimensions: { a: 0, b: 0 } }, [])
@@ -115,5 +122,7 @@ describe('Browser-compatible modules in real Chromium', () => {
     expect(replay.score).toBeCloseTo(original.score, 12)
     expect(replay.percentile).toBeCloseTo(original.percentile, 12)
     expect(replay.grade).toBeCloseTo(original.grade, 12)
+    const parsed = JSON.parse(new TextDecoder().decode(d.getState())) as Record<string, unknown>
+    expect(parsed.pooledStatsKnnState).toBeDefined()
   })
 })

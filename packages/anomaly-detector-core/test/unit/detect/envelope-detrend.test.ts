@@ -133,6 +133,49 @@ describe('detrended multivariate envelope percentiles', () => {
     )
   })
 
+  it('gates pooled window-statistics evidence by baseline percentile', () => {
+    const plain = new MultivariateEnvelopeChannel(SMALL)
+    const positive = new MultivariateEnvelopeChannel(SMALL)
+    const negative = new MultivariateEnvelopeChannel(SMALL)
+    const invalid = new MultivariateEnvelopeChannel(SMALL)
+    const assertSame = (a: { score: number; percentile: number }, b: { score: number; percentile: number }) => {
+      expect(b.score).toBeCloseTo(a.score, 12)
+      expect(b.percentile).toBeCloseTo(a.percentile, 12)
+    }
+    let changedPositive = 0
+    let changedNegative = 0
+    for (let i = 0; i < 24; i++) {
+      const row = [Math.sin(i / 2), 2 * Math.cos(i / 3)]
+      const base = 1 + (i % 5)
+      const a = plain.updateWithPercentile(row, base, 0)
+      const b = positive.updateWithPercentile(row, base, 0, 0, 1)
+      const c = negative.updateWithPercentile(row, base, 0, 0, -1)
+      const d = invalid.updateWithPercentile(row, base, 0, 0, i % 2 === 0 ? Number.NaN : Number.POSITIVE_INFINITY)
+      if (i < 8) {
+        expect(b.score).toBeGreaterThan(a.score)
+        expect(c.score).toBeLessThan(a.score)
+        changedPositive++
+        changedNegative++
+      } else {
+        if (Math.abs(b.score - a.score) > 1e-12) changedPositive++
+        if (Math.abs(c.score - a.score) > 1e-12) changedNegative++
+      }
+      expect(b.percentile).toBeGreaterThanOrEqual(0)
+      expect(b.percentile).toBeLessThanOrEqual(1)
+      assertSame(a, d)
+    }
+    expect(changedPositive).toBeGreaterThan(0)
+    expect(changedNegative).toBeGreaterThan(0)
+    const zero = new MultivariateEnvelopeChannel(SMALL)
+    expect(zero.updateWithPercentile([1], 1, 0, 0, 0)).toEqual(
+      new MultivariateEnvelopeChannel(SMALL).updateWithPercentile([1], 1, 0),
+    )
+    const negativeBase = new MultivariateEnvelopeChannel({ ...SMALL, sustainStrength: 0 })
+    const withNegativeBase = negativeBase.updateWithPercentile([1], -2, 0, 0, 1)
+    expect(withNegativeBase.score).toBeGreaterThan(-2)
+    expect(Number.isFinite(withNegativeBase.percentile)).toBe(true)
+  })
+
   it('round-trips the score centring ring and tolerates malformed snapshots', () => {
     const channel = new MultivariateEnvelopeChannel(SMALL)
     for (let i = 0; i < 20; i++) {
@@ -175,10 +218,17 @@ describe('detrended multivariate envelope percentiles', () => {
     expect(malformed.getState().scoreMeanSum).toBe(15)
   })
 
-  it('wires surge evidence through TrcfDetector and createDetector', () => {
+  it('wires surge and pooled-evidence channels through TrcfDetector and createDetector', () => {
     const config = {
       envelope: SMALL,
       surge: SURGE,
+      pooledStatsKnn: {
+        scales: [{ windowLength: 4, stride: 1 }],
+        librarySize: 8,
+        neighbors: 2,
+        minLibrary: 2,
+        standardizeMinHistory: 4,
+      },
       attributionEnabled: false,
       driftEnabled: false,
       numberOfTrees: 1,
@@ -202,6 +252,7 @@ describe('detrended multivariate envelope percentiles', () => {
     }
     const state = JSON.parse(new TextDecoder().decode(detector.getState())) as Record<string, unknown>
     expect(state.surgeState).toBeDefined()
+    expect(state.pooledStatsKnnState).toBeDefined()
     const restored = new TrcfDetector(config)
     restored.setState(detector.getState())
     const next = pointAt(24)
@@ -215,9 +266,12 @@ describe('detrended multivariate envelope percentiles', () => {
     expect(() =>
       createDetector({ detector: { trcf: { surge: { clip: 0 } } } }),
     ).toThrow(RangeError)
+    expect(() =>
+      createDetector({ detector: { trcf: { pooledStatsKnn: { scales: [] } } } }),
+    ).toThrow(RangeError)
     const engine = createDetector({
       detector: {
-        trcf: { envelope: SMALL, surge: SURGE },
+        trcf: { envelope: SMALL, surge: SURGE, pooledStatsKnn: config.pooledStatsKnn },
         drift: { enabled: false },
         attribution: { enabled: false },
       },

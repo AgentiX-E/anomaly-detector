@@ -64,6 +64,32 @@ describe('RollingWindow', () => {
     expect(w.rankPercentile(4)).toBe(1)
   })
 
+  it('ranks as if a value were pushed without mutating the window', () => {
+    const empty = new RollingWindow(4)
+    expect(empty.rankPercentileIncluding(5)).toBe(1)
+    expect(empty.size).toBe(0)
+    const w = new RollingWindow(4)
+    for (const v of [1, 2, 2, 3]) w.push(v)
+    const values = [0, 1, 2, 2.5, 3, 4]
+    for (const value of values) {
+      const twin = new RollingWindow(4)
+      for (const v of [1, 2, 2, 3]) twin.push(v)
+      twin.push(value)
+      expect(w.rankPercentileIncluding(value)).toBeCloseTo(twin.rankPercentile(value), 12)
+    }
+    const partial = new RollingWindow(4)
+    partial.push(1)
+    partial.push(3)
+    for (const value of [0, 1, 2, 3, 4]) {
+      const twin = new RollingWindow(4)
+      twin.push(1)
+      twin.push(3)
+      twin.push(value)
+      expect(partial.rankPercentileIncluding(value)).toBeCloseTo(twin.rankPercentile(value), 12)
+    }
+    expect(w.values()).toEqual([1, 2, 2, 3])
+  })
+
   it('falls back to 10-90 spread when IQR collapses', () => {
     const w = new RollingWindow(10)
     for (let i = 0; i < 8; i++) w.push(5)

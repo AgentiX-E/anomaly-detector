@@ -161,6 +161,18 @@ export type {
   WindowStatsKnnScaleState,
   WindowStatsKnnState,
 } from './window-stats-knn.js'
+export {
+  PooledWindowStatsKnnChannel,
+  normalizePooledWindowStatsKnnConfig,
+  DEFAULT_POOLED_WINDOW_STATS_KNN_CONFIG,
+} from './pooled-window-stats-knn.js'
+export type {
+  PooledWindowStatsKnnConfig,
+  PooledWindowStatsKnnConfigInput,
+  PooledWindowStatsKnnScaleConfig,
+  PooledWindowStatsKnnScaleState,
+  PooledWindowStatsKnnState,
+} from './pooled-window-stats-knn.js'
 export type {
   NoveltyConfig,
   NoveltyConfigInput,

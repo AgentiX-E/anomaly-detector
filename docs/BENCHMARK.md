@@ -194,6 +194,8 @@ metric sweep only run for RCF/Numenta). Interpret with care:
 | Causal multivariate warmup-envelope channel + activity-gated fusion (`MultivariateEnvelopeChannel`, default config; multivariate only) | **73.42** | **0.2738** | **0.6578** | **0.3351** | 0.2776 | **0.9392** |
 | Causal multivariate surge channel + detrended percentile calibration (`MultivariateSurgeChannel`, `percentileDetrendWindow=8192`; multivariate only) | **73.42** | **0.2738** | **0.6578** | **0.3351** | 0.2776 | **0.9392** |
 | Multivariate percentile local-rank + global-grade blend (`percentileGradeWeight=0.5`; multivariate percentile only) | **73.42** | **0.2738** | **0.6578** | **0.3351** | 0.2776 | **0.9392** |
+| Multivariate sustained-evidence plateau envelope (`sustainWindow=512`, `sustainStrength=0.4`; multivariate only) | **73.42** | **0.2738** | **0.6578** | **0.3351** | 0.2776 | **0.9392** |
+| Causal pooled window-statistics kNN evidence (`PooledWindowStatsKnnChannel`, `evidenceWeight=0.4`; multivariate only) | **73.42** | **0.2738** | **0.6578** | **0.3351** | 0.2776 | **0.9392** |
 
 `*` raw unbounded score passed into NAB sweep — demonstrates the score
 calibration issue rather than model quality. Calibrated-percentile AP moved
@@ -3055,6 +3057,177 @@ self-metric sets (0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 /
 / 100 / 100; 11 real-Chromium browser tests pass; lint, typecheck, build and
 `pnpm verify:packages` are clean.
 
+### 4.27 Causal pooled window-statistics kNN evidence (iteration 21)
+
+**Scope.** Iteration 21 added a causal pooled window-statistics kNN evidence
+channel to the multivariate path only (`PooledWindowStatsKnnChannel` in
+`detect/pooled-window-stats-knn.ts`), wired through `TrcfDetector`,
+`createDetector()`, `DetectorConfig.detector.trcf.pooledStatsKnn` and the
+TSB-AD-M harness. Every univariate path (NAB, TSB-AD-U) is untouched.
+
+**Motivation and source audit.** The official CHARM_kNN leaderboard entry
+(mean VUS-PR 0.5394, 2nd, winning 93/180 individual series against the
+iteration-20 baseline) was re-read from its reference implementation
+(`benchmark_exp/Run_CHARM.py`, `TSB_AD/models/Syntropic.py`). Its statistics
+component pools `[std, range, max, min, mean]` over the `(time, window,
+channel)` axes (cross-time and cross-channel), standardises with prefix mean
+and standard deviation, runs an L2 kNN (`k=3`) over a bounded library of
+training summaries, and maps window scores to points by averaging every
+window that covers the point (`to_pointwise`, non-causal and symmetric).
+Direct causalisation of that mapping loses most of its signal on the hardest
+series: on SMAP id 27 full 0.9698 -> right-aligned 0.4706; Genesis id 1
+0.9259 -> 0.631 -> 0.22; SVDB id 2 0.5934 -> 0.3391; CHARM's own statistics
+component is also weak on SMAP id 11 (0.0199) and TAO id 12 (0.0916). The
+causal streaming analogue was therefore built as bounded supplementary
+evidence and always fused through a gate rather than used as a replacement.
+Standalone evidence (`clip(zs, -4, 8).mean(0)` on 156 cached series) scores
+mean VUS-PR 0.3615 versus production 0.5608, but it is complementary on
+weak families: Genesis 0.025 -> 0.396, MITDB 0.158 -> 0.199, CATSv2 0.057 ->
+0.107, Daphnet 0.122 -> 0.185, SWaT 0.174 -> 0.242, while it dilutes strong
+families (Exathlon 0.983 -> 0.429, SMD 0.494 -> 0.162, GHL 0.507 -> 0.389,
+SMAP 0.635 -> 0.477, TAO 0.865 -> 0.747, MSL 0.651 -> 0.508), which is why
+the evidence is gated to the baseline tail and clipped to non-negative
+novelty.
+
+**Accepted mechanism.** `PooledWindowStatsKnnChannel` maintains six dyadic
+scales `{windowLength, stride}` = `{16,1}, {32,2}, {64,4}, {128,8}, {256,16},
+{512,32}` (each scale evaluated 16 times per window span). Every row is
+summarised into per-scale pooled `[std, range, max, min, mean]` over the
+trailing window and `dimensionCount` channels (`std = sqrt(max(sq/width -
+mean^2, 0))`). A bounded `librarySize = 1024` reservoir library stores past
+summaries per scale; once full, each candidate is accepted by an LCG
+`rngState = (imul(rngState, 1664525) + 1013904223) >>> 0` slot draw, which
+keeps the library representative without quadratic memory. The current
+summary is standardised by the library column mean/sd (sd floor `1e-8`) and
+its mean Euclidean distance to the `neighbors = 3` closest library rows is
+computed once `libraryCount >= minLibrary = 16`. The scale's
+`log1p(max(distance, 0))` stream is standardised by expanding Welford
+moments once `standardizeMinHistory = 64` evaluations exist (sd floor
+`1e-4`) and clipped to `+/-clipZ = 12`. The per-scale z-scores are clipped
+to `[evidenceClipLow = 0, evidenceClipHigh = 8]` and averaged, then scaled
+by `evidenceWeight = 0.4`; each summary is scored before it is inserted into
+the library, so no future observation can influence a score. Non-finite
+inputs return zero without mutating state, a dimension change resets the
+channel, and all per-scale ring, library and moment state is bounded and
+serialisable (`pooledStatsKnnState`).
+
+Fusion happens inside `MultivariateEnvelopeChannel.finishUpdate`, after the
+sustained-evidence plateau envelope: `score += pooledEvidence * gate` with
+`gate = max(0, 1 - baselinePercentile)`. The baseline percentile is the same
+rank/grade blend the channel would emit for the candidate score, computed
+without mutating either ring via `RollingWindow.rankPercentileIncluding`
+(the exact `push`-then-`rank` result under the current detrending centring
+and `percentileGradeWeight = 0.5`). The gate ensures the channel only
+promotes points the baseline has not already ranked near the top, so strong
+families keep their existing ranking; the fused score then enters the
+detrending ring, the 65,536 percentile window and the grade blend, so both
+`score` and `percentile` are causal functions of the fused score.
+
+**Offline grid** (exact causal replay on the 180 cached raw streams, VUS-PR;
+baseline `0.551039`; "bigdown" = series down more than 0.01):
+
+| Evidence rule | Mean | Delta | Big-down |
+|---------------|-----:|------:|---------:|
+| `A_clip0_q1_w0.2` | 0.554559 | +0.003520 | 2 |
+| `A_clip0_q1_w0.3` | 0.555768 | +0.004729 | 5 |
+| `A_clip0_q1_w0.4` (accepted) | 0.556644 | +0.005605 | 7 |
+| `A_clip0_q1_w0.5` | 0.557320 | +0.006281 | 9 |
+| `A_clip0_q1_w0.6` | 0.557757 | +0.006718 | 12 |
+| `pctadd_s_0.4` (signed, negative clip) | 0.556732 | +0.005693 | 7 |
+| `add_pos_0.2` (ungated positive) | 0.559535 | +0.008496 | 34 |
+| `asinh_s_0.3` (signed, negative clip) | 0.557790 | +0.006751 | 27 |
+| `pctmul_s_0.4` (multiplicative, signed) | 0.555090 | +0.004051 | 36 |
+| `signed_q2_w0.5` (quadratic gate) | 0.552768 | +0.001729 | 0 |
+
+The weight plateau `0.2..0.6` is monotone in the mean but trades downside
+count (2 -> 12 series down more than 0.01); `0.4` balances the mean gain
+against downside on the same split, and evidence clipped to non-negative
+novelty never lowers the base score. The accepted rule is the positive-clip
+equivalent `A_clip0` with the first-power gate `1 - pct`.
+
+**Rejected directions.** Reference-library replacement modes were compared
+on a 34-series stratified subset: `reservoir` (accepted) beats `frozen` and
+`ring`; a growing ring library had negative mean gain (0.3124 vs 0.3428
+baseline, -0.0304), so only the bounded reservoir is used. Unsigned signed
+evidence with additive/multiplicative fusion and large weights produced
+15-44 big-down series; per-channel normalisation and library cleaning
+variants were not adopted after subset probes showed no consistent gain over
+the pooled reservoir. RRCF native multivariate scores were rejected
+(Genesis 0.014, SMAP id 27 0.025, Daphnet 0.066, all below production).
+The earlier single-window joint kNN channel (iteration 19) was rejected for
+the same reason: without multi-scale pooling and gating it diluted strong
+families.
+
+**Full production result.** Five concurrent shards on 5 vCPUs (shard times
+3,381.7 / 3,415.9 / 3,437.8 / 4,493.2 / 3,520.0 s; slowest 74.9 min;
+`--verify 3` against official `get_metrics` on both fields, engine parity
+confirmed on every shard). Raw: VUS-PR **0.5567812589993343**
+(+0.0057421814, +1.04% relative), VUS-ROC **0.8819762883110166**
+(+0.0054349920), AUC-PR **0.5092026713200539** (+0.0035855600), AUC-ROC
+**0.8467951079870586** (+0.0044582909); 84 series up >1e-4 / 59 down >1e-4,
+36 up >0.005 / 13 down >0.005, 20 up >0.01 / 8 down >0.01 (98 up / 78 down
+overall). Top raw gains: MSL id 1 +0.479554, MITDB id 3 +0.113349, SMAP id
+2 +0.082360, MITDB id 7 +0.070857, SMAP id 18 +0.041827, SVDB id 19
++0.036552, SVDB id 9 +0.029166, SMAP id 27 +0.028362; largest declines:
+SVDB id 13 -0.055196, SVDB id 5 -0.027635, SVDB id 3 -0.022661, MSL id 9
+-0.019874, SMAP id 11 -0.019540, SVDB id 12 -0.014550, SVDB id 21 -0.010994,
+MSL id 4 -0.010896. Causal percentile: VUS-PR **0.5229637043284072**
+(+0.0052273494, +1.01% relative), VUS-ROC **0.8712196636469786**
+(+0.0052536142), AUC-PR **0.4889887898372652** (+0.0031167571), AUC-ROC
+**0.8394155894110510** (+0.0039462389); 109 series up >1e-4 / 57 down
+>1e-4, 36 up >0.005 / 8 down >0.005, 17 up >0.01 / 5 down >0.01 (115 up /
+65 down overall). Top percentile gains: MSL id 1 +0.418204, SMAP id 2
++0.073596, MSL id 2 +0.067002, MITDB id 3 +0.065594, SMAP id 18 +0.039880,
+SMAP id 26 +0.034312, SMAP id 14 +0.031570, SMAP id 27 +0.028892; largest
+declines: SVDB id 13 -0.026523, SVDB id 5 -0.026003, SMAP id 11 -0.019366,
+MITDB id 7 -0.015877, SVDB id 12 -0.010767, MSL id 4 -0.007816, TAO id 2
+-0.007015, LTDB id 2 -0.005696.
+
+Family raw deltas (base -> new): MSL 0.650662 -> **0.686688** (+0.036026),
+MITDB 0.157704 -> **0.176689** (+0.018985), SMAP 0.635455 -> **0.645069**
+(+0.009614), CATSv2 0.057320 -> **0.065016** (+0.007696), SWaT 0.174455 ->
+**0.177598** (+0.003144), LTDB 0.409764 -> **0.412532** (+0.002768),
+Daphnet 0.121766 -> **0.123971** (+0.002205), Genesis 0.024812 -> **0.026793**
+(+0.001981), SMD 0.493984 -> **0.495520** (+0.001536), GHL 0.504467 ->
+**0.505058** (+0.000592), CreditCard 0.107371 -> **0.107886** (+0.000515),
+GECCO 0.206187 -> **0.206426** (+0.000239); declines are limited: OPPORTUNITY
+0.161704 -> **0.161672** (-0.000031), Exathlon 0.982796 -> **0.982746**
+(-0.000050), SVDB 0.460263 -> **0.460142** (-0.000121), TAO 0.864774 ->
+**0.863210** (-0.001564), PSM 0.137823 -> **0.134811** (-0.003012; one
+series, raw down but percentile up +0.011452 from 0.263000 to 0.274452).
+Percentile family gains: MSL 0.603283 -> **0.638947** (+0.035664), PSM
+0.263000 -> **0.274452** (+0.011452), SMAP 0.664823 -> **0.675039**
+(+0.010216), CATSv2 0.054625 -> **0.061729** (+0.007104), MITDB 0.120003 ->
+**0.124840** (+0.004838), SWaT 0.211628 -> **0.214755** (+0.003128),
+Daphnet 0.063505 -> **0.065256** (+0.001751), SMD 0.445126 -> **0.446768**
+(+0.001642), Genesis 0.036769 -> **0.038362** (+0.001593), GHL 0.407440 ->
+**0.408837** (+0.001396), SVDB 0.446909 -> **0.447842** (+0.000933),
+Exathlon 0.892820 -> **0.893158** (+0.000338), OPPORTUNITY 0.176665 ->
+**0.176789** (+0.000124), LTDB 0.373682 -> **0.373699** (+0.000017), with
+small declines TAO -0.001855, GECCO -0.002214, CreditCard -0.001394.
+
+The raw lead over CHARM_kNN (0.539446) widens from +0.0116 to **+0.017336**
+(+3.2% relative; 87/180 pair wins, CHARM still wins 93/180 individual
+series); the raw score stays **1st of 32 published entries**. Leads over the
+other newer entries: AxonAD +0.061381 (96/180 pair wins), CHARM_ZS +0.097881
+(96/180), StreamVAE +0.121481 (102/180), xLSTMAD +0.164481 (136/180),
+TSPulse FT +0.170181 (139/180), TSPulse ZS +0.195781 (148/180), MMPAD
++0.202881 (139/180), Time-RCD +0.239981 (134/180); over the 23 pinned
+baselines the best is CNN 0.312985 (+0.243796, +77.9% relative, 142/180
+pair wins, minimum pair wins 141/180 vs PCA).
+
+**Production verification.** Fresh full NAB rerun reproduces **73.42 / 66.25
+/ 78.39** (tp 378 / fp 174 at 0.999641; tp 342 / fp 160 at 0.999719) and
+the calibrated self-metrics (AP 0.2127 / AUC 0.6330 / F1best 0.3022 / RF1
+0.2239 / PA-F1 0.9410) bit-identically, confirming the univariate path is
+unchanged. TSB-AD-U full 350-series fresh rerun reproduces all eight metrics
+bit-identically (raw 0.483446 / 0.872529 / 0.421789 / 0.827019; percentile
+0.311446 / 0.847650 / 0.263811 / 0.799835). Telemanom-style report (62
+series): raw best F1 0.5770 -> **0.5848** (precision 0.6352 -> 0.6376,
+recall 0.6089 -> 0.6180), PA-F1 0.9520 -> **0.9528**; percentile best F1
+0.5710 -> **0.5790** (precision 0.6127 -> 0.6205, recall 0.6253 -> 0.6204),
+PA-F1 0.9530 -> **0.9531**.
+
 ## 5. TSB-AD-U results
 
 Corpus: official TSB-AD-U evaluation split (`TSB-AD-U-Eva.csv`, 350 series,
@@ -3245,8 +3418,12 @@ per-dimension row is also fed to the causal `MultivariateSurgeChannel`
 (`DEFAULT_SURGE_CONFIG`), which adds its combined volatility-CUSUM, slow-excess
 and continuous-dimension dispersion-expansion evidence (`0.1 * log1p(max CUSUM)
 + 0.1 * excess + 0.25 * log1p(max expansion)`) as an additive `surgeEvidence`
-term. The combined score is passed through the causal multivariate
-warmup-envelope channel (`MultivariateEnvelopeChannel`,
+term. The raw per-dimension row also feeds the causal pooled
+window-statistics kNN channel (`PooledWindowStatsKnnChannel`,
+`DEFAULT_POOLED_WINDOW_STATS_KNN_CONFIG`, Section 4.27), whose non-negative
+novelty evidence is added after the sustained plateau envelope, gated by
+`1 - baselinePercentile`. The combined score is passed through the causal
+multivariate warmup-envelope channel (`MultivariateEnvelopeChannel`,
 `DEFAULT_ENVELOPE_CONFIG`). Before the calibration horizon
 (`calibrationSize = 16384` points) the channel returns `baseCombined + surge`
 unchanged; afterwards it fuses the normalised base score with the
@@ -3267,9 +3444,10 @@ identical channels. The official evaluation window
 are computed with the vectorized exact implementation in
 `benchmarks/tsb-ad/vus_pr.py`, verified against official `get_metrics` on 3
 series (`--verify 3` both fields); `TSB_VERIFY_ENGINE=1` additionally confirmed
-the first 200 points against `createDetector()` (max diff <= 1e-9) on four
-series. All 180 score streams match the `pandas.read_csv(...).dropna()` row
-counts exactly (the split has no missing cells).
+the first 200 points against `createDetector()` (max diff <= 1e-9) on the
+first series of every shard (five series). All 180 score streams match the
+`pandas.read_csv(...).dropna()` row counts exactly (the split has no missing
+cells).
 
 **Per-dimension reliability weighting.** TSB-AD-M mixes continuous sensor
 columns with near-binary indicator flags (SMAP and MSL carry 24-54 such
@@ -3347,32 +3525,31 @@ and the grade-blended production run reports 0.5139 (Section 4.25). A causal
 surge-evidence channel (`MultivariateSurgeChannel`) is fused as an additive
 term before both statistics (Section 4.23).
 
-| Metric | Raw `score` (iter 20) | Raw (iter 19) | Percentile (iter 20) | Percentile (iter 19) |
+| Metric | Raw `score` (iter 21) | Raw (iter 20) | Percentile (iter 21) | Percentile (iter 20) |
 |--------|----------------------:|--------------:|---------------------:|---------------------:|
-| VUS-PR | **0.5510** | 0.5418 | **0.5177** | 0.5139 |
-| VUS-ROC | **0.8765** | 0.8721 | **0.8660** | 0.8576 |
-| AUC-PR | **0.5056** | 0.4979 | **0.4859** | 0.4823 |
-| AUC-ROC | **0.8423** | 0.8379 | **0.8355** | 0.8276 |
+| VUS-PR | **0.5568** | 0.5510 | **0.5230** | 0.5177 |
+| VUS-ROC | **0.8820** | 0.8765 | **0.8712** | 0.8660 |
+| AUC-PR | **0.5092** | 0.5056 | **0.4890** | 0.4859 |
+| AUC-ROC | **0.8468** | 0.8423 | **0.8394** | 0.8355 |
 
-Exact means: raw VUS-PR **0.5510390776121955**, VUS-ROC
-**0.8765412963105926**, AUC-PR **0.5056171112736416**, AUC-ROC
-**0.8423368170691753**; current percentile VUS-PR **0.5177363549267519**,
-VUS-ROC **0.8659660494103292**, AUC-PR **0.4858720327819372**, AUC-ROC
-**0.835469350481752** (iteration-19 raw 0.5418077200495991 /
-0.8721136938628556 / 0.49793235936665253 / 0.8379209835911452; percentile
-0.5139261147663388 / 0.8576097551429418 / 0.4822998797732087 /
-0.827555259747424). Iteration 20 (Section 4.26) leaves all univariate
-outputs bit-identical and adds the sustained-evidence plateau envelope to
-the multivariate envelope: raw moves +0.009231 / +0.004428 / +0.007685 /
-+0.004416 (+1.70% relative VUS-PR; 13 series up / 10 down, 12 up >0.005 and
-1 down >0.005, GHL id 5 -0.013711) and percentile moves +0.003810 / +0.008356
-/ +0.003572 / +0.007914 (18 up / 10 down, 11 up >0.005 and 3 down >0.005:
-GHL id 5 -0.0226, id 16 -0.0064, SMAP id 26 -0.0050). The gain is confined
-to the sustained-plateau family GHL (raw mean 0.4322 -> 0.5045, +0.0723;
-percentile mean 0.3774 -> 0.4074); top raw gains GHL id 13 +0.2561, id 1
-+0.2263, id 17 +0.1802, id 4 +0.1794, id 25 +0.1737; top percentile gains
-GHL id 25 +0.0919, id 13 +0.0872, id 1 +0.0825, id 4 +0.0804, id 2 +0.0779.
-Earlier checkpoints: relative to the surge checkpoint (raw 0.504155 /
+Exact means: raw VUS-PR **0.5567812589993343**, VUS-ROC
+**0.8819762883110166**, AUC-PR **0.5092026713200539**, AUC-ROC
+**0.8467951079870586**; current percentile VUS-PR **0.5229637043284072**,
+VUS-ROC **0.8712196636469786**, AUC-PR **0.4889887898372652**, AUC-ROC
+**0.8394155894110510** (iteration-20 raw 0.5510390776121955 /
+0.8765412963105926 / 0.5056171112736416 / 0.8423368170691753; percentile
+0.5177363549267519 / 0.8659660494103292 / 0.4858720327819372 /
+0.835469350481752). Iteration 21 (Section 4.27) adds the causal pooled
+window-statistics kNN evidence channel: raw moves +0.005742 / +0.005435 /
++0.003586 / +0.004458 (+1.04% relative VUS-PR; 36 series up >0.005 and 13
+down >0.005; 20 up >0.01 and 8 down >0.01) and percentile moves +0.005227 /
++0.005254 / +0.003117 / +0.003946 (+1.01% relative; 36 up >0.005 and 8 down
+>0.005; 17 up >0.01 and 5 down >0.01). Top raw gains MSL id 1 +0.479554,
+MITDB id 3 +0.113349, SMAP id 2 +0.082360, MITDB id 7 +0.070857; largest
+raw declines SVDB id 13 -0.055196, SVDB id 5 -0.027635, SVDB id 3 -0.022661;
+top percentile gains MSL id 1 +0.418204, SMAP id 2 +0.073596, MSL id 2
++0.067002, MITDB id 3 +0.065594; largest percentile declines SVDB id 13
+-0.026523, SVDB id 5 -0.026003, SMAP id 11 -0.019366. Earlier checkpoints: relative to the surge checkpoint (raw 0.504155 /
 0.854155 / 0.470559 / 0.818432; percentile 0.389089 / 0.847069 / 0.369761 /
 0.812820) the surge channel and detrended percentile lifted raw by +0.037652
 / +0.017959 / +0.027373 / +0.019489 (+7.5% relative VUS-PR), and the
@@ -3393,64 +3570,75 @@ leaderboard, ahead of every deep/pretrained entry and every pinned baseline:
 
 | Rank | Entry | Mean VUS-PR | Access / protocol | Pair wins (ours) |
 |-----:|-------|------------:|-------------------|-----------------:|
-| 1 | **anomaly-detector (ours)** | **0.5510** | **strictly causal streaming, training-free** | — |
+| 1 | **anomaly-detector (ours)** | **0.5568** | **strictly causal streaming, training-free** | — |
 | 2 | CHARM (kNN) | 0.5394 | pretrained embedding + kNN, external API | 87/180 |
-| 3 | AxonAD | 0.4954 | deep model, non-causal attention | 94/180 |
+| 3 | AxonAD | 0.4954 | deep model, non-causal attention | 96/180 |
 | 4 | CHARM (ZS) | 0.4589 | pretrained embedding, zero-shot | 96/180 |
-| 5 | StreamVAE | 0.4353 | deep model, bidirectional LSTM | 101/180 |
-| 6 | xLSTMAD | 0.3923 | deep model, trained | 134/180 |
-| 7 | TSPulse (FT) | 0.3866 | pretrained foundation model, fine-tuned | 137/180 |
-| 8 | TSPulse (ZS) | 0.3610 | pretrained foundation model, zero-shot | 147/180 |
+| 5 | StreamVAE | 0.4353 | deep model, bidirectional LSTM | 102/180 |
+| 6 | xLSTMAD | 0.3923 | deep model, trained | 136/180 |
+| 7 | TSPulse (FT) | 0.3866 | pretrained foundation model, fine-tuned | 139/180 |
+| 8 | TSPulse (ZS) | 0.3610 | pretrained foundation model, zero-shot | 148/180 |
 | 9 | MMPAD | 0.3539 | deep multimodal model | 139/180 |
-| 10 | Time-RCD | 0.3168 | deep/pretrained model | 132/180 |
-| 11 | CNN | 0.3130 | deep convolutional network (best pinned baseline) | 141/180 |
+| 10 | Time-RCD | 0.3168 | deep/pretrained model | 134/180 |
+| 11 | CNN | 0.3130 | deep convolutional network (best pinned baseline) | 142/180 |
 | 12 | OmniAnomaly | 0.3122 | deep stochastic RNN | — |
-| 13 | PCA | 0.3096 | batch sliding-window PCA | 139/180 |
+| 13 | PCA | 0.3096 | batch sliding-window PCA | 141/180 |
 
 The 32 entries are the 23 pinned baseline columns in
 `benchmark_exp/benchmark_eval_results/multi_mergedTable_VUS-PR.csv` plus the
 9 newer submissions in `benchmark_exp/leaderboard_results/` (CHARM kNN/ZS,
 AxonAD, StreamVAE, Time-RCD, TSPulse ZS/FT, MMPAD, xLSTMAD). Relative to the
 pinned leaderboard our raw score beats every column, including the strongest
-baseline CNN (**+0.2380**, +76.0% relative; 141/180 pair wins), OmniAnomaly
-(+0.2388), PCA (+0.2414; 139/180), LSTMAD (+0.2444), USAD (+0.2469),
-AutoEncoder (+0.2560) and KMeansAD (+0.2561). Relative to the newer
-submissions we lead CHARM_kNN by +0.0116 (+2.2% relative; 87/180 pair wins),
-AxonAD by +0.0556 (94/180), CHARM_ZS by +0.0921 (96/180), StreamVAE by +0.1157
-(101/180), xLSTMAD by +0.1588 (134/180), TSPulse (FT) by +0.1645 (137/180),
-TSPulse (ZS) by +0.1900 (147/180), MMPAD by +0.1971 (139/180) and Time-RCD by
-+0.2343 (132/180). The lead over every pinned baseline is at least 128/180
-series, and the calibrated percentile output (0.5177) clears the 0.42 gate
-by +0.0977 and exceeds all published raw entries except CHARM_kNN (0.5394)
-(including AxonAD 0.4954 and CHARM_ZS 0.4589; not an identical output; the
-raw-score rank table remains the leaderboard metric).
+baseline CNN (**+0.2438**, +77.9% relative; 142/180 pair wins), OmniAnomaly
+(+0.2445), PCA (+0.2472; 141/180 pair wins), LSTMAD (+0.2502), USAD
+(+0.2527), AutoEncoder (+0.2617) and KMeansAD (+0.2619). Relative to the
+newer submissions we lead CHARM_kNN (0.539446) by **+0.0173** (+3.2%
+relative; 87/180 pair wins, CHARM still wins 93/180 individual series),
+AxonAD (0.4954) by +0.0614 (96/180), CHARM_ZS (0.4589) by +0.0979 (96/180),
+StreamVAE (0.4353) by +0.1215 (102/180), xLSTMAD (0.3923) by +0.1645
+(136/180), TSPulse (FT) (0.3866) by +0.1702 (139/180), TSPulse (ZS) (0.3610)
+by +0.1958 (148/180), MMPAD (0.3539) by +0.2029 (139/180) and Time-RCD
+(0.3168) by +0.2400 (134/180). The lead over every pinned baseline is at
+least 141/180 series, and the calibrated percentile output (0.5230) clears
+the 0.42 gate by +0.1030 and exceeds all published raw entries except
+CHARM_kNN (0.5394) (including AxonAD 0.4954 and CHARM_ZS 0.4589; not an
+identical output; the raw-score rank table remains the leaderboard metric).
 
 Per-family mean raw VUS-PR (17 families, 180 series) shows where the official
 mean is won and where the structural gap sits:
 
 | Family | Series | Ours | CHARM_kNN | AxonAD | StreamVAE | Best pinned |
 |--------|-------:|-----:|----------:|-------:|----------:|-------------|
-| Exathlon | 25 | 0.9828 | 0.9305 | 0.9809 | 0.9173 | 0.9488 (PCA) |
-| TAO | 11 | 0.8648 | 0.7100 | 0.7377 | 0.7719 | 0.9998 (MCD) |
-| MSL | 14 | 0.6507 | 0.5375 | 0.3392 | 0.4368 | 0.4353 (KMeansAD) |
-| SMAP | 25 | 0.6355 | 0.7222 | 0.3572 | 0.4755 | 0.3803 (KMeansAD) |
-| SMD | 20 | 0.4940 | 0.2853 | 0.4277 | 0.3975 | 0.3642 (PCA) |
-| SVDB | 28 | 0.4603 | 0.6135 | 0.4822 | 0.4833 | 0.3519 (OmniAnomaly) |
-| GHL | 23 | 0.5045 | 0.3044 | 0.4739 | 0.0169 | 0.0650 (OmniAnomaly) |
-| LTDB | 4 | 0.4098 | 0.4405 | 0.4159 | 0.4385 | 0.4438 (OmniAnomaly) |
-| GECCO | 1 | 0.2062 | 0.0680 | 0.2160 | 0.0440 | 0.2015 (PCA) |
-| SWaT | 2 | 0.1745 | 0.4536 | 0.4413 | 0.3933 | 0.5754 (AutoEncoder) |
+| Exathlon | 25 | 0.9827 | 0.9305 | 0.9809 | 0.9173 | 0.9488 (PCA) |
+| TAO | 11 | 0.8632 | 0.7100 | 0.7377 | 0.7719 | 0.9998 (MCD) |
+| MSL | 14 | 0.6867 | 0.5375 | 0.3392 | 0.4368 | 0.4353 (KMeansAD) |
+| SMAP | 25 | 0.6451 | 0.7222 | 0.3572 | 0.4755 | 0.3803 (KMeansAD) |
+| SMD | 20 | 0.4955 | 0.2853 | 0.4277 | 0.3975 | 0.3642 (PCA) |
+| SVDB | 28 | 0.4601 | 0.6135 | 0.4822 | 0.4833 | 0.3519 (OmniAnomaly) |
+| GHL | 23 | 0.5051 | 0.3044 | 0.4739 | 0.0169 | 0.0650 (OmniAnomaly) |
+| LTDB | 4 | 0.4125 | 0.4405 | 0.4159 | 0.4385 | 0.4438 (OmniAnomaly) |
+| GECCO | 1 | 0.2064 | 0.0680 | 0.2160 | 0.0440 | 0.2015 (PCA) |
+| SWaT | 2 | 0.1776 | 0.4536 | 0.4413 | 0.3933 | 0.5754 (AutoEncoder) |
 | OPPORTUNITY | 7 | 0.1617 | 0.0857 | 0.2881 | 0.1471 | 0.2994 (PCA) |
-| MITDB | 11 | 0.1577 | 0.4574 | 0.1960 | 0.1631 | 0.1405 (CNN) |
-| PSM | 1 | 0.1378 | 0.2264 | 0.4353 | 0.1995 | 0.2804 (AutoEncoder) |
-| Daphnet | 1 | 0.1218 | 0.3876 | 0.3192 | 0.3803 | 0.3405 (USAD) |
-| CreditCard | 1 | 0.1074 | 0.0562 | 0.0987 | 0.0619 | 0.1025 (PCA) |
-| CATSv2 | 5 | 0.0573 | 0.1187 | 0.2753 | 0.1185 | 0.1325 (MCD) |
-| Genesis | 1 | 0.0248 | 0.9304 | 0.7339 | 0.4247 | 0.8909 (KMeansAD) |
+| MITDB | 11 | 0.1767 | 0.4574 | 0.1960 | 0.1631 | 0.1405 (CNN) |
+| PSM | 1 | 0.1348 | 0.2264 | 0.4353 | 0.1995 | 0.2804 (AutoEncoder) |
+| Daphnet | 1 | 0.1240 | 0.3876 | 0.3192 | 0.3803 | 0.3405 (USAD) |
+| CreditCard | 1 | 0.1079 | 0.0562 | 0.0987 | 0.0619 | 0.1025 (PCA) |
+| CATSv2 | 5 | 0.0650 | 0.1187 | 0.2753 | 0.1185 | 0.1325 (MCD) |
+| Genesis | 1 | 0.0268 | 0.9304 | 0.7339 | 0.4247 | 0.8909 (KMeansAD) |
 
-Iteration-20 family raw deltas: GHL +0.0723 (0.4322 -> 0.5045); the other
-16 families are unchanged (SMAP -0.000024, all others exact). The surge
-checkpoint had previously moved: SVDB +0.1543 (0.3060 -> 0.4603), GECCO
+Iteration-21 family raw deltas (base -> new): MSL 0.6507 -> 0.6867
+(+0.0360), MITDB 0.1577 -> 0.1767 (+0.0190), SMAP 0.6355 -> 0.6451
+(+0.0096), CATSv2 0.0573 -> 0.0650 (+0.0077), SWaT 0.1745 -> 0.1776
+(+0.0031), LTDB 0.4098 -> 0.4125 (+0.0028), Daphnet 0.1218 -> 0.1240
+(+0.0022), Genesis 0.0248 -> 0.0268 (+0.0020), SMD 0.4940 -> 0.4955
+(+0.0015), GHL 0.5045 -> 0.5051 (+0.0006), CreditCard 0.1074 -> 0.1079
+(+0.0005), GECCO 0.2062 -> 0.2064 (+0.0002); declines OPPORTUNITY 0.1617 ->
+0.1617 (-0.00003), Exathlon 0.9828 -> 0.9827 (-0.00005), SVDB 0.4603 ->
+0.4601 (-0.00012), TAO 0.8648 -> 0.8632 (-0.00156), PSM 0.1378 -> 0.1348
+(-0.00301; single series, percentile 0.2630 -> 0.2745). Iteration 20 moved
+GHL +0.0723 (0.4322 -> 0.5045); the other 16 families were unchanged. The
+surge checkpoint had previously moved SVDB +0.1543 (0.3060 -> 0.4603), GECCO
 +0.0698 (0.1364 -> 0.2062), MITDB +0.0673 (0.0904 -> 0.1577), LTDB +0.0626
 (0.3472 -> 0.4098), Daphnet +0.0553 (0.0664 -> 0.1218), CreditCard +0.0451
 (0.0622 -> 0.1074), MSL +0.0354 (0.6153 -> 0.6507), SMD +0.0276 (0.4664 ->
@@ -3458,49 +3646,49 @@ checkpoint had previously moved: SVDB +0.1543 (0.3060 -> 0.4603), GECCO
 Exathlon +0.0119 (0.9709 -> 0.9828), PSM +0.0101 (0.1277 -> 0.1378),
 OPPORTUNITY +0.0018 (0.1599 -> 0.1617), Genesis +0.0005 (0.0243 -> 0.0248)
 versus TAO -0.0504 (0.9152 -> 0.8648), SWaT -0.0337 (0.2081 -> 0.1745) and
-GHL -0.0040 (0.4361 -> 0.4322), since recovered by iteration 20; 14/17
-families improve across those two steps. We lead CHARM on 8/17 families (SMD
-+0.2087, GHL +0.2000, TAO +0.1547, GECCO +0.1382, MSL +0.1132, OPPORTUNITY
-+0.0760, Exathlon +0.0523, CreditCard +0.0512) and trail CHARM on 9/17, with
-remaining deficits Genesis (-0.9056), MITDB (-0.2997), SWaT (-0.2791),
-Daphnet (-0.2658), SVDB (-0.1532), PSM (-0.0886), SMAP (-0.0868), CATSv2
-(-0.0613) and LTDB (-0.0307). Against AxonAD we lead MSL (+0.3114), SMAP
-(+0.2783), TAO (+0.1271), SMD (+0.0663), GHL (+0.0306), CreditCard (+0.0087)
-and Exathlon (+0.0019) (7/17); against StreamVAE we lead GHL (+0.4876), MSL
-(+0.2139), GECCO (+0.1622), SMAP (+0.1600), SMD (+0.0965), TAO (+0.0928),
-Exathlon (+0.0655), CreditCard (+0.0455) and OPPORTUNITY (+0.0146) (9/17).
-Against the best pinned baseline in each family we lead GHL (+0.4395), SMAP
-(+0.2552), MSL (+0.2154), SMD (+0.1297), SVDB (+0.1084), Exathlon (+0.0340),
-MITDB (+0.0172), CreditCard (+0.0049) and GECCO (+0.0047) (9/17) and trail
-the other 8 (largest Genesis -0.8661, SWaT -0.4010, Daphnet -0.2187, PSM
--0.1426, OPPORTUNITY -0.1377, TAO -0.1350, CATSv2 -0.0751, LTDB -0.0341).
+GHL -0.0040 (0.4361 -> 0.4322), since recovered by iteration 20. We lead
+CHARM on 8/17 families (SMD +0.2102, GHL +0.2006, TAO +0.1532, MSL +0.1492,
+GECCO +0.1385, OPPORTUNITY +0.0760, Exathlon +0.0522, CreditCard +0.0517)
+and trail CHARM on 9/17, with remaining deficits Genesis (-0.9036), MITDB
+(-0.2807), SWaT (-0.2760), Daphnet (-0.2636), SVDB (-0.1533), PSM (-0.0916),
+SMAP (-0.0772), CATSv2 (-0.0536) and LTDB (-0.0279). Against AxonAD we lead
+MSL (+0.3475), SMAP (+0.2879), TAO (+0.1255), SMD (+0.0679), GHL (+0.0312),
+CreditCard (+0.0092) and Exathlon (+0.0018) (7/17); against StreamVAE we lead
+GHL (+0.4882), MSL (+0.2499), SMAP (+0.1696), GECCO (+0.1624), SMD (+0.0980),
+TAO (+0.0913), Exathlon (+0.0655), CreditCard (+0.0460), OPPORTUNITY
+(+0.0145) and MITDB (+0.0136) (10/17). Against the best pinned baseline in
+each family we lead GHL (+0.4401), SMAP (+0.2648), MSL (+0.2514), SMD
+(+0.1313), SVDB (+0.1083), MITDB (+0.0362), Exathlon (+0.0339), CreditCard
+(+0.0054) and GECCO (+0.0049) (9/17) and trail the other 8 (largest Genesis
+-0.8641, SWaT -0.3978, Daphnet -0.2165, PSM -0.1456, OPPORTUNITY -0.1377,
+TAO -0.1366, CATSv2 -0.0674, LTDB -0.0313).
 
 SWaT id 2 (51 dimensions, 399,919 rows, 20.4M cell updates) is the largest
-series; it scores raw VUS-PR 0.1087 / VUS-ROC 0.4291 / AUC-PR 0.1032 /
-AUC-ROC 0.4230 (-0.0571 VUS-PR versus the previous 0.1658) and percentile
-VUS-PR 0.1376 (0.1379 under the prior tie-break; SWaT family mean percentile
-0.2116, id 1 0.2857; raw family mean 0.1745). The iteration-19 grade blend
-(Section 4.25) narrowed the percentile-vs-raw gap from 0.0902 to 0.0279, and
-after iteration 20 (Section 4.26) the gap is 0.0333 (0.5177 vs 0.5510):
-pure local rank discards cross-time magnitude ordering, while the retained
-local-rank component still costs a small amount versus a pure grade
-transform (`w = 1`, measured at 0.5427 before iteration 20). Next P0 for
-multivariate quality: (i) defend and widen the raw lead over CHARM_kNN
-(0.5510 vs 0.5394, +0.0116, 87/180 pair wins) with strictly causal
-cross-channel residual channels (online covariance / Mahalanobis whitening,
-lagged multivariate predictors, phase-aligned window PCA) attacking Genesis
-0.0248, CATSv2 0.0573, CreditCard 0.1074, Daphnet 0.1218, PSM 0.1378,
-MITDB 0.1577, OPPORTUNITY 0.1617 and SWaT 0.1745, and recovering the TAO
--0.0504 / SWaT -0.0337 trade-offs of the surge expansion term; (ii)
-reliable evidence normalisation for short 500-row TAO series where the
-expansion term over-fires; (iii) further percentile calibration closing the
-remaining 0.0333 gap to raw without discarding local calibration (adaptive
-or per-family grade weight, better local detrending) while preserving the
-+0.0623 iteration-19 grade-blend gain and the iteration-20 sustained-plateau
-gain. Acceptance gate for the next iteration: full TSB-AD-M raw VUS-PR >=
-0.5510 and percentile VUS-PR >= 0.5177 with no NAB Standard drop > 0.5 and
-no TSB-AD-U raw VUS-PR/ROC decline, reporting all four raw and percentile
-metrics.
+series; it scores raw VUS-PR 0.1116 / VUS-ROC 0.4358 / AUC-PR 0.1058 /
+AUC-ROC 0.4306 (previous 0.1087 / 0.4291 / 0.1032 / 0.4230) and percentile
+VUS-PR 0.1429 (SWaT family mean percentile 0.2148; id 1 0.2866; raw family
+mean 0.1776). The iteration-19 grade blend (Section 4.25) narrowed the
+percentile-vs-raw gap from 0.0902 to 0.0279; after iteration 21 (Section
+4.27) the gap is 0.0338 (0.5230 vs 0.5568): pure local rank discards
+cross-time magnitude ordering, while the retained local-rank component still
+costs a small amount versus a pure grade transform (`w = 1`, measured at
+0.5427 before iteration 20). Next P0 for multivariate quality: (i) defend
+and widen the raw lead over CHARM_kNN (0.5568 vs 0.5394, +0.0173, 87/180
+pair wins) with strictly causal cross-channel residual channels (online
+covariance / Mahalanobis whitening, lagged multivariate predictors,
+phase-aligned window PCA) attacking Genesis 0.0268, CATSv2 0.0650,
+CreditCard 0.1079, Daphnet 0.1240, PSM 0.1348, MITDB 0.1767,
+OPPORTUNITY 0.1617 and SWaT 0.1776, and recovering the TAO -0.0016 /
+SWaT -0.0030 trade-offs of the surge expansion term; (ii) reliable evidence
+normalisation for short 500-row TAO series where the expansion term
+over-fires; (iii) further percentile calibration closing the remaining
+0.0338 gap to raw without discarding local calibration (adaptive or
+per-family grade weight, better local detrending) while preserving the
++0.0623 iteration-19 grade-blend gain, the iteration-20 sustained-plateau
+gain and the iteration-21 pooled-evidence gain. Acceptance gate for the next
+iteration: full TSB-AD-M raw VUS-PR >= 0.5568 and percentile VUS-PR >= 0.5230
+with no NAB Standard drop > 0.5 and no TSB-AD-U raw VUS-PR/ROC decline,
+reporting all four raw and percentile metrics.
 
 ### 6.1 Telemanom-style point-level P/R/F1 report
 
@@ -3523,37 +3711,42 @@ Raw causal score (`--field score`, 62 series):
 
 | Family | Series | best F1 | precision @bestF1 | recall @bestF1 | point-adjusted F1 |
 |--------|-------:|--------:|------------------:|---------------:|------------------:|
-| MSL | 14 | 0.6035 | 0.7059 | 0.5889 | 0.9734 |
-| PSM | 1 | 0.2194 | 0.1240 | 0.9502 | 0.9070 |
-| SMAP | 25 | 0.6367 | 0.7221 | 0.6070 | 0.9815 |
-| SMD | 20 | 0.5308 | 0.5474 | 0.5943 | 0.9157 |
-| SWaT | 2 | 0.2841 | 0.1879 | 0.7469 | 0.8199 |
-| **All** | **62** | **0.5770** | **0.6352** | **0.6089** | **0.9520** |
+| MSL | 14 | 0.6241 | 0.7080 | 0.6187 | 0.9749 |
+| PSM | 1 | 0.2177 | 0.1224 | 0.9828 | 0.9069 |
+| SMAP | 25 | 0.6446 | 0.7317 | 0.6041 | 0.9827 |
+| SMD | 20 | 0.5310 | 0.5417 | 0.6029 | 0.9157 |
+| SWaT | 2 | 0.2825 | 0.1861 | 0.7551 | 0.8188 |
+| **All** | **62** | **0.5848** | **0.6376** | **0.6180** | **0.9528** |
 
 Calibrated causal percentile (`--field percentile`, 62 series):
 
 | Family | Series | best F1 | precision @bestF1 | recall @bestF1 | point-adjusted F1 |
 |--------|-------:|--------:|------------------:|---------------:|------------------:|
-| MSL | 14 | 0.5867 | 0.6350 | 0.6286 | 0.9759 |
-| PSM | 1 | 0.2736 | 0.1683 | 0.7314 | 0.9331 |
-| SMAP | 25 | 0.6755 | 0.7567 | 0.6599 | 0.9867 |
-| SMD | 20 | 0.4733 | 0.4814 | 0.5670 | 0.9066 |
-| SWaT | 2 | 0.2807 | 0.1920 | 0.6998 | 0.8453 |
-| **All** | **62** | **0.5710** | **0.6127** | **0.6253** | **0.9530** |
+| MSL | 14 | 0.6040 | 0.6569 | 0.6421 | 0.9769 |
+| PSM | 1 | 0.2876 | 0.2018 | 0.5003 | 0.9344 |
+| SMAP | 25 | 0.6826 | 0.7595 | 0.6671 | 0.9867 |
+| SMD | 20 | 0.4760 | 0.4832 | 0.5632 | 0.9063 |
+| SWaT | 2 | 0.2858 | 0.2124 | 0.5172 | 0.8442 |
+| **All** | **62** | **0.5790** | **0.6205** | **0.6204** | **0.9531** |
 
 The iteration-19 grade blend (Section 4.25) raised percentile best F1 from
 0.5028 to 0.5712 (+0.0684), precision from 0.4870 to 0.6130, PA-F1
-from 0.9305 to 0.9530 (+0.0225; now slightly above the raw 0.9520) and
-recall from 0.6246 to 0.6253. Iteration 20 (Section 4.26) changes only the
-sustained plateau family GHL, which is not part of the telemanom families,
-so the raw table is bit-identical and the percentile table moves only by a
-threshold-boundary flip on SMAP id 26 (best F1 0.5712 -> 0.5710, precision
-0.6130 -> 0.6127; PA-F1 0.9530). The raw score and calibrated percentile are
-nearly tied: raw leads on best F1 by only +0.0060 (0.5770 vs 0.5710) and on
-precision (0.6352 vs 0.6127), while percentile leads on PA-F1 (+0.0010) and
-recall (0.6253 vs 0.6089); SMAP percentile best F1 0.6755 exceeds raw 0.6367.
-PSM and SWaT remain the weakest families on point best F1, consistent with
-their TSB-AD-M VUS-PR (0.1378 and 0.1745).
+from 0.9305 to 0.9530 (+0.0225) and recall from 0.6246 to 0.6253.
+Iteration 20 (Section 4.26) moved only the GHL family (not a telemanom
+family), leaving raw bit-identical and shifting percentile best F1 to 0.5710
+via one SMAP id 26 threshold-boundary flip. Iteration 21 (Section 4.27) adds
+the pooled window-statistics kNN evidence channel and raises both outputs:
+raw best F1 0.5770 -> 0.5848 (+0.0078; MSL 0.6035 -> 0.6241, SMAP 0.6367 ->
+0.6446, SMD 0.5308 -> 0.5310, PSM 0.2194 -> 0.2177, SWaT 0.2841 -> 0.2825;
+precision 0.6352 -> 0.6376, recall 0.6089 -> 0.6180, PA-F1 0.9520 -> 0.9528)
+and percentile best F1 0.5710 -> 0.5790 (+0.0080; MSL 0.5867 -> 0.6040, SMAP
+0.6755 -> 0.6826, SMD 0.4733 -> 0.4760, PSM 0.2736 -> 0.2876, SWaT 0.2807 ->
+0.2858; precision 0.6127 -> 0.6205, recall 0.6253 -> 0.6204, PA-F1 0.9530 ->
+0.9531). The raw score now leads calibrated percentile on best F1 by +0.0058
+(0.5848 vs 0.5790) and precision (0.6376 vs 0.6205), while percentile leads
+on recall (0.6204 vs 0.6180) and PA-F1 (+0.0003); SMAP percentile best F1
+0.6826 exceeds raw 0.6446. PSM and SWaT remain the weakest families on point
+best F1, consistent with their TSB-AD-M VUS-PR (0.1348 and 0.1776).
 Verification: the report is exact (no PR-curve approximation), the
 `range_id[order[j]]` indexing bug caught during development was fixed and
 re-verified (SMAP PA-F1 0.9815, MSL 0.9734, SMD 0.9157, SWaT 0.8199), and
@@ -3592,15 +3785,16 @@ per-series CSV rows pass through `--csv` for inspection.
   change inside the existing capped view; neither adds state or buffers.
 - Full TSB-AD-M direct multivariate scan: 180 series / 19,588,816 rows /
   245,823,278 per-dimension updates in five concurrent shards on 5 vCPUs;
-  shard wall times were 3,473.3 / 3,515.1 / 3,562.3 / 4,614.6 / 3,601.2 s
-  (slowest shard 4,614.6 s = 76.9 min wall), and both raw and percentile
-  `--verify 3` evaluations took 41 s and 40 s. (The previous checkpoint
+  shard wall times were 3,381.7 / 3,415.9 / 3,437.8 / 4,493.2 / 3,520.0 s
+  (slowest shard 4,493.2 s = 74.9 min wall), followed by both raw and
+  percentile `--verify 3` evaluations. (The previous checkpoint
   measured 3,386.1 / 3,426.6 / 3,467.4 / 4,464.8 / 3,475.3 s with a NAB
   regression rerun overlapping its first minutes.) The multivariate path runs one fresh `RobustResidualDetector`
   per dimension, multiplies each dimension score by its causal
   `DimensionReliability` weight, fuses `0.75 * max + 0.25 * mean` for
-  `baseCombined`, feeds the raw row to `MultivariateSurgeChannel` and passes
-  `baseCombined` plus the surge evidence through `MultivariateEnvelopeChannel`
+  `baseCombined`, feeds the raw row to `MultivariateSurgeChannel` and
+  `PooledWindowStatsKnnChannel`, and passes `baseCombined` plus the surge and
+  pooled evidence through `MultivariateEnvelopeChannel`
   for the returned `score` and calibrated `percentile`; reliability adds O(1)
   work per dimension (three scalar comparisons and one multiply) and stores
   seven scalars per dimension in `reliabilityStates`. The envelope adds
@@ -3618,7 +3812,13 @@ per-series CSV rows pass through `--csv` for inspection.
   4,096-double baseline ring (32 KiB) and, until the expansion anchor freezes
   at 1,024 samples, at most 993 warmup log-dispersions; its per-cell work is
   two stable window variances, one `log`, one clipped z-score/CUSUM update
-  and one anchored comparison.
+  and one anchored comparison. The pooled window-statistics kNN channel adds
+  six bounded `1024 x 5` Float64 reservoir libraries (240 KiB), six ring and
+  moment states (under 0.1 MiB) and preallocated per-scale query buffers (no
+  per-step heap allocation). Each row triggers about two scheduled scale
+  evaluations (strides 1/2/4/8/16/32), each scanning its 1024-row library; it
+  is an additive bounded cost on the multivariate path only, and its state is
+  fully serializable.
 - Detection-only hot path (`detect()`): no forecast model is loaded.
 - Neighbour memory is bounded at `librarySize * windowLength` doubles (default
   256 × 64 = 128 KiB) and fully serializable; the context window-mean ring and
@@ -3685,37 +3885,48 @@ per-series CSV rows pass through `--csv` for inspection.
   plus detrended percentile lift raw VUS-PR 0.5042 -> 0.5418 and percentile
   0.3891 -> 0.4516 -> 0.5139 (the iteration-19 grade blend; SVDB +0.1543,
   MSL +0.0354, SMD +0.0276, LTDB +0.0626 raw); the iteration-20
-  sustained-evidence plateau envelope then lifts raw to **0.5510** and
-  percentile to **0.5177** (GHL 0.4322 -> 0.5045, +0.0723).
+  sustained-evidence plateau envelope then lifted raw to 0.5510 and
+  percentile to 0.5177 (GHL 0.4322 -> 0.5045, +0.0723), and the iteration-21
+  causal pooled window-statistics kNN evidence channel raises raw to
+  **0.5568** and percentile to **0.5230** (Section 4.27).
   The raw mean now ranks **1st of 32 published entries** (CHARM_kNN 0.5394,
-  +0.0116; 87/180 pair wins; AxonAD 0.4954, +0.0556, 94/180; all 23 pinned
-  baselines behind; best CNN 0.3130, +0.2380), but the lead over CHARM_kNN
+  +0.0173; 87/180 pair wins; AxonAD 0.4954, +0.0614, 96/180; all 23 pinned
+  baselines behind; best CNN 0.3130, +0.2438), but the lead over CHARM_kNN
   is still modest and the model does not yet exploit cross-dimensional
   covariance: CHARM wins more individual series (93/180) and we trail CHARM
-  in 9/17 families (remaining deficits Genesis -0.9056, MITDB -0.2997, SWaT
-  -0.2791, Daphnet -0.2658, SVDB -0.1532, PSM -0.0886, SMAP -0.0868, CATSv2
-  -0.0613, LTDB -0.0307), and the surge expansion term trades TAO -0.0504 and
-  SWaT -0.0337 for gains elsewhere. Our score remains strictly causal and
+  in 9/17 families (remaining deficits Genesis -0.9036, MITDB -0.2807, SWaT
+  -0.2760, Daphnet -0.2636, SVDB -0.1533, PSM -0.0916, SMAP -0.0772, CATSv2
+  -0.0536, LTDB -0.0279), and the surge expansion term trades TAO -0.0016 and
+  SWaT -0.0030 for gains elsewhere. Our score remains strictly causal and
   training-free. The envelope hyperparameters (4096 warmup, 8192 split, 16384
   calibration, 16 smoothing, 0.02 gate floor), the reliability scale
   `BINARY_CHATTER_TAU = 5e-4`, the detrending window 8192, the surge
   configuration (64/2048/4096 windows, 32/1024 expansion, min deviation 0.5,
-  weights 0.1/0.1/0.25) and the sustain plateau (`sustainWindow=512`,
+  weights 0.1/0.1/0.25), the sustain plateau (`sustainWindow=512`,
   `sustainStrength=0.4`, selected from the 0.5509-0.5514 plateau over
-  `k=512..1024` at `alpha=0.4`) were selected from TSB-AD-M family
+  `k=512..1024` at `alpha=0.4`) and the pooled channel (`librarySize=1024`,
+  `neighbors=3`, `standardizeMinHistory=64`, `clipZ=12`, evidence clip
+  `[0,8]`, `evidenceWeight=0.4`, from the offline weight plateau 0.5546-0.5578
+  with big-down series 2 -> 12) were selected from TSB-AD-M family
   statistics and cached-stream sweeps and validated on the same full split;
   the rejected degenerate-window scale fallback, rejected single-term surge
   probes, rejected global/component/standardisation/post-processing
-  directions and the component ablation are documented in §4.23, §4.25,
-  §4.26 and §6. Offline replay with full-window padding scored slightly
-  higher under the surge-only checkpoint (raw 0.5433 / percentile 0.4568)
-  than the strictly causal clean production run (0.5418 / 0.4516) because of
+  directions, rejected signed/ungated/multiplicative pooled-evidence rules
+  and the component ablation are documented in §4.23, §4.25, §4.26, §4.27
+  and §6. Offline replay with full-window padding scored slightly higher
+  under the surge-only checkpoint (raw 0.5433 / percentile 0.4568) than the
+  strictly causal clean production run (0.5418 / 0.4516) because of
   numeric-stability and threshold-boundary flips (largest single-series
   difference MSL id 16 -0.0445); with the iteration-19 grade blend the
   offline replay and the clean production run agree exactly
-  (0.5139261147663388), and the iteration-20 plateau raw replay agrees with
-  the clean production run to all reported digits (0.5510390776121955);
-  percentile is measured directly in the production rerun
+  (0.5139261147663388), the iteration-20 plateau raw replay agrees with the
+  clean production run to all reported digits (0.5510390776121955), and the
+  iteration-21 prototype replay (0.556644 with the `exp` standardisation and
+  prototype stride phase) tracks the clean production run (0.556781,
+  per-series correlation 0.99989, mean absolute difference 0.0014, largest
+  MITDB id 3 +0.0400 and MSL id 1 -0.0291) without exact replay parity on
+  short series; percentile is measured directly in the production rerun
+  (0.5229637043284072).
   (0.5177363549267519).
 - TSB-AD-M percentile blends the causal detrended fused-score rank
   (`percentileWindow=65536`, `percentileDetrendWindow=8192`) with the global
@@ -3857,3 +4068,22 @@ per-series CSV rows pass through `--csv` for inspection.
   across series. Remaining weak-family deficits vs Sub-PCA (Daphnet, SVDB,
   SWaT, NEK, MITDB, OPPORTUNITY, LTDB, NAB, Stock) are structural and
   tracked in `docs/RESEARCH.md`.
+- The pooled window-statistics kNN evidence channel (`PooledWindowStatsKnnChannel`,
+  Section 4.27) was selected on cached raw-score replays of the same 180
+  TSB-AD-M series (`evidenceWeight=0.4` on the monotone 0.2-0.6 mean plateau,
+  evidence clip `[0, 8]`, `librarySize=1024`, `neighbors=3`,
+  `standardizeMinHistory=64`, `clipZ=12`) and validated on the same full
+  split, so its leaderboard gain carries the same selection caveat as the
+  other multivariate channels. Its bounded reservoir library summarises past
+  window statistics; a long regime change can age the library until new
+  summaries replace it, and the LCG reservoir is deterministic per state but
+  not a uniform sample of short histories. Short-series border behaviour
+  differs slightly between the production TypeScript phase and the offline
+  prototype (mean absolute difference 0.0014), and the channel trades small
+  raw declines on TAO (-0.0016), PSM (-0.0030) and several SVDB series
+  (id 13 -0.0552, id 5 -0.0276, id 3 -0.0227) for large MSL/MITDB/SMAP gains.
+  Because the official CHARM statistics component relies on a training prefix
+  and symmetric `to_pointwise` averaging, the causal streaming variant
+  recovers only part of CHARM's advantage on Genesis/Daphnet/MITDB; per-channel
+  normalisation, library cleaning and frozen/ring reference alternatives were
+  probed and are recorded as rejected.

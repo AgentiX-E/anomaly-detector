@@ -23,6 +23,7 @@ import {
   DimensionReliability,
   MultivariateEnvelopeChannel,
   MultivariateSurgeChannel,
+  PooledWindowStatsKnnChannel,
   RobustResidualDetector,
 } from '../../packages/anomaly-detector-core/dist/detect/index.js'
 
@@ -106,6 +107,7 @@ function scoreSeries(columns) {
   const output = new Float64Array(n * 2)
   const envelope = new MultivariateEnvelopeChannel()
   const surge = new MultivariateSurgeChannel()
+  const pooledStatsKnn = new PooledWindowStatsKnnChannel()
   const row = new Array(dims)
   for (let i = 0; i < n; i++) {
     const count = counts[i]
@@ -113,7 +115,14 @@ function scoreSeries(columns) {
     for (let d = 0; d < dims; d++) row[d] = columns[d][i]
     const baseCombined = 0.75 * maxScore[i] + 0.25 * (sumScore[i] / count)
     const surgeEvidence = surge.update(row).evidence
-    const updated = envelope.updateWithPercentile(row, baseCombined, maxPercentile[i], surgeEvidence)
+    const pooledEvidence = pooledStatsKnn.update(row)
+    const updated = envelope.updateWithPercentile(
+      row,
+      baseCombined,
+      maxPercentile[i],
+      surgeEvidence,
+      pooledEvidence,
+    )
     output[i * 2] = updated.score
     output[i * 2 + 1] = updated.percentile
   }

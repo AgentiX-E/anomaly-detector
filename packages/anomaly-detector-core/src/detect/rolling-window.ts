@@ -83,6 +83,25 @@ export class RollingWindow {
   }
 
   /**
+   * Average percentile rank of `value` as if it were pushed into the window,
+   * without mutating the window. Matches `push(value)` followed by
+   * `rankPercentile(value)`.
+   */
+  rankPercentileIncluding(value: number): number {
+    let lower = this.lowerBound(value)
+    let upper = this.upperBound(value)
+    const full = this.count === this.capacity
+    if (full) {
+      const evicted = this.ring[this.head]!
+      if (evicted < value) lower--
+      if (evicted <= value) upper--
+    }
+    const total = full ? this.capacity : this.count + 1
+    const avgRank = (lower + 1 + upper + 1) / 2
+    return avgRank / total
+  }
+
+  /**
    * Robust scale: IQR / 1.349, with a magnitude-relative floor for degenerate
    * windows. When ties collapse both the IQR and the 10-90 spread, the floor
    * bounds the minimum resolvable deviation to `ROBUST_SCALE_FLOOR_RATIO` of

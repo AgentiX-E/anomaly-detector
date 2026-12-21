@@ -21,7 +21,9 @@ First public release.
   local rank of the de-trended fused score with the saturating grade), a
   causal sustained-evidence plateau envelope (`sustainWindow=512`,
   `sustainStrength=0.4`), volatility-CUSUM / slow-baseline excess /
-  dispersion-expansion surge channel, and leave-one-out Shapley attribution.
+  dispersion-expansion surge channel, a causal pooled window-statistics
+  kNN evidence channel (`PooledWindowStatsKnnChannel`, gated by the baseline
+  percentile), and leave-one-out Shapley attribution.
 - Concept drift detection (ADWIN / KSWIN) with adaptive threshold adjustment.
 
 ### Forecasting and calibration
@@ -36,6 +38,6 @@ First public release.
 - Framework-agnostic visualization output (`ChartData`), deterministic state
   serialization and restore, dual ESM/CJS builds with type declarations.
 - Benchmarks: NAB Standard 73.42, TSB-AD-U raw VUS-PR 0.4834 (1st of 33
-  published entries), TSB-AD-M raw VUS-PR 0.5510 (1st of 32 published
-  entries; causal percentile 0.5177). See the repository `docs/BENCHMARK.md`
+  published entries), TSB-AD-M raw VUS-PR 0.5568 (1st of 32 published
+  entries; causal percentile 0.5230). See the repository `docs/BENCHMARK.md`
   for full tables.

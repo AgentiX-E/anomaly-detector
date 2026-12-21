@@ -50,6 +50,7 @@ core/src/
 │   ├── dispersion.ts      DispersionShiftChannel (anchored one-sided log-dispersion collapse)
 │   ├── envelope.ts        MultivariateEnvelopeChannel (causal warmup envelope, activity-gated fusion + detrended fused-score percentile rank)
 │   ├── surge.ts           MultivariateSurgeChannel (causal multivariate dispersion/CUSUM surge evidence)
+│   ├── pooled-window-stats-knn.ts PooledWindowStatsKnnChannel (causal pooled-window-statistics kNN novelty evidence)
 │   ├── reliability.ts     DimensionReliability (causal per-dimension binary-chatter weighting)
 │   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
@@ -286,7 +287,14 @@ core/src/
      (`scoreMeanRing`/`scoreMeanSum`) before the percentile rank, while the
      saturating `grade = 1 - exp(-score)` still uses the raw fused
      score; an additive `surgeEvidence` argument is added to the fused score
-     before both the envelope statistics and the percentile window. A causal
+     before both the envelope statistics and the percentile window. An
+     optional `pooledEvidence` argument is added after the sustained envelope
+     with an importance gate `1 - pct` computed from the baseline causal
+     percentile of the candidate score via
+     `RollingWindow.rankPercentileIncluding` (no mutation of either ring
+     before the real push), so the pooled channel only promotes points the
+     baseline has not already ranked near the top; the fused score is what
+     the percentile window ranks. A causal
      sustained-evidence plateau envelope (`sustainWindow=512`,
      `sustainStrength=0.4`) then replaces the emitted score with
      `max(score, sustainStrength * mean)`, where `mean` is the trailing mean
@@ -295,6 +303,24 @@ core/src/
      promoted values, so the envelope cannot self-reinforce); the promotion
      runs before centring and ranking so the score and percentile are both
      functions of the promoted stream;
+   - **causal pooled window-statistics kNN channel**
+     (`PooledWindowStatsKnnChannel`, multivariate path only): six dyadic
+     windows `{16,32,64,128,256,512}` with strides `{1,2,4,8,16,32}` (each
+     scale evaluated sixteen times per window span) summarise every window as
+     five cross-channel, cross-time pooled statistics
+     `[std, range, max, min, mean]`; a bounded `librarySize=1024` reservoir
+     library of past summaries (LCG replacement `state = imul(state, 1664525)
+     + 1013904223`) standardises the current summary by the library column
+     mean/sd (floor `1e-8`) and computes the mean Euclidean distance to the
+     `neighbors=3` closest reference rows (`minLibrary=16`). Each scale's
+     `log1p(distance)` stream is causally standardised by expanding Welford
+     moments once `standardizeMinHistory=64` evaluations exist (sd floor
+     `1e-4`), clipped to `+/-clipZ=12`, those per-scale z-scores are clipped
+     to `[evidenceClipLow=0, evidenceClipHigh=8]` and averaged, then scaled
+     by `evidenceWeight=0.4`; the current summary is scored before it is
+     inserted into the reservoir, so no future observation influences a
+     score. State (ring/buffers/library/moments per scale) is bounded and
+     fully serialisable;
    - **multivariate surge channel** (`MultivariateSurgeChannel`, multivariate
      path only): a strictly causal, training-free fast channel summed into the
      fused score (`DEFAULT_SURGE_CONFIG`: `dispersionWindow=64`,
@@ -385,25 +411,30 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 - **Unit**: 594 tests across 3 packages (core 561, node 18, web 15),
   no module mocking of the code under test (DI seams only)
 - **Browser**: 11 tests in real headless Chromium (Playwright; 7 core + 4 web,
-  including multivariate envelope/surge detection and state round-trip)
+  including multivariate envelope/surge/pooled-evidence detection and state
+  round-trip)
   covering detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.63% stmts / 98.49% branch / 100% funcs / 99.84% lines
-  (`surge.ts` 100 / 100 / 100 / 100, `dispersion.ts` 100 / 96.18 / 100 / 100,
-  `envelope.ts` 99.24 / 97.64 / 100 / 100); node 97.58 / 96.19 / 100 / 100;
-  web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
+- **Coverage**: core 99.66% stmts / 98.60% branch / 100% funcs / 99.85% lines
+  (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `surge.ts` 100 / 100 /
+  100 / 100, `envelope.ts` 99.25 / 97.74 / 100 / 100); node 97.58 / 96.19 /
+  100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per
+  package); 610 unit tests (core 577, node 18, web 15)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.25 / 78.39),
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
-  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5510 / VUS-ROC
-  0.8765, causal percentile VUS-PR 0.5177 / VUS-ROC 0.8660; rank 1/32;
+  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5568 / VUS-ROC
+  0.8820, causal percentile VUS-PR 0.5230 / VUS-ROC 0.8712; rank 1/32;
   per-dimension `RobustResidualDetector` weighted by causal
   `DimensionReliability`, fused by `0.75 * max + 0.25 * mean` plus
   `MultivariateSurgeChannel` evidence, then `MultivariateEnvelopeChannel`,
   with `updateWithPercentile` blending the trailing 65,536-sample centred
   rank (after 8,192-sample mean centring) with the saturating grade via
-  `percentileGradeWeight=0.5` and a causal sustained-evidence plateau
-  envelope `sustainWindow=512`, `sustainStrength=0.4`)
+  `percentileGradeWeight=0.5`, a causal sustained-evidence plateau envelope
+  `sustainWindow=512`, `sustainStrength=0.4`, and a causal pooled
+  window-statistics kNN evidence channel `PooledWindowStatsKnnChannel`
+  (`evidenceWeight=0.4`, six dyadic scales, 1024-row reservoir library,
+  gated by `1 - baseline percentile`))
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

@@ -26,7 +26,11 @@
  *
  * An optional causal surge evidence (see `detect/surge`) is added after the
  * envelope fusion, so the envelope's own calibration sees the unchanged base
- * score while the emitted score carries the extra multivariate evidence.
+ * score while the emitted score carries the extra multivariate evidence. An
+ * optional pooled window-statistics kNN evidence is added after the sustained
+ * envelope, gated by the sample's baseline causal percentile (`1 - pct`) so
+ * the channel only promotes points the baseline has not already ranked near
+ * the top; the fused score is what the percentile window ranks.
  *
  * A causal sustained-evidence envelope (`sustainWindow`, default 512, and
  * `sustainStrength`, default 0.4) promotes any emitted score below
@@ -433,6 +437,7 @@ export class MultivariateEnvelopeChannel {
     baseScore: number,
     basePercentile: number,
     surgeEvidence = 0,
+    pooledEvidence = 0,
   ): EnvelopeUpdate {
     const fallbackPercentile = Number.isFinite(basePercentile)
       ? Math.min(1, Math.max(0, basePercentile))
@@ -466,7 +471,7 @@ export class MultivariateEnvelopeChannel {
       for (let j = 0; j < dims; j++) buffer[offset + j] = valuesList[j]!
       this.updateBase(baseScore)
       this.count = t + 1
-      return this.finishUpdate(baseScore + surge)
+      return this.finishUpdate(baseScore + surge, pooledEvidence)
     }
     const { calibrationSplit, calibrationSize, maxExcess, rateAlpha, rateScale } = this.config
     if (t < calibrationSize) {
@@ -505,7 +510,7 @@ export class MultivariateEnvelopeChannel {
       }
       this.updateBase(baseScore)
       this.count = t + 1
-      return this.finishUpdate(baseScore + surge)
+      return this.finishUpdate(baseScore + surge, pooledEvidence)
     }
     if (!this.finalized) this.finalizeCalibration()
     const invSpan = this.invSpan
@@ -547,7 +552,7 @@ export class MultivariateEnvelopeChannel {
     const fused = this.baseMean + this.baseScale * fusedZ
     this.count = t + 1
     const output = Number.isFinite(fused) ? fused : baseScore
-    return this.finishUpdate(output + surge)
+    return this.finishUpdate(output + surge, pooledEvidence)
   }
 
   /**
@@ -575,8 +580,11 @@ export class MultivariateEnvelopeChannel {
     return promoted > score ? promoted : score
   }
 
-  private finishUpdate(score: number): EnvelopeUpdate {
+  private finishUpdate(score: number, pooledEvidence = 0): EnvelopeUpdate {
     score = this.applySustain(score)
+    if (Number.isFinite(pooledEvidence) && pooledEvidence !== 0) {
+      score += pooledEvidence * this.pooledGate(score)
+    }
     const detrendLen = this.config.percentileDetrendWindow
     let evicted = 0
     if (this.scoreMeanFilled < detrendLen) {
@@ -596,6 +604,31 @@ export class MultivariateEnvelopeChannel {
     const gradeWeight = this.config.percentileGradeWeight
     const percentile = rank * (1 - gradeWeight) + grade * gradeWeight
     return { score, percentile }
+  }
+
+  /**
+   * Causal importance gate `1 - pct` of a candidate score under the current
+   * centring and percentile windows, computed without mutating either ring.
+   * Used to apply pooled window-statistics evidence where the baseline has
+   * not already claimed the high-rank tail, mirroring the baseline percentile
+   * the sample would receive.
+   */
+  private pooledGate(score: number): number {
+    const detrendLen = this.config.percentileDetrendWindow
+    const evicted = this.scoreMeanFilled < detrendLen
+      ? 0
+      : this.scoreMeanRing[this.scoreMeanHead]!
+    const nextFilled = this.scoreMeanFilled < detrendLen
+      ? this.scoreMeanFilled + 1
+      : detrendLen
+    const nextSum = this.scoreMeanSum + score - evicted
+    const centered = score - nextSum / nextFilled
+    const rank = this.percentileWindow.rankPercentileIncluding(centered)
+    const grade =
+      Number.isFinite(score) && score > 0 ? Math.min(1, -Math.expm1(-score)) : 0
+    const gradeWeight = this.config.percentileGradeWeight
+    const percentile = rank * (1 - gradeWeight) + grade * gradeWeight
+    return Math.max(0, 1 - percentile)
   }
 
   /** Clear all learned state while preserving configuration. */

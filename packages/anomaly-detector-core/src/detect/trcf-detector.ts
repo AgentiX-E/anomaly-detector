@@ -42,6 +42,11 @@ import {
   type MultivariateSurgeState,
   type MultivariateSurgeConfigInput,
 } from './surge.js'
+import {
+  PooledWindowStatsKnnChannel,
+  type PooledWindowStatsKnnConfigInput,
+  type PooledWindowStatsKnnState,
+} from './pooled-window-stats-knn.js'
 
 export interface TrcfDetectorConfig {
   windowSize: number
@@ -60,6 +65,8 @@ export interface TrcfDetectorConfig {
   envelope?: EnvelopeConfigInput
   /** Cross-channel causal surge-evidence tuning for multivariate points. */
   surge?: MultivariateSurgeConfigInput
+  /** Causal pooled window-statistics kNN evidence for multivariate points. */
+  pooledStatsKnn?: PooledWindowStatsKnnConfigInput
 }
 
 const DEFAULT_CONFIG: TrcfDetectorConfig = {
@@ -85,6 +92,7 @@ interface SerializedState {
   reliabilityStates?: Record<string, DimensionReliabilityState> | null
   envelopeState?: Partial<EnvelopeState> | null
   surgeState?: Partial<MultivariateSurgeState> | null
+  pooledStatsKnnState?: Partial<PooledWindowStatsKnnState> | null
   scoreHistory?: number[]
   lastProcessedTimestamp?: number | null
 }
@@ -116,6 +124,7 @@ export class TrcfDetector implements IDetector {
   private reliabilityByDimension = new Map<string, DimensionReliability>()
   private envelopeFusion: MultivariateEnvelopeChannel
   private surgeFusion: MultivariateSurgeChannel
+  private pooledStatsKnn: PooledWindowStatsKnnChannel
   private scoreHistory = new RollingWindow(512)
   private lastProcessedTimestamp: number | null = null
   private recentDimensionPoints: DataPoint[] = []
@@ -131,6 +140,7 @@ export class TrcfDetector implements IDetector {
     this.robustDetector = new RobustResidualDetector(this.config.robustConfig)
     this.envelopeFusion = new MultivariateEnvelopeChannel(this.config.envelope)
     this.surgeFusion = new MultivariateSurgeChannel(this.config.surge)
+    this.pooledStatsKnn = new PooledWindowStatsKnnChannel(this.config.pooledStatsKnn)
   }
 
   detect(point: DataPoint, context: DataPoint[] = []): DetectionResult {
@@ -157,6 +167,7 @@ export class TrcfDetector implements IDetector {
       reliabilityStates,
       envelopeState: this.envelopeFusion.getState(),
       surgeState: this.surgeFusion.getState(),
+      pooledStatsKnnState: this.pooledStatsKnn.getState(),
       scoreHistory: this.scoreHistory.values(),
       lastProcessedTimestamp: this.lastProcessedTimestamp,
     }
@@ -216,6 +227,10 @@ export class TrcfDetector implements IDetector {
     if (parsed.surgeState) {
       this.surgeFusion.setState(parsed.surgeState)
     }
+    this.pooledStatsKnn = new PooledWindowStatsKnnChannel(this.config.pooledStatsKnn)
+    if (parsed.pooledStatsKnnState) {
+      this.pooledStatsKnn.setState(parsed.pooledStatsKnnState)
+    }
     this.scoreHistory.reset()
     for (const score of parsed.scoreHistory ?? []) this.scoreHistory.push(score)
     this.lastProcessedTimestamp = parsed.lastProcessedTimestamp ?? null
@@ -233,6 +248,7 @@ export class TrcfDetector implements IDetector {
     this.reliabilityByDimension.clear()
     this.envelopeFusion = new MultivariateEnvelopeChannel(this.config.envelope)
     this.surgeFusion = new MultivariateSurgeChannel(this.config.surge)
+    this.pooledStatsKnn = new PooledWindowStatsKnnChannel(this.config.pooledStatsKnn)
     this.scoreHistory.reset()
     this.lastProcessedTimestamp = null
     this.recentDimensionPoints = []
@@ -292,6 +308,7 @@ export class TrcfDetector implements IDetector {
       this.reliabilityByDimension.clear()
       this.envelopeFusion = new MultivariateEnvelopeChannel(this.config.envelope)
       this.surgeFusion = new MultivariateSurgeChannel(this.config.surge)
+      this.pooledStatsKnn = new PooledWindowStatsKnnChannel(this.config.pooledStatsKnn)
       for (const name of this.dimensionNames) {
         this.robustByDimension.set(name, new RobustResidualDetector(this.config.robustConfig))
       }
@@ -468,11 +485,13 @@ export class TrcfDetector implements IDetector {
     const meanScore = scores.reduce((a, b) => a + b, 0) / scores.length
     const baseCombined = 0.75 * maxScore + 0.25 * meanScore
     const surge = this.surgeFusion.update(dimensionValues)
+    const pooledEvidence = this.pooledStatsKnn.update(dimensionValues)
     const updated = this.envelopeFusion.updateWithPercentile(
       dimensionValues,
       baseCombined,
       maxPercentile,
       surge.evidence,
+      pooledEvidence,
     )
     return {
       score: updated.score,

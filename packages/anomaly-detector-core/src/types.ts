@@ -408,6 +408,18 @@ export interface DetectorConfig {
         expansionMinDeviation?: number
         expansionWeight?: number
       }
+      /** Causal pooled window-statistics kNN evidence for multivariate points. */
+      pooledStatsKnn?: {
+        scales?: Array<{ windowLength: number; stride: number }>
+        librarySize?: number
+        neighbors?: number
+        minLibrary?: number
+        standardizeMinHistory?: number
+        clipZ?: number
+        evidenceClipLow?: number
+        evidenceClipHigh?: number
+        evidenceWeight?: number
+      }
     }
     attribution?: {
       enabled?: boolean
