@@ -2754,6 +2754,75 @@ PSM 0.1378, MITDB 0.1577, OPPORTUNITY 0.1617, SWaT 0.1745 and the percentile
 gap (0.4516 vs raw 0.5418) while preserving every raw metric, NAB
 73.42/66.25/78.39 and TSB-AD-U 0.4834/0.8725/0.3114/0.8477.
 
+### 4.24 NAB bottleneck diagnosis and rejected univariate directions (iteration 18)
+
+**Scope.** Exploration-only iteration after the Section 4.23 checkpoint. No
+production scoring change was accepted, so every baseline below (NAB
+73.42 / 66.25 / 78.39, raw self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 /
+0.9392, TSB-AD-U 0.4834 / 0.8725 and percentile 0.3114 / 0.8477, TSB-AD-M
+0.5418 / 0.4516) remains bit-identical. All sweeps below ran offline on
+exported channel traces and exact score streams from the production
+`RobustResidualDetector`; the offline replay reproduces the official NAB
+scores and TP/FP counts exactly (raw-score max absolute difference ~1.7e-12).
+
+**NAB failure anatomy at the accepted point.** Of the 116 labeled anomaly
+windows, 102 hit and 14 miss. At the official Standard threshold 0.999640
+there are 174 non-probationary false-positive points across 43 series (1,222
+probationary points are excluded by the official NAB scorer). Most missed
+windows are structurally rank-blocked rather than signal-free: their peak
+percentile is just below the cutoff because earlier labeled points in the
+same series occupy the top ranks (`rds_e47b3b` window 1 at 0.99925,
+`ec2_disk_write_bytes_1ef3de` window 0 at 0.99885, `grok_asg_anomaly` window
+1 at 0.99873, `ec2_cpu_utilization_fe7f93` window 1 at 0.99854,
+`exchange-4_cpc_results` window 1 at 0.99492); three windows have genuinely
+weak evidence (`ec2_cpu_utilization_fe7f93` window 2 at 0.48652, `c0d644`
+window 2 at 0.90907, `iio` NetworkIn window 0 at 0.93778). False positives
+concentrate in `machine_temperature` (8), several Twitter volume series,
+`iio` (9), `c6585a` (8), `rogue_updown` (7) and `speed_6005` (7). Mean
+post-saturation channel values at the threshold separate TP from FP points
+across every existing channel: seasonal z 3.22 vs 0.92, window-mean z 2.25
+vs 0.86, shape z 1.21 vs 0.26, subspace z 1.11 vs 0.26, regime z 1.73 vs
+0.20, stats-kNN score 6.28 vs 1.81, AR z 2.46 vs 1.22 and novelty
+percentile 0.092 vs 0.022, i.e. the FP tail is driven by points with moderate
+multi-channel excursions rather than one specific channel.
+
+**Rejected directions.** Each candidate was screened on the full official NAB
+corpus (all three profiles) and, when it changed the raw score, cross-checked
+on the fixed 70-series TSB-AD-U screening sample (`/tmp/iter18/tsbu_sample.txt`):
+
+| Candidate | NAB Standard / Low FP / Low FN | Verdict |
+|-----------|--------------------------------|---------|
+| Multi-window rank fusion, 8192-sample window mixed with 4096 / 2048 / 1024 | 72.77 / 72.93 / 71.60 | Rejected (all blends regress) |
+| Sustained-evidence windows 64 / 128 / alpha blend | 72.69 Standard (regresses); alpha blend no change | Rejected |
+| Sustained-evidence window 256 | 73.46 / 66.34 / 78.42 (+0.04 / +0.09 / +0.03) | Rejected (marginal, within run-to-run noise, not adopted) |
+| Linear additions of causal new channels: upward-anchored log-sigma (`up_disp`), volatility rise (`vol_up`), median shift (`median_shift`), range rise (`range_up`), second difference | best `up_disp` 0.05 weight 73.31; `median_shift` 0.3 weight 71.07; all others regress | Rejected |
+| Gated view on `median_shift` (rolling 32-median minus lagged 1024-median, normalized by trailing IQR, `log1p`), `max(base, (1-m)*base + s*signal)`, `m=0.5, s=0.6` | **73.76 / 66.38 / 78.90** (tp 381 / fp 177; +0.34 / +0.13 / +0.51) | Rejected after TSB-AD-U: sample mean 0.49154 -> 0.47108 (**-0.02046**; `m=0.4, s=0.5` -0.02008, `m=0.7, s=0.3` -0.01499); worst series SMAP id 12 -0.6086, OPPORTUNITY id 3 -0.3697, id 19 -0.2258, Exathlon id 3 -0.0855, SED id 1 -0.0422 |
+| Gated view on `second_diff` (`m=0.85, s=0.5`) | 73.86 Standard / 65.81 Low FP (Low FN not retained) | Rejected (Low FP regression) |
+| Gated view on `vol_up` (`m=0.4, s=0.5`), `up_disp` | 73.46 / no activation | Rejected |
+| `median_shift` window grid (short 8/16/32/64 x long 512/1024/2048) | 73.75 / 73.47 / 72.81 / 72.64 / 72-73 | Default (32, 1024) strictly best; no better variant |
+| Exponential recency weighting of ranks, tau 1024-8192 | 66.6-68.2 | Rejected |
+| Fixed-denominator calibration for short series | 66.23 / 72.29 | Rejected |
+| New-channel percentile promotion gates | 67-72 | Rejected |
+| Calibration window rescan | 8192 strict local optimum (4096 70.13, 6144 72.36, 10240 72.50, 12288 72.50, 16384 72.60, 32768 72.62) | Keep 8192 |
+| 18 novelty configurations (additions 2/3/4/6, only6, windows 6/10, levels 60/120, rho 0.75/0.85, chomp 0.05/0.09, warmup 80) | best is default 73.42; add6 70.88, add4 69.35, only6 66.04 | Keep defaults |
+
+**Conclusion.** The default univariate configuration is a strong local
+optimum: rank mixing, recency weighting, additional distributional channels
+and promotion gates all regress, and the single NAB-favorable gated view
+splits from TSB-AD-U by -0.0205 mean VUS-PR. Re-auditing the ARTime Julia
+source (`ARTime.jl`, `AdaptiveResonanceCompact.jl`) confirmed its 74.9 NAB
+Standard relies on full-series min/max normalization before streaming (a
+non-causal oracle scale) plus 8-level decimated Haar-DWT shape novelty and
+confidence masking; replicating the causal subset (decimated shape-DWT
+novelty, alternative AR residual orders) remains open roadmap work, but
+nothing in this iteration justifies a production change.
+
+**New evaluation tooling.** Iteration 18 also added
+`benchmarks/telemanom/evaluate.py` and its README, producing the dedicated
+telemanom-style point-level precision/recall/F1 and point-adjusted F1 report
+for SMAP, MSL, SMD, PSM and SWaT from the existing TSB-AD-M score streams
+(Section 6.1).
+
 ## 5. TSB-AD-U results
 
 Corpus: official TSB-AD-U evaluation split (`TSB-AD-U-Eva.csv`, 350 series,
@@ -3180,6 +3249,54 @@ for the next iteration: full TSB-AD-M raw VUS-PR >= 0.5418 and percentile
 VUS-PR >= 0.4516 with no NAB Standard drop > 0.5 and no TSB-AD-U raw
 VUS-PR/ROC decline, reporting all four raw and percentile metrics.
 
+### 6.1 Telemanom-style point-level P/R/F1 report
+
+`benchmarks/telemanom/evaluate.py` reuses the 180-series TSB-AD-M score
+streams (interleaved causal `[score, percentile]` pairs, Section 6 protocol)
+and evaluates the 62 series of the five telemanom-style families (SMAP 25,
+MSL 14, SMD 20, PSM 1, SWaT 2). For each series it performs an exact
+descending sweep over unique score thresholds (ties held together so the
+prediction rule is strictly `score >= threshold`) and reports the point-wise
+best F1 with its precision/recall plus the point-adjusted best F1, where the
+first detection inside a contiguous anomaly range credits the whole range
+(`tp_pa += range_len` once; precision `tp_pa / (tp_pa + fp)`). Family and
+overall numbers are macro-averages over series. The report is evaluation-only
+and never sees labels during streaming; no detector code was changed.
+Point-adjusted F1 is reported alongside best F1 because PA is known to
+inflate apparent performance (Kim et al., AAAI 2022; Liu & Paparrizos,
+NeurIPS 2024).
+
+Raw causal score (`--field score`, 62 series):
+
+| Family | Series | best F1 | precision @bestF1 | recall @bestF1 | point-adjusted F1 |
+|--------|-------:|--------:|------------------:|---------------:|------------------:|
+| MSL | 14 | 0.6035 | 0.7059 | 0.5889 | 0.9734 |
+| PSM | 1 | 0.2194 | 0.1240 | 0.9502 | 0.9070 |
+| SMAP | 25 | 0.6367 | 0.7221 | 0.6070 | 0.9815 |
+| SMD | 20 | 0.5308 | 0.5474 | 0.5943 | 0.9157 |
+| SWaT | 2 | 0.2841 | 0.1879 | 0.7469 | 0.8199 |
+| **All** | **62** | **0.5770** | **0.6352** | **0.6089** | **0.9520** |
+
+Calibrated causal percentile (`--field percentile`, 62 series):
+
+| Family | Series | best F1 | precision @bestF1 | recall @bestF1 | point-adjusted F1 |
+|--------|-------:|--------:|------------------:|---------------:|------------------:|
+| MSL | 14 | 0.4612 | 0.4361 | 0.6372 | 0.9266 |
+| PSM | 1 | 0.2736 | 0.1683 | 0.7307 | 0.9311 |
+| SMAP | 25 | 0.5901 | 0.5918 | 0.6631 | 0.9731 |
+| SMD | 20 | 0.4564 | 0.4370 | 0.5681 | 0.8890 |
+| SWaT | 2 | 0.2792 | 0.1948 | 0.5661 | 0.8419 |
+| **All** | **62** | **0.5028** | **0.4870** | **0.6246** | **0.9305** |
+
+The raw score leads the calibrated percentile on best F1 (+0.0742) and
+point-adjusted F1 (+0.0215), while the percentile trades precision for recall
+(0.4870 / 0.6246 vs 0.6352 / 0.6089). PSM and SWaT are the weakest families
+on point best F1, consistent with their TSB-AD-M VUS-PR (0.1378 and 0.1745).
+Verification: the report is exact (no PR-curve approximation), the
+`range_id[order[j]]` indexing bug caught during development was fixed and
+re-verified (SMAP PA-F1 0.9815, MSL 0.9734, SMD 0.9157, SWaT 0.8199), and
+per-series CSV rows pass through `--csv` for inspection.
+
 ## 7. Performance
 
 - Full NAB scan through `createDetector()` (RRCF + robust/context/novelty +
@@ -3330,9 +3447,16 @@ VUS-PR/ROC decline, reporting all four raw and percentile metrics.
   over the surge score alone in offline replay (0.4055 -> 0.4568). Treat raw
   `score` as the leaderboard metric while percentile is the calibrated
   streaming output. VUS-ROC is reported for all entries only where per-series
-  data exists and is not part of the pinned VUS-PR ranking table. Dedicated
-  telemanom-style SMD / SMAP / MSL point-P/R/F1 reports separate from
-  TSB-AD-M remain pending; see `docs/RESEARCH.md` for the roadmap and
+  data exists and is not part of the pinned VUS-PR ranking table. Dedicated telemanom-style
+  SMD / SMAP / MSL / PSM / SWaT point-P/R/F1 reports (Section 6.1,
+  `benchmarks/telemanom/evaluate.py`) evaluate the 62 telemanom-family series
+  from the same strictly causal TSB-AD-M score streams: raw best F1 0.5770
+  (precision 0.6352 / recall 0.6089) and point-adjusted F1 0.9520; percentile
+  best F1 0.5028 / PA-F1 0.9305. These are macro-averages over series with a
+  per-series best threshold sweep (an oracle threshold, matching the telemanom
+  per-channel convention), so they are not directly comparable to fixed-
+  threshold leaderboard tables, and PA-F1 is inflated by construction; WADI
+  remains uncovered. See `docs/RESEARCH.md` for the roadmap and
   `docs/ACCEPTANCE.md` for the acceptance gates.
 - The `knnView` gate constants were selected on the same benchmark splits
   that are reported (a two-parameter sweep); the improvement is large and

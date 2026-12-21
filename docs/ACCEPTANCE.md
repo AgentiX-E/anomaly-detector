@@ -15,6 +15,7 @@ when its automated test/benchmark passes with the numbers below.
 | TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4834 / VUS-ROC 0.8725 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0601; **1st of 33** entries; 217/350 pair wins); percentile VUS-PR 0.3114 / VUS-ROC 0.8477 (AUC-PR 0.2638, AUC-ROC 0.7998) |
 | TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.5418077200495991 / VUS-ROC 0.8721136938628556 (AUC-PR 0.49793235936665253 / AUC-ROC 0.8379209835911452); percentile VUS-PR 0.45157809562237733 / VUS-ROC 0.8530283574082372 (AUC-PR 0.41886879458567927 / AUC-ROC 0.8234758572457183); **1st of 32** published entries, ahead of CHARM_kNN 0.5394 (+0.0024; 87/180), AxonAD 0.4954 (+0.0464; 91/180), CHARM_ZS 0.4589 (+0.0829; 96/180), StreamVAE 0.4353 (+0.1065; 101/180), xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned baselines (best CNN 0.3130, +0.2288; at least 139/180 pair wins (PCA)); 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
 | Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: surge channel and detrended percentile are scoped to the multivariate path; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and raw/calibrated self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path code-identical (raw VUS-PR 0.483446, VUS-ROC 0.872529; percentile VUS-PR 0.311446, VUS-ROC 0.847650, all eight metrics bit-identical); TSB-AD-M raw VUS-PR 0.504155 -> 0.541808, VUS-ROC 0.854155 -> 0.872114, AUC-PR 0.470559 -> 0.497932, AUC-ROC 0.818432 -> 0.837921; percentile VUS-PR 0.389089 -> 0.451578, VUS-ROC 0.847069 -> 0.853028, AUC-PR 0.369761 -> 0.418869, AUC-ROC 0.812820 -> 0.823476 |
+| Telemanom-style point report | `benchmarks/telemanom/evaluate.py` (`docs/BENCHMARK.md` §6.1) | all 62 SMAP/MSL/SMD/PSM/SWaT series, exact point best-F1 + point-adjusted F1 for raw score and calibrated percentile, strictly causal streams reused from TSB-AD-M | **PASS**: 62 series; raw best F1 0.5770 (precision 0.6352 / recall 0.6089), PA-F1 0.9520; percentile best F1 0.5028 (0.4870 / 0.6246), PA-F1 0.9305; per-family tables in §6.1 |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -1645,6 +1646,48 @@ Univariate paths (NAB, TSB-AD-U) are untouched.
 `test/unit/detect/envelope-detrend.test.ts` (5 tests),
 `test/unit/detect/envelope.test.ts`.
 
+## 1.27 Telemanom-style point-level report (evaluation tooling)
+
+**Scientific check**
+- The report (`benchmarks/telemanom/evaluate.py`) is evaluation-only and
+  reuses the strictly causal TSB-AD-M `[score, percentile]` streams; it never
+  reads labels during streaming and adds no detector code.
+- `best_point_and_pa_f1` performs an exact threshold sweep over descending
+  scores with equal-score groups evaluated together (strict `score >=
+  threshold` semantics), so no tie or threshold boundary is skipped.
+- Point-adjusted F1 credits a contiguous anomaly range exactly once when its
+  first point enters the predicted set (`tp_pa / (tp_pa + fp)` precision and
+  `tp_pa / positive` recall); a regression test caught and fixed an indexing
+  bug that used the sorted position instead of the original index when
+  mapping predictions back to anomaly ranges (PA-F1 restored from 0.12 to
+  0.9520 on four families).
+- Macro-averaging over 62 series (SMAP 25, MSL 14, SMD 20, PSM 1, SWaT 2)
+  matches the telemanom per-channel best-threshold convention.
+
+**Criteria**
+1. `--field score` and `--field percentile` both run on the full 180-series
+   output directory and evaluate exactly 62 target-series files; score-length
+   mismatches against `pandas.dropna()` rows raise an error.
+2. Raw score: best F1 0.5770, precision 0.6352, recall 0.6089, PA-F1 0.9520;
+   per-family best F1 SMAP 0.6367, MSL 0.6035, SMD 0.5308, PSM 0.2194,
+   SWaT 0.2841; PA-F1 SMAP 0.9815, MSL 0.9734, SMD 0.9157, PSM 0.9070,
+   SWaT 0.8199.
+3. Calibrated percentile: best F1 0.5028, precision 0.4870, recall 0.6246,
+   PA-F1 0.9305; per-family best F1 SMAP 0.5901, MSL 0.4612, SMD 0.4564,
+   PSM 0.2736, SWaT 0.2792; PA-F1 SMAP 0.9731, MSL 0.9266, SMD 0.8890,
+   PSM 0.9311, SWaT 0.8419.
+4. `--csv` writes one row per series with file, family, row count, positive
+   count, field and all four metrics; `--out` writes the summary JSON; an
+   empty family selection exits non-zero.
+5. Results are documented in `benchmarks/telemanom/README.md`,
+   `docs/BENCHMARK.md` §6.1, `docs/RESEARCH.md` and `README.md`; PA-F1 is
+   always reported alongside best F1 with the inflation caveat.
+
+**Existing tooling**: `benchmarks/telemanom/evaluate.py` and
+`benchmarks/telemanom/README.md`. This is an evaluation script, not part of
+the runtime packages, so package coverage gates are unaffected (workspace
+tests remain 586: core 553, node 18, web 15).
+
 ## 2. Incremental / streaming semantics and state persistence
 
 
@@ -1866,7 +1909,10 @@ For any scoring or algorithm change:
    for both fields with `--verify N`; report raw and percentile metrics,
    leaderboard rank out of 32 entries, and per-family deficits; acceptance is
    raw VUS-PR >= 0.5418 with no NAB/TSB-AD-U regression and no percentile
-   VUS-PR decline below 0.4516.
+   VUS-PR decline below 0.4516. On any multivariate change, rerun
+   `benchmarks/telemanom/evaluate.py` for both fields and record the updated
+   telemanom table (Section 6.1) so point-level best F1 / PA-F1 stay in sync
+   with TSB-AD-M VUS-PR.
 
 ## 11. Product & repository hygiene
 

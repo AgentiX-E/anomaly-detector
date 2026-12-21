@@ -111,3 +111,10 @@ VUS-ROC 0.854155 -> 0.872114, AUC-PR 0.470559 -> 0.497932, AUC-ROC 0.818432
 +16.1%; VUS-ROC 0.847069 -> 0.853028, AUC-PR 0.369761 -> 0.418869, AUC-ROC
 0.812820 -> 0.823476). Details, ablations, per-family gaps and validity
 caveats are in `docs/BENCHMARK.md` §4.23/§6/§8.
+
+## Companion reports
+
+- Telemanom-style point-level precision/recall/F1 and point-adjusted F1 for
+  the SMAP, MSL, SMD, PSM and SWaT families (62 series) are produced by
+  [`benchmarks/telemanom/evaluate.py`](../telemanom/README.md) from the same
+  score streams; see `docs/BENCHMARK.md` §6.1 for the current tables.

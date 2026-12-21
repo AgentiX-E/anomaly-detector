@@ -177,6 +177,7 @@ returns synchronously:
 | NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 |
 | TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4834 / 0.8725** (leader Sub-PCA 0.4234, lead +0.0601; **1st of 33 entries**; causal percentile VUS-PR / VUS-ROC 0.3114 / 0.8477, AUC-PR/AUC-ROC 0.2638 / 0.7998) |
 | TSB-AD-M (180 series, 19.59M rows, 245.8M cell updates) raw VUS-PR / VUS-ROC | **0.5418 / 0.8721** (AUC-PR 0.4979 / AUC-ROC 0.8379; **1st of 32 published entries**; ahead of CHARM_kNN 0.5394 (+0.0024; 87/180), AxonAD 0.4954, all 23 pinned baselines (best CNN 0.3130) and StreamVAE 0.4353 / xLSTMAD 0.3923 / TSPulse FT 0.3866; causal percentile VUS-PR / VUS-ROC **0.4516 / 0.8530**, AUC-PR/AUC-ROC 0.4189 / 0.8235) |
+| Telemanom-style point report (SMAP/MSL/SMD/PSM/SWaT, 62 series from TSB-AD-M) | raw best F1 **0.5770** (P 0.6352 / R 0.6089), point-adjusted F1 **0.9520**; calibrated percentile best F1 **0.5028** (P 0.4870 / R 0.6246), PA-F1 **0.9305**; per-family: SMAP 0.6367 / 0.9815, MSL 0.6035 / 0.9734, SMD 0.5308 / 0.9157, PSM 0.2194 / 0.9070, SWaT 0.2841 / 0.8199 (best F1 / PA-F1) |
 | Unit tests | 586 tests across 3 packages (core 553, node 18, web 15), zero module mocks of SUT |
 | Coverage (core) | 99.63% stmts / 98.48% branch / 100% funcs / 99.83% lines |
 | Browser tests | 10 tests in real headless Chromium (6 core + 4 web) |
@@ -184,8 +185,9 @@ returns synchronously:
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md),
-[`benchmarks/tsb-ad/`](benchmarks/tsb-ad/README.md) and
-[`benchmarks/tsb-ad-m/`](benchmarks/tsb-ad-m/README.md) for exact
+[`benchmarks/tsb-ad/`](benchmarks/tsb-ad/README.md),
+[`benchmarks/tsb-ad-m/`](benchmarks/tsb-ad-m/README.md) and
+[`benchmarks/telemanom/`](benchmarks/telemanom/README.md) for exact
 reproduction steps.
 
 ## Philosophy
@@ -222,7 +224,8 @@ anomaly-detector/
 ├── benchmarks/
 │   ├── nab/                      # Reproducible NAB runner + evaluator
 │   ├── tsb-ad/                   # TSB-AD-U runner, vectorized VUS, evaluator
-│   └── tsb-ad-m/                 # TSB-AD-M multivariate runner + evaluator
+│   ├── tsb-ad-m/                 # TSB-AD-M multivariate runner + evaluator
+│   └── telemanom/                # Telemanom-style point P/R/F1 report (SMAP/MSL/SMD/PSM/SWaT)
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── ACCEPTANCE.md             # Per-feature scientific checks & gate criteria
