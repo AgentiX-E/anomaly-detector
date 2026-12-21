@@ -1998,7 +1998,8 @@ browser suites.
 2. Real Chromium loads web TimesFM adapter tests: 4 tests pass.
 3. No DOM-only API leakage in Node: Node tests never load browser adapter;
    runtime detection is `window !== 'undefined' && document !== 'undefined'`.
-4. CI runs browser tests (`.github/workflows/_quality.yml` / `ci.yml`).
+4. CI runs browser tests (`browser-test` job in `.github/workflows/ci.yml`
+   and `.github/workflows/release.yml`).
 
 ## 10. Benchmark acceptance
 
@@ -2039,3 +2040,10 @@ For any scoring or algorithm change:
    with `package.json` so `pnpm install --frozen-lockfile` passes in CI.
 5. Public API changes are additive and documented; README and docs tables
    match measured numbers.
+6. Publish integrity: every sub-package ships its `LICENSE` and `CHANGELOG.md`
+   and every path in `files`, `main`, `module`, `types` and `exports` resolves
+   after `pnpm -r build` (`pnpm verify:packages`, enforced in the quality job
+   and before npm publish).
+
+Each package carries its own `CHANGELOG.md`; the 1.0.0 entry mirrors the
+measured capability tables in this repository.
