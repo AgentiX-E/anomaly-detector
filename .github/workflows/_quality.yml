@@ -35,6 +35,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
       - run: pnpm -r typecheck
+      - name: Verify package contents
+        run: node scripts/check-packages.mjs
 
   unit-test:
     needs: [lint]

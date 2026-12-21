@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to `@agentix-e/anomaly-detector-core` are documented here.
+
+## 1.0.0 — 2026-12-21
+
+First public release.
+
+### Detection
+
+- Streaming anomaly detection via RRCF (`TrcfDetector`) and the strictly causal
+  robust residual detector: rolling median/IQR point z, seasonal phase residual
+  with online period inference, first-difference shift z, contextual
+  window-mean / shape / linear-trend channels, causal subsequence-neighbour
+  distance, causal window-subspace residual, multi-scale fuzzy-ART
+  prototype-novelty ensemble, five-scale causal subsequence kNN, causal local
+  polynomial residual, anchored regime-shift detection, window-statistics kNN,
+  RLS AR residual and anchored dispersion-collapse channels.
+- Causal multivariate path: per-dimension reliability weighting, warmup
+  envelope channel with activity-gated fusion, percentile blending (trailing
+  local rank of the de-trended fused score with the saturating grade),
+  volatility-CUSUM / slow-baseline excess / dispersion-expansion surge channel,
+  and leave-one-out Shapley attribution.
+- Concept drift detection (ADWIN / KSWIN) with adaptive threshold adjustment.
+
+### Forecasting and calibration
+
+- Multi-model forecasting through `anofox-forecast` (40+ models) with automatic
+  model selection, plus opt-in TimesFM adapters in the Node and Web packages.
+- Forecast-guided, anomaly-guided and joint-confidence calibrators; causal
+  percentile calibration; flapping suppression and level classification.
+
+### Tooling
+
+- Framework-agnostic visualization output (`ChartData`), deterministic state
+  serialization and restore, dual ESM/CJS builds with type declarations.
+- Benchmarks: NAB Standard 73.42, TSB-AD-U raw VUS-PR 0.4834 (1st of 33
+  published entries), TSB-AD-M raw VUS-PR 0.5418 (1st of 32 published
+  entries). See the repository `docs/BENCHMARK.md` for full tables.

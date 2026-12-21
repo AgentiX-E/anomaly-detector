@@ -9,6 +9,7 @@
     "test:coverage": "pnpm -r test:coverage",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
+    "verify:packages": "node scripts/check-packages.mjs",
     "bench": "pnpm -r bench",
     "changeset": "changeset",
     "version": "changeset version",
