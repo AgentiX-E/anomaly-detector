@@ -91,7 +91,7 @@ const adapter = new TimesfmWebAdapter({
 })
 
 const detector = createDetector({
-  _customForecaster: adapter,
+  forecaster: { type: 'custom', adapter },
 })
 ```
 

@@ -9,7 +9,7 @@ when its automated test/benchmark passes with the numbers below.
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
 | Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 587 tests (core 554, node 18, web 15); core 99.63 / 98.48 / 100 / 99.83 (`surge.ts` 100 / 100 / 100 / 100, `envelope.ts` 99.14 / 97.4 / 100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
-| Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 10 tests pass in headless Chromium | **PASS**: 6 core + 4 web |
+| Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 11 tests pass in headless Chromium | **PASS**: 7 core + 4 web (core adds multivariate envelope + surge detection and state round-trip) |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.42 / 66.25 / 78.39 (Standard/Low FN tp 378 / fp 174 at 0.999641; Low FP tp 342 / fp 160 at 0.999719) |
 | TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4834 / VUS-ROC 0.8725 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0601; **1st of 33** entries; 217/350 pair wins); percentile VUS-PR 0.3114 / VUS-ROC 0.8477 (AUC-PR 0.2638, AUC-ROC 0.7998) |
@@ -1993,7 +1993,8 @@ browser suites.
 
 **Criteria**
 1. Real headless Chromium (Playwright) executes core detect/calibrate/utils
-   test suite: 6 tests pass.
+   test suite: 7 tests pass, including multivariate envelope + surge scoring
+   and exact state round-trip in Chromium.
 2. Real Chromium loads web TimesFM adapter tests: 4 tests pass.
 3. No DOM-only API leakage in Node: Node tests never load browser adapter;
    runtime detection is `window !== 'undefined' && document !== 'undefined'`.

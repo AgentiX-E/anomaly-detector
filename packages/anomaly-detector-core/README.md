@@ -170,7 +170,7 @@ interface ICalibrator {
 }
 ```
 
-Inject custom implementations via `createDetector({ _customForecaster, calibration })`.
+Inject custom implementations via `createDetector({ forecaster: { type: 'custom', adapter: customForecaster }, calibrator: { mode: 'joint', jointWeights: { grade: 0.5 } } })`; every detector, forecaster and calibrator is optional and defaults to the production implementation.
 
 ## License
 

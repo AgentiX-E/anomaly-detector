@@ -184,7 +184,7 @@ returns synchronously:
 | Telemanom-style point report (SMAP/MSL/SMD/PSM/SWaT, 62 series from TSB-AD-M) | raw best F1 **0.5770** (P 0.6352 / R 0.6089), point-adjusted F1 **0.9520**; calibrated percentile best F1 **0.5712** (P 0.6130 / R 0.6253), PA-F1 **0.9530**; per-family percentile best F1 / PA-F1: SMAP 0.6759 / 0.9867, MSL 0.5867 / 0.9759, SMD 0.4733 / 0.9066, PSM 0.2736 / 0.9331, SWaT 0.2807 / 0.8453 |
 | Unit tests | 587 tests across 3 packages (core 554, node 18, web 15), zero module mocks of SUT |
 | Coverage (core) | 99.63% stmts / 98.48% branch / 100% funcs / 99.83% lines |
-| Browser tests | 10 tests in real headless Chromium (6 core + 4 web) |
+| Browser tests | 11 tests in real headless Chromium (7 core + 4 web, including multivariate envelope/surge detection and state round-trip) |
 | Performance | ~0.202 ms/point (NAB harness, 73.8 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m42s scan wall (9m09s including `--verify 3` raw + percentile evaluations); TSB-AD-M 245.8M cell updates in 5 shards, 74.4 min wall (slowest shard 4,464.8 s; 41 s + 40 s evaluations; 512 KiB percentile ring + 64 KiB detrend ring + ~17.2 KiB/dimension surge rings; the iteration-19 verification rerun scanned both TSB-AD-M and TSB-AD-U concurrently in 83m50s total) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,

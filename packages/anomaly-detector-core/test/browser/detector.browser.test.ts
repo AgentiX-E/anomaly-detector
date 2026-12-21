@@ -79,4 +79,41 @@ describe('Browser-compatible modules in real Chromium', () => {
     d.setState(state)
     expect(() => d.detect({ value: 50, timestamp: Date.now() }, [])).not.toThrow()
   })
+
+  it('multivariate envelope and surge channels run and round-trip in browser', () => {
+    const config = {
+      windowSize: 64,
+      attributionEnabled: false,
+      driftEnabled: false,
+      envelope: { warmupSize: 16, calibrationSplit: 24, calibrationSize: 32 },
+      surge: {
+        dispersionWindow: 8,
+        standardizeWindow: 32,
+        baselineWindow: 64,
+        expansionWindow: 8,
+        expansionWarmup: 32,
+      },
+    }
+    const d = new TrcfDetector(config)
+    let latest = d.detect({ value: 0, timestamp: 0, dimensions: { a: 0, b: 0 } }, [])
+    for (let i = 1; i < 96; i++) {
+      const a = ((i * 37) % 101) / 100 + (i % 7 === 0 ? 2.5 : 0)
+      const b = ((i * 53) % 97) / 100
+      latest = d.detect({ value: a, timestamp: i * 1000, dimensions: { a, b } }, [])
+    }
+    expect(Number.isFinite(latest.score)).toBe(true)
+    expect(latest.score).toBeGreaterThan(0)
+    expect(latest.percentile).toBeGreaterThanOrEqual(0)
+    expect(latest.percentile).toBeLessThanOrEqual(1)
+    expect(latest.attribution).toEqual([])
+
+    const restored = new TrcfDetector(config)
+    restored.setState(d.getState())
+    const probe = { value: 3, timestamp: 96_000, dimensions: { a: 3, b: -2 } }
+    const original = d.detect(probe, [])
+    const replay = restored.detect(probe, [])
+    expect(replay.score).toBeCloseTo(original.score, 12)
+    expect(replay.percentile).toBeCloseTo(original.percentile, 12)
+    expect(replay.grade).toBeCloseTo(original.grade, 12)
+  })
 })

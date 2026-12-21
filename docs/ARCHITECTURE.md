@@ -376,7 +376,8 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 - **Unit**: 587 tests across 3 packages (core 554, node 18, web 15),
   no module mocking of the code under test (DI seams only)
-- **Browser**: 10 tests in real headless Chromium (Playwright; 6 core + 4 web)
+- **Browser**: 11 tests in real headless Chromium (Playwright; 7 core + 4 web,
+  including multivariate envelope/surge detection and state round-trip)
   covering detect + calibrate + utils + TimesFM Web adapter
 - **Coverage**: core 99.63% stmts / 98.48% branch / 100% funcs / 99.83% lines
   (`surge.ts` 100 / 100 / 100 / 100, `dispersion.ts` 100 / 96.18 / 100 / 100,
