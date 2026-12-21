@@ -12,11 +12,11 @@ non-SOTA capability.
 | Benchmark | Paper / source | Scale | Measure | Why it matters | Status for us |
 |-----------|----------------|-------|---------|----------------|---------------|
 | **NAB** | Ahmad et al., *Unsupervised real-time anomaly detection for streaming data*, Neurocomputing 2017 ([repo](https://github.com/numenta/NAB)) | 58 series, 365,558 points, 120 labeled anomalies (116 windows), 15% probation | Cost-matrix reward with window-position sigmoid; normalized 0-100 | Streaming, reward-based, penalizes both FP and FN, rewards early detection | **Implemented & measured** (73.42 / 66.25 / 78.39) |
-| **TSB-AD** | Liu & Paparrizos, *The Elephant in the Room: Towards a Reliable Time-Series Anomaly Detection Benchmark*, NeurIPS 2024 D&B ([repo](https://github.com/TheDatumOrg/TSB-AD)) | 1070 series, 40 datasets, univariate + multivariate | **VUS-PR** (recommended by the paper) over 40 algorithms incl. foundation models | Largest curated benchmark; exposes point-adjust inflation and flawed datasets | **Implemented & measured** on TSB-AD-U: 350 series / 18,160,361 points; raw VUS-PR **0.4834**, VUS-ROC 0.8725; rank **1/33** ahead of Sub-PCA 0.4234 by +0.0601; causal percentile VUS-PR **0.3114**; strictly causal. Also **measured on TSB-AD-M** (180 series / 19,588,816 rows / 245,823,278 cell updates): raw VUS-PR **0.5418**, VUS-ROC 0.8721 (AUC-PR 0.4979 / AUC-ROC 0.8379) with causal per-dimension reliability weighting, `MultivariateEnvelopeChannel`, `MultivariateSurgeChannel` and detrended percentile calibration; **1st of 32** published entries (ahead of CHARM_kNN 0.5394 by +0.0024, 87/180 pair wins, AxonAD 0.4954 by +0.0464, CHARM_ZS 0.4589, StreamVAE 0.4353, xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned baselines, best CNN 0.3130 by +0.2288); causal percentile VUS-PR **0.4516** (+16.1% relative; clears the 0.42 gate, entry 32) |
+| **TSB-AD** | Liu & Paparrizos, *The Elephant in the Room: Towards a Reliable Time-Series Anomaly Detection Benchmark*, NeurIPS 2024 D&B ([repo](https://github.com/TheDatumOrg/TSB-AD)) | 1070 series, 40 datasets, univariate + multivariate | **VUS-PR** (recommended by the paper) over 40 algorithms incl. foundation models | Largest curated benchmark; exposes point-adjust inflation and flawed datasets | **Implemented & measured** on TSB-AD-U: 350 series / 18,160,361 points; raw VUS-PR **0.4834**, VUS-ROC 0.8725; rank **1/33** ahead of Sub-PCA 0.4234 by +0.0601; causal percentile VUS-PR **0.3114**; strictly causal. Also **measured on TSB-AD-M** (180 series / 19,588,816 rows / 245,823,278 cell updates): raw VUS-PR **0.5418**, VUS-ROC 0.8721 (AUC-PR 0.4979 / AUC-ROC 0.8379) with causal per-dimension reliability weighting, `MultivariateEnvelopeChannel`, `MultivariateSurgeChannel` and detrended percentile calibration; **1st of 32** published entries (ahead of CHARM_kNN 0.5394 by +0.0024, 87/180 pair wins, AxonAD 0.4954 by +0.0464, CHARM_ZS 0.4589, StreamVAE 0.4353, xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned baselines, best CNN 0.3130 by +0.2288); causal percentile VUS-PR **0.5139** (VUS-ROC 0.8576, AUC-PR 0.4823, AUC-ROC 0.8276; local-rank + global-grade blend `percentileGradeWeight=0.5`, +13.8% over the prior 0.4516 and exceeding every published raw entry except CHARM_kNN; entries 32-33) |
 | **TSB-UAD / VUS** | Paparrizos et al., VLDB 2022 ([repo](https://github.com/TheDatumOrg/TSB-UAD), [VUS](https://github.com/TheDatumOrg/VUS)) | Univariate collections | VUS / VUS-PR, range-based measures | Formalizes range-aware evaluation; standard toolkit | **Implemented** exact vectorized VUS/VUS-PR verified against official `get_metrics`/`RangeAUC_volume_opt` |
-| **SMAP / MSL** | Hundman et al., *Detecting Spacecraft Anomalies Using LSTMs and Nonparametric Dynamic Thresholding*, KDD 2018 | NASA telemetry channels, point anomalies | Point-level P/R/F1 (telemanom) | Classic multivariate telemetry evaluation | **Evaluated inside TSB-AD-M** (SMAP 25 series mean VUS-PR 0.6355, MSL 14 series 0.6507 after reliability weighting and surge); dedicated telemanom-style report done (`benchmarks/telemanom/`, BENCHMARK §6.1): SMAP best F1 0.6367 / PA-F1 0.9815, MSL 0.6035 / 0.9734 (raw score); percentile 0.5901 / 0.9731 and 0.4612 / 0.9266 |
-| **SMD** | Su et al., *Robust Anomaly Detection for Multivariate Time Series through Stochastic Recurrent Neural Network* (OmniAnomaly), KDD 2019 | 28 server entities, 38 dimensions | Point-level P/R/F1 | Standard server-metric benchmark | **Evaluated inside TSB-AD-M** (20 series mean VUS-PR 0.4940 vs best pinned 0.3642 PCA); dedicated telemanom-style report done (20 series best F1 0.5308 / PA-F1 0.9157 raw, 0.4564 / 0.8890 percentile; BENCHMARK §6.1) |
-| **PSM / SWaT / WADI** | Abdulaal et al. (PSM), Goh et al. (SWaT), iTrust | Industrial/IT telemetry | Point/range F1 | Domain-shift and collective anomalies | **PSM and SWaT evaluated inside TSB-AD-M** (PSM 1 series 0.1378, SWaT 2 series 0.1745); dedicated telemanom-style report done (PSM best F1 0.2194 / PA-F1 0.9070, SWaT 0.2841 / 0.8199 raw; percentile 0.2736 / 0.9311 and 0.2792 / 0.8419; BENCHMARK §6.1); WADI still pending |
+| **SMAP / MSL** | Hundman et al., *Detecting Spacecraft Anomalies Using LSTMs and Nonparametric Dynamic Thresholding*, KDD 2018 | NASA telemetry channels, point anomalies | Point-level P/R/F1 (telemanom) | Classic multivariate telemetry evaluation | **Evaluated inside TSB-AD-M** (SMAP 25 series mean VUS-PR 0.6355, MSL 14 series 0.6507 after reliability weighting and surge); dedicated telemanom-style report done (`benchmarks/telemanom/`, BENCHMARK §6.1): SMAP best F1 0.6367 / PA-F1 0.9815, MSL 0.6035 / 0.9734 (raw score); percentile SMAP 0.6759 / 0.9867 and MSL 0.5867 / 0.9759 |
+| **SMD** | Su et al., *Robust Anomaly Detection for Multivariate Time Series through Stochastic Recurrent Neural Network* (OmniAnomaly), KDD 2019 | 28 server entities, 38 dimensions | Point-level P/R/F1 | Standard server-metric benchmark | **Evaluated inside TSB-AD-M** (20 series mean VUS-PR 0.4940 vs best pinned 0.3642 PCA); dedicated telemanom-style report done (20 series best F1 0.5308 / PA-F1 0.9157 raw, 0.4733 / 0.9066 percentile; BENCHMARK §6.1) |
+| **PSM / SWaT / WADI** | Abdulaal et al. (PSM), Goh et al. (SWaT), iTrust | Industrial/IT telemetry | Point/range F1 | Domain-shift and collective anomalies | **PSM and SWaT evaluated inside TSB-AD-M** (PSM 1 series 0.1378, SWaT 2 series 0.1745); dedicated telemanom-style report done (PSM best F1 0.2194 / PA-F1 0.9070, SWaT 0.2841 / 0.8199 raw; percentile 0.2736 / 0.9331 and 0.2807 / 0.8453; BENCHMARK §6.1); WADI still pending |
 | **UCR Anomaly Archive** | Wu & Keogh, *Current Time Series Anomaly Detection Benchmarks are Flawed and are Creating a False Sense of Security*, ICDM 2021 | 250+ series, one anomaly each | Single-point detection threshold-free metrics | Designed to remove labeling artifacts | Backlog |
 
 ### 1.2 Metric caveats that shape our design
@@ -1029,6 +1029,49 @@ channels are eligible for acceptance.
     concurrent shards on 5 vCPUs, shard times 3,386.1 / 3,426.6 / 3,467.4 /
     4,464.8 / 3,475.3 s (slowest 74.4 min), evaluations 41 s + 40 s.
 
+33. **Multivariate percentile local-rank + global-grade blend
+    (`percentileGradeWeight=0.5`; TSB-AD-M percentile 0.4516 -> 0.5139)**
+    — root cause: the envelope percentile was a pure trailing local rank of
+    the mean-centred fused score with an `eps` tie-break, which discards
+    cross-time magnitude ordering, so the calibrated percentile lagged raw
+    score VUS-PR by 0.0902 (0.451578 vs 0.541808); `grade = 1 - exp(-score)`
+    alone scored 0.542681 (almost monotone in raw; the +0.0009 offset is
+    250-quantile grid sensitivity to grade ties). Accepted fix:
+    `percentile = rank * (1 - w) + grade * w` with a new validated
+    `EnvelopeConfig.percentileGradeWeight` (default 0.5, `[0, 1]`,
+    `RangeError` otherwise; exposed in `DetectorConfig.detector.trcf.envelope`
+    and persisted in `EnvelopeState.config`). Weight sweep: 0.02 0.4767, 0.1
+    0.4942, 0.3 0.5063, 0.5 0.5139, 0.7 0.5221; default stops at the
+    equal-weight midpoint because larger weights converge to a monotone
+    transform of raw score (`w = 1`, 0.5427) and sacrifice local calibration.
+    Offline four-metric result (production-identical): VUS-PR 0.451578 ->
+    **0.513926** (+0.062348, +13.8%), VUS-ROC 0.853028 -> **0.857610**,
+    AUC-PR 0.418869 -> **0.482300** (+15.1%), AUC-ROC 0.823476 ->
+    **0.827555**; 166 series up / 14 down (131 up >0.005 / 4 down >0.005).
+    Family percentile moves: MSL 0.3530 -> 0.6033, SMAP 0.4726 -> 0.6650,
+    SMD 0.4050 -> 0.4451, Exathlon 0.8674 -> 0.8928, MITDB 0.0975 -> 0.1200,
+    SVDB 0.4268 -> 0.4469, GHL 0.3597 -> 0.3774, TAO 0.8693 -> 0.8818,
+    OPPORTUNITY 0.1679 -> 0.1767, GECCO 0.1386 -> 0.1472, LTDB 0.3658 ->
+    0.3737, SWaT 0.2074 -> 0.2116, CreditCard 0.0570 -> 0.0599, Daphnet
+    0.0628 -> 0.0635, Genesis 0.0364 -> 0.0368, CATSv2 0.0543 -> 0.0546
+    versus PSM 0.2655 -> 0.2630. Rejected: pure grade (`w = 1`), damped
+    centring (<=0.5369), window grid / expanding rank (<=0.4567), z-score
+    calibration (<=0.4520), hazard/rational transforms (<=0.4418), frozen
+    prefix CDF (<=0.4998) and raw-rank blends (<=0.4461) (BENCHMARK §4.25).
+    Full 180-series production rerun (`--verify 3` both fields): raw
+    bit-identical (0.5418077200495991 / 0.8721136938628556 /
+    0.49793235936665253 / 0.8379209835911452); percentile VUS-PR
+    **0.5139261147663388**, VUS-ROC **0.8576097551429418**, AUC-PR
+    **0.4822998797732087**, AUC-ROC **0.827555259747424**. Fresh NAB rerun
+    (73.42 / 66.25 / 78.39, self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 /
+    0.9392 and 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410) and fresh
+    TSB-AD-U rerun (all eight metrics) are bit-identical; telemanom
+    percentile best F1 0.5028 -> **0.5712**, PA-F1 0.9305 -> **0.9530**
+    (now essentially tied with raw 0.5770 / 0.9520). Engine parity on a mini
+    run: raw max diff 0.0, long-series percentile matches offline blend to
+    1.1e-16. Workspace 587 tests (core 554), core coverage 99.63 / 98.48 /
+    100 / 99.83 (`envelope.ts` 99.14 / 97.4 / 100 / 100).
+
 ## 4. Quantified gaps to SOTA and replication plan
 
 | Capability / metric | Current | SOTA reference | Gap | Competitor to study | Concrete replication plan (with acceptance gate) |
@@ -1042,8 +1085,8 @@ channels are eligible for acceptance.
 | Within-series AP (calibrated percentile, NAB) | 0.2127 | RCF 0.2099 (raw; no competitor publishes separate causal percentile) | +0.0028 (leads measured rows) | CAD OSE / Relative Entropy | **P1**: hybrid calibration preserving magnitude (tail index + percentile blend); gate: percentile AP >= 0.20 and NAB Standard >= 73.42 (now met: 0.2127 / 73.42). |
 | Range metric RF1 (NAB) | 0.2776 | Numenta HTM 0.2808 | -0.0032 | Numenta HTM | **P1**: collective-window and range-aware score smoothing; the dispersion channel traded raw RF1 0.2816 -> 0.2776 (calibrated 0.2230 -> 0.2239) for all-metric TSB and NAB tp gains; gate: RF1 >= 0.275 with official profile non-regression (currently 0.2776). |
 | TSB-AD-U VUS-PR (percentile) | **0.3114** | Sub-PCA raw 0.4234 (not an identical output; hybrid calibration target) | -0.1120 | Sub-PCA / CAD OSE | **P1**: hybrid rank-preserving calibration; gate: percentile VUS-PR >= 0.30 while raw VUS-PR stays >= 0.4834 (now met: 0.3114 / 0.4834); next target >= 0.32 through hybrid rank-preserving tail calibration. |
-| TSB-AD-M VUS-PR (raw score) | **0.5418 (1st of 32)** | Next below us CHARM_kNN 0.5394 (then AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE 0.4353, xLSTMAD 0.3923, TSPulse FT 0.3866) | +0.0024 over CHARM (+0.4%; 87/180 pair wins; CHARM wins 93/180 individual series); +0.0464 over AxonAD; +0.0829 over CHARM_ZS; +0.1065 over StreamVAE; +0.1495 over xLSTMAD; +0.2288 over best pinned CNN 0.3130 (+73.1%) | CHARM, AxonAD | **P0**: causal multivariate surge channel + detrended percentile lifted raw VUS-PR 0.5042 -> 0.5418 (+7.5%, percentile 0.3891 -> 0.4516) and passed CHARM_kNN; lead is narrow (+0.0024) and we still trail CHARM in 9/17 families (Genesis -0.9056, MITDB -0.2997, SWaT -0.2791, Daphnet -0.2658, SVDB -0.1532, PSM -0.0886, SMAP -0.0868, CATSv2 -0.0613, LTDB -0.0307). Next: causal cross-channel covariance/whitening residuals and phase-aligned window PCA attacking Genesis 0.0248, CATSv2 0.0573, CreditCard 0.1074, Daphnet 0.1218, PSM 0.1378, MITDB 0.1577, OPPORTUNITY 0.1617, SWaT 0.1745, plus short-series surge normalisation to recover TAO -0.0504; gate: raw VUS-PR >= 0.5418 with no NAB Standard drop > 0.5 and no TSB-AD-U raw VUS-PR/ROC decline. |
-| TSB-AD-M VUS-PR (percentile) | **0.4516** | raw score 0.5418 (different output; CHARM_kNN raw 0.5394) | -0.0902 vs own raw | same | **P0**: causal online percentile calibration (`updateWithPercentile`, `percentileWindow=65536`, grade tie-break) + reliability-weighted fused scores + mean-centring over `percentileDetrendWindow=8192` + surge evidence lifted percentile VUS-PR 0.3551 -> 0.3891 -> **0.4516** (+16.1% relative; PSM +0.1362, SVDB +0.1305, SMAP +0.1264, Exathlon +0.1117 family moves; all four percentile metrics rise); the 0.42 gate is met. Next: drift/regime-robust calibration (adaptive window or rank-preserving quantile blend) closing the remaining raw/percentile gap; gate: percentile VUS-PR >= 0.4516 while raw VUS-PR stays >= 0.5418; report all four metrics raw + percentile. |
+| TSB-AD-M VUS-PR (raw score) | **0.5418 (1st of 32)** | Next below us CHARM_kNN 0.5394 (then AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE 0.4353, xLSTMAD 0.3923, TSPulse FT 0.3866) | +0.0024 over CHARM (+0.4%; 87/180 pair wins; CHARM wins 93/180 individual series); +0.0464 over AxonAD; +0.0829 over CHARM_ZS; +0.1065 over StreamVAE; +0.1495 over xLSTMAD; +0.2288 over best pinned CNN 0.3130 (+73.1%) | CHARM, AxonAD | **P0**: causal multivariate surge channel + detrended percentile lifted raw VUS-PR 0.5042 -> 0.5418 (+7.5%, percentile 0.3891 -> 0.4516 -> 0.5139) and passed CHARM_kNN; lead is narrow (+0.0024) and we still trail CHARM in 9/17 families (Genesis -0.9056, MITDB -0.2997, SWaT -0.2791, Daphnet -0.2658, SVDB -0.1532, PSM -0.0886, SMAP -0.0868, CATSv2 -0.0613, LTDB -0.0307). Next: causal cross-channel covariance/whitening residuals and phase-aligned window PCA attacking Genesis 0.0248, CATSv2 0.0573, CreditCard 0.1074, Daphnet 0.1218, PSM 0.1378, MITDB 0.1577, OPPORTUNITY 0.1617, SWaT 0.1745, plus short-series surge normalisation to recover TAO -0.0504; gate: raw VUS-PR >= 0.5418 with no NAB Standard drop > 0.5 and no TSB-AD-U raw VUS-PR/ROC decline. |
+| TSB-AD-M VUS-PR (percentile) | **0.5139** | raw score 0.5418 (different output; CHARM_kNN raw 0.5394) | -0.0279 vs own raw | same | **P0**: causal online percentile calibration (`updateWithPercentile`, `percentileWindow=65536`, local-rank + global-grade blend `percentileGradeWeight=0.5`, entry 33) + reliability-weighted fused scores + mean-centring over `percentileDetrendWindow=8192` + surge evidence lifted percentile VUS-PR 0.3551 -> 0.3891 -> 0.4516 -> **0.5139** (+13.8% from the prior tie-break; VUS-ROC 0.8576, AUC-PR 0.4823, AUC-ROC 0.8276; MSL 0.3530 -> 0.6033, SMAP 0.4726 -> 0.6650, SMD 0.4050 -> 0.4451; all four percentile metrics rise with 131/180 series up >0.005 and 4 down >0.005); now exceeds every published raw entry except CHARM_kNN. Next: close the remaining 0.0279 gap to raw without discarding local calibration (adaptive/per-family grade weight, improved local detrending); gate: percentile VUS-PR >= 0.5139 while raw VUS-PR stays >= 0.5418; report all four metrics raw + percentile. |
 | Telemanom-style point F1 (SMAP / MSL / SMD / PSM / SWaT, 62 series from TSB-AD-M) | **best F1 0.5770** (precision 0.6352 / recall 0.6089), **PA-F1 0.9520** raw; percentile best F1 0.5028 / PA-F1 0.9305 | Hundman et al. (2018) telemanom protocol; PA-F1 is inflated (Kim et al., AAAI 2022; Liu & Paparrizos, NeurIPS 2024), VUS-PR remains primary | not ranked under a shared fixed-threshold protocol | telemanom, OmniAnomaly | **P1**: report best-F1 and PA-F1 for raw + percentile from strictly causal TSB-AD-M streams (done, `benchmarks/telemanom/`, BENCHMARK §6.1); per-series best threshold is an oracle-threshold macro-average by telemanom convention, so compare only under identical protocol; gate: recompute after every multivariate scoring change and keep SMAP/MSL best F1 >= 0.60 and aggregate PA-F1 within 0.01 of 0.9520 raw. |
 | Attribution | Leave-one-out Shapley (deterministic) | Kernel SHAP / Deep SHAP | unquantified | SHAP literature | **P2**: synthetic ground-truth attribution benchmark (known causal dimensions); gate: rank correlation >= 0.9 on synthetic, Shapley axioms tests stay green. |
 | Forecasting | AutoETS/AutoARIMA/Theta/Croston fallback + TimesFM 2.x Node/Web | Chronos / MOMENT / TimesFM fine-tuned | unquantified | TimesFM 2.x, Chronos, MOMENT | **P2**: rolling-origin backtest with MASE/CRPS on NAB/TSB series; gate: fallback chain never fails on >=2 points, interval coverage within nominal +-5%. |
@@ -1051,7 +1094,21 @@ channels are eligible for acceptance.
 
 ## 5. Next-step roadmap (ordered by leverage)
 
-1. **P0 — Signal quality and product readiness (next gate: NAB Standard >= 74, Low FP >= 67, Low FN >= 78 (now 78.39), TSB raw VUS-PR >= 0.4834 while percentile VUS-PR >= 0.3114; TSB-AD-M raw VUS-PR >= 0.5418 while percentile VUS-PR >= 0.4516, keeping NAB/TSB-AD-U).**
+1. **P0 — Signal quality and product readiness (next gate: NAB Standard >= 74, Low FP >= 67, Low FN >= 78 (now 78.39), TSB raw VUS-PR >= 0.4834 while percentile VUS-PR >= 0.3114; TSB-AD-M raw VUS-PR >= 0.5418 while percentile VUS-PR >= 0.5139, keeping NAB/TSB-AD-U).**
+   - Iteration 19 (accepted): blended the causal local rank with the global
+     saturating grade in the multivariate envelope percentile
+     (`percentileGradeWeight=0.5`, BENCHMARK §4.25, entry 33), lifting
+     full-split TSB-AD-M percentile VUS-PR **0.4516 -> 0.5139** (+13.8%;
+     VUS-ROC 0.8576, AUC-PR 0.4823, AUC-ROC 0.8276; MSL 0.3530 -> 0.6033,
+     SMAP 0.4726 -> 0.6650, SMD 0.4050 -> 0.4451) and telemanom-style
+     percentile best F1 0.5028 -> 0.5712 / PA-F1 0.9305 -> 0.9530, while
+     NAB (73.42 / 66.25 / 78.39), all eight TSB-AD-U metrics, the TSB-AD-M
+     raw score (0.5418) and telemanom raw metrics stayed bit-identical.
+     Rejected: pure grade, damped centring, window grid / expanding rank,
+     z-score calibration, hazard/rational transforms, frozen prefix CDF and
+     raw-rank blends. Workspace 587 tests (core 554), core coverage 99.63 /
+     98.48 / 100 / 99.83 (`envelope.ts` 99.14 / 97.4 / 100 / 100), lint /
+     typecheck / build clean.
    - Iteration 18 (exploration, no production change): diagnosed the NAB
      bottleneck (116 windows: 102 hit / 14 miss, mostly earlier-window
      rank-blocked; 174 non-probationary FP points across 43 series) and
@@ -1330,8 +1387,8 @@ channels are eligible for acceptance.
      0.4642) is unverified after the clean-dist revalidation.
    - Product readiness (priority for release): keep the browser/runtime axis,
      state migration, CI gates and documentation green for every accepted
-     signal so the SOTA detector is releasable; current gate is 586 unit
-     tests (core 553), 10 real-Chromium browser tests, >= 95% coverage per
+     signal so the SOTA detector is releasable; current gate is 587 unit
+     tests (core 554), 10 real-Chromium browser tests, >= 95% coverage per
      dimension per package (core 99.63 / 98.48 / 100 / 99.83).
    - Validate on synthetic injections (level shift, ramp, seasonal phase
      change, collective spikes), NAB and full TSB-AD-U simultaneously; reject
@@ -1343,23 +1400,25 @@ channels are eligible for acceptance.
    - Acceptance: NAB Standard >= 74, Low FP >= 67, Low FN >= 78 (78.39
      reached), raw AP >= 0.225 (now 0.2738); TSB raw VUS-PR >= 0.4834 and
      percentile VUS-PR >= 0.3114; TSB-AD-M raw VUS-PR >= 0.5042 (now 0.5418,
-     1st of 32) and percentile VUS-PR >= 0.4516 (now 0.4516); core coverage
+     1st of 32) and percentile VUS-PR >= 0.5139 (now 0.5139); core coverage
      >= 95% per dimension; all tests green.
 2. **P1 — Benchmark breadth and calibration.**
    - TSB-AD-M full harness, full-split result, causal multivariate
      envelope, causal online percentile calibration, causal per-dimension
-     reliability weighting, causal multivariate surge evidence and detrended
-     percentile calibration: **done** (`benchmarks/tsb-ad-m/`, raw VUS-PR
-     0.5418, **1st of 32**; percentile VUS-PR 0.4516, see gap table and
-     BENCHMARK §6). Reliability weighting lifted raw VUS-PR 0.4425 -> 0.5042
-     (+13.9%), the 32768 -> 65536 percentile window lifted percentile 0.3785
-     -> 0.3891, and the surge channel + 8192-sample detrending lifted raw
-     0.5042 -> 0.5418 and percentile 0.3891 -> 0.4516 with NAB and TSB-AD-U
+     reliability weighting, causal multivariate surge evidence, detrended
+     percentile calibration and the local-rank + global-grade percentile
+     blend: **done** (`benchmarks/tsb-ad-m/`, raw VUS-PR 0.5418, **1st of
+     32**; percentile VUS-PR 0.5139, see gap table and BENCHMARK §6).
+     Reliability weighting lifted raw VUS-PR 0.4425 -> 0.5042 (+13.9%), the
+     32768 -> 65536 percentile window lifted percentile 0.3785 -> 0.3891,
+     the surge channel + 8192-sample detrending lifted raw 0.5042 -> 0.5418
+     and percentile 0.3891 -> 0.4516, and the iteration-19 grade blend lifted
+     percentile 0.4516 -> 0.5139 with NAB, TSB-AD-U and raw TSB-AD-M
      bit-identical. Done: dedicated telemanom-style SMD / SMAP / MSL / PSM /
      SWaT point P/R/F1 reports (`benchmarks/telemanom/`, BENCHMARK §6.1:
-     raw best F1 0.5770 / PA-F1 0.9520, percentile 0.5028 / 0.9305).
-     Remaining: WADI coverage; closing the raw/percentile
-     gap (0.4516 vs 0.5418); widening the narrow CHARM_kNN lead (+0.0024);
+     raw best F1 0.5770 / PA-F1 0.9520, percentile 0.5712 / 0.9530).
+     Remaining: WADI coverage; closing the remaining raw/percentile gap
+     (0.5139 vs 0.5418); widening the narrow CHARM_kNN lead (+0.0024);
      correlate TSB-AD-M family gaps with causal cross-channel ablations.
    - Add guarded causal ACF seasonal-period inference (regression tests for
      periodic datasets) and hybrid percentile calibration preserving raw AP.
@@ -1374,7 +1433,7 @@ channels are eligible for acceptance.
      SWaT (0.1745), short-series normalisation to recover the TAO -0.0504
      surge trade-off, and drift-robust percentile calibration closing the
      raw/percentile gap; gate raw TSB-AD-M VUS-PR >= 0.5418 with percentile
-     VUS-PR >= 0.4516 and no NAB/TSB-AD-U regression.
+     VUS-PR >= 0.5139 and no NAB/TSB-AD-U regression.
    - Compare per-dimension RRCF+robust vs lightweight streaming autoencoder /
      random-projection residual on TSB-AD-M/SMD; keep only if VUS-PR/F1
      improves under the causal protocol.

@@ -42,12 +42,13 @@ The dataset and the reference repository are **not** vendored here.
   (`DEFAULT_ENVELOPE_CONFIG`: per-dimension 1% tails + IQR span learned on
   the first 4,096 rows, 16,384-row calibration with 8,192-row provisional
   split, exceedance-rate EWMA suppression, 16-row evidence smoothing and
-  activity-gated z-space fusion). The returned `percentile` is the channel's
-  causal rank of the fused score mean-centred over a trailing
-  `percentileDetrendWindow=8192` window, within a trailing
-  `percentileWindow=65536` window (`updateWithPercentile`: `rank * (1 - eps) +
-  grade * eps`, with `eps = 1 / (2 * (percentileWindow + 1))` and
-  `grade = 1 - exp(-max(0, score))` from the uncentred score);
+  activity-gated z-space fusion). The returned `percentile` blends the
+  channel's causal rank with a global saturating grade
+  (`updateWithPercentile`): the fused score is mean-centred over a trailing
+  `percentileDetrendWindow=8192` window, the centred value is pushed to and
+  ranked within a trailing `percentileWindow=65536` window, and the output is
+  `rank * (1 - w) + grade * w` with `w = percentileGradeWeight` (default
+  `0.5`) and `grade = 1 - exp(-max(0, score))` from the uncentred score;
   `max(percentile_i)` remains only as the fallback for invalid observations.
   `run.mjs` computes this directly by importing `MultivariateSurgeChannel`
   and `MultivariateEnvelopeChannel` from the built package (dimension streams
@@ -93,10 +94,10 @@ All 180 series, official `TSB-AD-M-Eva.csv`, `--verify 3`:
 
 | Metric | Raw `score` | Causal `percentile` |
 |--------|------------:|--------------------:|
-| VUS-PR | **0.541808** | **0.451578** |
-| VUS-ROC | **0.872114** | **0.853028** |
-| AUC-PR | **0.497932** | **0.418869** |
-| AUC-ROC | **0.837921** | **0.823476** |
+| VUS-PR | **0.541808** | **0.513926** |
+| VUS-ROC | **0.872114** | **0.857610** |
+| AUC-PR | **0.497932** | **0.482300** |
+| AUC-ROC | **0.837921** | **0.827555** |
 
 The raw score places **1st among 32 published entries** (23 pinned baseline
 columns plus 9 newer leaderboard submissions): ahead of CHARM_kNN 0.5394
@@ -107,14 +108,19 @@ baseline columns (best CNN 0.3130, lead +0.2288; at least 139/180 pair wins (PCA
 The causal multivariate surge channel and detrended percentile calibration
 lift raw VUS-PR from 0.504155 to 0.541808 (+0.037652, +7.5% relative;
 VUS-ROC 0.854155 -> 0.872114, AUC-PR 0.470559 -> 0.497932, AUC-ROC 0.818432
--> 0.837921) and percentile VUS-PR from 0.389089 to 0.451578 (+0.062489,
-+16.1%; VUS-ROC 0.847069 -> 0.853028, AUC-PR 0.369761 -> 0.418869, AUC-ROC
-0.812820 -> 0.823476). Details, ablations, per-family gaps and validity
-caveats are in `docs/BENCHMARK.md` §4.23/§6/§8.
+-> 0.837921). The local-rank + global-grade percentile blend
+(`percentileGradeWeight=0.5`) leaves raw bit-identical and lifts percentile
+VUS-PR from 0.451578 to 0.513926 (+0.062348, +13.8%; VUS-ROC 0.853028 ->
+0.857610, AUC-PR 0.418869 -> 0.482300, AUC-ROC 0.823476 -> 0.827555); the
+calibrated percentile now exceeds every published raw entry except
+CHARM_kNN. Details, ablations, per-family gaps and validity caveats are in
+`docs/BENCHMARK.md` §4.23/§4.25/§6/§8.
 
 ## Companion reports
 
 - Telemanom-style point-level precision/recall/F1 and point-adjusted F1 for
   the SMAP, MSL, SMD, PSM and SWaT families (62 series) are produced by
   [`benchmarks/telemanom/evaluate.py`](../telemanom/README.md) from the same
-  score streams; see `docs/BENCHMARK.md` §6.1 for the current tables.
+  score streams; see `docs/BENCHMARK.md` §6.1 for the current tables. The
+  calibrated percentile now scores best F1 0.5712 / PA-F1 0.9530 against raw
+  0.5770 / 0.9520.

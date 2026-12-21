@@ -389,6 +389,7 @@ export interface DetectorConfig {
         minIqrRatio?: number
         percentileWindow?: number
         percentileDetrendWindow?: number
+        percentileGradeWeight?: number
       }
       /** Cross-channel causal surge-evidence tuning for multivariate points. */
       surge?: {

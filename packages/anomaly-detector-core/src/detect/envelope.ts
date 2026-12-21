@@ -32,11 +32,17 @@
  * ranking, the fused score is centred by subtracting its trailing mean over
  * `percentileDetrendWindow` samples; this removes slow baseline drift that
  * would otherwise dominate the causal rank. A bounded trailing window
- * (`percentileWindow`) of these centred scores produces a percentile rank in
- * `[0, 1]`, with ties broken by the saturating grade `1 - exp(-score)` of the
- * uncentred score. This replaces the per-dimension maximum percentile (which
- * saturates near one for many dimensions) with a rank of the jointly fused
- * score while leaving the continuous score unchanged.
+ * (`percentileWindow`) of these centred scores produces a local causal rank
+ * in `[0, 1]`. That rank is blended with the global saturating grade
+ * `1 - exp(-score)` of the uncentred score using `percentileGradeWeight`
+ * (default 0.5): the local rank adapts to drift and preserves uniform local
+ * calibration, while the monotone grade preserves the cross-time ordering of
+ * the fused score (pure local rank ranks a moderate excursion in a quiet
+ * regime above a stronger one in an active regime). Setting the weight to 0
+ * recovers the pure trailing-centre rank and setting it to 1 yields the pure
+ * grade. This replaces the per-dimension maximum percentile (which saturates
+ * near one for many dimensions) with a calibrated transform of the jointly
+ * fused score while leaving the continuous score unchanged.
  *
  * All statistics are strictly causal, all state is bounded by
  * `O(warmupSize * dimensions + dimensions + smoothing + percentileWindow +
@@ -80,6 +86,12 @@ export interface EnvelopeConfig {
   percentileWindow: number
   /** Trailing window whose mean is subtracted from scores before percentile ranking (integer >= 2). */
   percentileDetrendWindow: number
+  /**
+   * Weight of the global saturating grade `1 - exp(-score)` in the causal
+   * percentile blend in `[0, 1]` (default 0.5). The complementary weight
+   * `1 - percentileGradeWeight` is applied to the trailing centred rank.
+   */
+  percentileGradeWeight: number
 }
 
 export type EnvelopeConfigInput = Partial<EnvelopeConfig>
@@ -102,6 +114,7 @@ export const DEFAULT_ENVELOPE_CONFIG: EnvelopeConfig = {
   minIqrRatio: 1e-9,
   percentileWindow: 65536,
   percentileDetrendWindow: 8192,
+  percentileGradeWeight: 0.5,
 }
 
 /** Serializable snapshot of the multivariate envelope channel. */
@@ -162,6 +175,7 @@ function cloneConfig(config: EnvelopeConfig): EnvelopeConfig {
     minIqrRatio: config.minIqrRatio,
     percentileWindow: config.percentileWindow,
     percentileDetrendWindow: config.percentileDetrendWindow,
+    percentileGradeWeight: config.percentileGradeWeight,
   }
 }
 
@@ -204,6 +218,7 @@ export function normalizeEnvelopeConfig(input?: EnvelopeConfigInput | null): Env
     minIqrRatio: input?.minIqrRatio ?? d.minIqrRatio,
     percentileWindow: input?.percentileWindow ?? d.percentileWindow,
     percentileDetrendWindow: input?.percentileDetrendWindow ?? d.percentileDetrendWindow,
+    percentileGradeWeight: input?.percentileGradeWeight ?? d.percentileGradeWeight,
   }
   if (!Number.isInteger(merged.warmupSize) || merged.warmupSize < 8) {
     throw new RangeError('envelope.warmupSize must be an integer >= 8')
@@ -244,6 +259,13 @@ export function normalizeEnvelopeConfig(input?: EnvelopeConfigInput | null): Env
     merged.percentileDetrendWindow < 2
   ) {
     throw new RangeError('envelope.percentileDetrendWindow must be an integer >= 2')
+  }
+  if (
+    !isFiniteNumber(merged.percentileGradeWeight) ||
+    merged.percentileGradeWeight < 0 ||
+    merged.percentileGradeWeight > 1
+  ) {
+    throw new RangeError('envelope.percentileGradeWeight must be in [0, 1]')
   }
   return merged
 }
@@ -494,10 +516,10 @@ export class MultivariateEnvelopeChannel {
     const centered = score - this.scoreMeanSum / this.scoreMeanFilled
     this.percentileWindow.push(centered)
     const rank = this.percentileWindow.rankPercentile(centered)
-    const eps = 1 / (2 * (this.config.percentileWindow + 1))
     const grade =
       Number.isFinite(score) && score > 0 ? Math.min(1, -Math.expm1(-score)) : 0
-    const percentile = rank * (1 - eps) + grade * eps
+    const gradeWeight = this.config.percentileGradeWeight
+    const percentile = rank * (1 - gradeWeight) + grade * gradeWeight
     return { score, percentile }
   }
 

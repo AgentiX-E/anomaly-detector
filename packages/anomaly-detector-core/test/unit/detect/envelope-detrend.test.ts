@@ -58,23 +58,51 @@ describe('detrended multivariate envelope percentiles', () => {
     )
   })
 
-  it('ranks the trailing-mean-centred score while grading the raw score', () => {
+  it('blends the trailing-mean-centred rank with the saturating raw grade', () => {
     const channel = new MultivariateEnvelopeChannel(SMALL)
-    const eps = 1 / (2 * (32 + 1))
+    const w = 0.5
     const grade = 1 - Math.exp(-1)
     const first = channel.updateWithPercentile([1], 1, 0)
     expect(first.score).toBe(1)
-    expect(first.percentile).toBeCloseTo(1 * (1 - eps) + grade * eps, 12)
+    expect(first.percentile).toBeCloseTo(1 * (1 - w) + grade * w, 12)
     const second = channel.updateWithPercentile([1], 1, 0)
-    expect(second.percentile).toBeCloseTo(0.75 * (1 - eps) + grade * eps, 12)
+    expect(second.percentile).toBeCloseTo(0.75 * (1 - w) + grade * w, 12)
     const third = channel.updateWithPercentile([1], 1, 0)
-    expect(third.percentile).toBeCloseTo((2 / 3) * (1 - eps) + grade * eps, 12)
+    expect(third.percentile).toBeCloseTo((2 / 3) * (1 - w) + grade * w, 12)
     const burst = channel.updateWithPercentile([1], 10, 0)
     expect(burst.score).toBe(10)
     expect(burst.percentile).toBeGreaterThan(0.9)
     const drop = channel.updateWithPercentile([1], -10, 0)
     expect(drop.score).toBe(-10)
-    expect(drop.percentile).toBeCloseTo(0.2 * (1 - eps), 12)
+    expect(drop.percentile).toBeCloseTo(0.2 * (1 - w), 12)
+  })
+
+  it('supports pure-rank and pure-grade percentile endpoints and validates the weight', () => {
+    expect(DEFAULT_ENVELOPE_CONFIG.percentileGradeWeight).toBe(0.5)
+    expect(normalizeEnvelopeConfig({ percentileGradeWeight: 0 }).percentileGradeWeight).toBe(0)
+    expect(normalizeEnvelopeConfig({ percentileGradeWeight: 1 }).percentileGradeWeight).toBe(1)
+    expect(() => normalizeEnvelopeConfig({ percentileGradeWeight: -0.01 })).toThrow(RangeError)
+    expect(() => normalizeEnvelopeConfig({ percentileGradeWeight: 1.01 })).toThrow(RangeError)
+    expect(() => normalizeEnvelopeConfig({ percentileGradeWeight: Number.NaN })).toThrow(RangeError)
+    expect(() => normalizeEnvelopeConfig({ percentileGradeWeight: Number.POSITIVE_INFINITY })).toThrow(
+      RangeError,
+    )
+    const pureRank = new MultivariateEnvelopeChannel({ ...SMALL, percentileGradeWeight: 0 })
+    expect(pureRank.updateWithPercentile([1], 1, 0).percentile).toBeCloseTo(1, 12)
+    expect(pureRank.updateWithPercentile([1], 1, 0).percentile).toBeCloseTo(0.75, 12)
+    expect(pureRank.updateWithPercentile([1], -10, 0).percentile).toBeCloseTo(1 / 3, 12)
+    const pureGrade = new MultivariateEnvelopeChannel({ ...SMALL, percentileGradeWeight: 1 })
+    const a = pureGrade.updateWithPercentile([1], 2, 0)
+    expect(a.percentile).toBeCloseTo(1 - Math.exp(-2), 12)
+    const b = pureGrade.updateWithPercentile([1], -2, 0)
+    expect(b.percentile).toBe(0)
+    const partial = new MultivariateEnvelopeChannel({ ...SMALL, percentileGradeWeight: 0.25 })
+    const restored = new MultivariateEnvelopeChannel(SMALL)
+    restored.setState(partial.getState())
+    expect(restored.getConfig().percentileGradeWeight).toBe(0.25)
+    const nextA = partial.updateWithPercentile([1], 3, 0)
+    const nextB = restored.updateWithPercentile([1], 3, 0)
+    expect(nextB.percentile).toBeCloseTo(nextA.percentile, 12)
   })
 
   it('adds finite surge evidence after envelope fusion and ignores non-finite values', () => {

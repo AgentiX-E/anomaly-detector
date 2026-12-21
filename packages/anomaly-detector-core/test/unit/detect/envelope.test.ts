@@ -59,6 +59,7 @@ describe('multivariate envelope channel', () => {
     expect(DEFAULT_ENVELOPE_CONFIG.warmupSize).toBe(4096)
     expect(DEFAULT_ENVELOPE_CONFIG.calibrationSize).toBe(16384)
     expect(DEFAULT_ENVELOPE_CONFIG.percentileWindow).toBe(65536)
+    expect(DEFAULT_ENVELOPE_CONFIG.percentileGradeWeight).toBe(0.5)
   })
 
   it('normalizes partial configurations', () => {
@@ -108,6 +109,10 @@ describe('multivariate envelope channel', () => {
     expect(() => normalizeEnvelopeConfig({ percentileWindow: 15 })).toThrow(RangeError)
     expect(() => normalizeEnvelopeConfig({ percentileWindow: 16.5 })).toThrow(RangeError)
     expect(normalizeEnvelopeConfig({ percentileWindow: 16 }).percentileWindow).toBe(16)
+    expect(() => normalizeEnvelopeConfig({ percentileGradeWeight: -0.1 })).toThrow(RangeError)
+    expect(() => normalizeEnvelopeConfig({ percentileGradeWeight: 1.1 })).toThrow(RangeError)
+    expect(() => normalizeEnvelopeConfig({ percentileGradeWeight: Number.NaN })).toThrow(RangeError)
+    expect(normalizeEnvelopeConfig({ percentileGradeWeight: 0.25 }).percentileGradeWeight).toBe(0.25)
   })
 
   it('returns a defensive configuration copy and tracks dimension count', () => {
