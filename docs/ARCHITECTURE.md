@@ -286,7 +286,15 @@ core/src/
      (`scoreMeanRing`/`scoreMeanSum`) before the percentile rank, while the
      saturating `grade = 1 - exp(-score)` still uses the raw fused
      score; an additive `surgeEvidence` argument is added to the fused score
-     before both the envelope statistics and the percentile window;
+     before both the envelope statistics and the percentile window. A causal
+     sustained-evidence plateau envelope (`sustainWindow=512`,
+     `sustainStrength=0.4`) then replaces the emitted score with
+     `max(score, sustainStrength * mean)`, where `mean` is the trailing mean
+     of the raw pre-promotion scores stored in a bounded `sustainRing`
+     (`sustainRing`/`sustainSum` serialised in state; the ring never stores
+     promoted values, so the envelope cannot self-reinforce); the promotion
+     runs before centring and ranking so the score and percentile are both
+     functions of the promoted stream;
    - **multivariate surge channel** (`MultivariateSurgeChannel`, multivariate
      path only): a strictly causal, training-free fast channel summed into the
      fused score (`DEFAULT_SURGE_CONFIG`: `dispersionWindow=64`,
@@ -374,27 +382,28 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 587 tests across 3 packages (core 554, node 18, web 15),
+- **Unit**: 594 tests across 3 packages (core 561, node 18, web 15),
   no module mocking of the code under test (DI seams only)
 - **Browser**: 11 tests in real headless Chromium (Playwright; 7 core + 4 web,
   including multivariate envelope/surge detection and state round-trip)
   covering detect + calibrate + utils + TimesFM Web adapter
-- **Coverage**: core 99.63% stmts / 98.48% branch / 100% funcs / 99.83% lines
+- **Coverage**: core 99.63% stmts / 98.49% branch / 100% funcs / 99.84% lines
   (`surge.ts` 100 / 100 / 100 / 100, `dispersion.ts` 100 / 96.18 / 100 / 100,
-  `envelope.ts` 99.14 / 97.4 / 100 / 100); node 97.58 / 96.19 / 100 / 100;
+  `envelope.ts` 99.24 / 97.64 / 100 / 100); node 97.58 / 96.19 / 100 / 100;
   web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.25 / 78.39),
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
-  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5418 / VUS-ROC
-  0.8721, causal percentile VUS-PR 0.5139 / VUS-ROC 0.8576; rank 1/32;
+  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5510 / VUS-ROC
+  0.8765, causal percentile VUS-PR 0.5177 / VUS-ROC 0.8660; rank 1/32;
   per-dimension `RobustResidualDetector` weighted by causal
   `DimensionReliability`, fused by `0.75 * max + 0.25 * mean` plus
   `MultivariateSurgeChannel` evidence, then `MultivariateEnvelopeChannel`,
   with `updateWithPercentile` blending the trailing 65,536-sample centred
   rank (after 8,192-sample mean centring) with the saturating grade via
-  `percentileGradeWeight=0.5`)
+  `percentileGradeWeight=0.5` and a causal sustained-evidence plateau
+  envelope `sustainWindow=512`, `sustainStrength=0.4`)
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

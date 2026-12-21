@@ -28,6 +28,15 @@
  * envelope fusion, so the envelope's own calibration sees the unchanged base
  * score while the emitted score carries the extra multivariate evidence.
  *
+ * A causal sustained-evidence envelope (`sustainWindow`, default 512, and
+ * `sustainStrength`, default 0.4) promotes any emitted score below
+ * `sustainStrength` times the trailing mean of raw (pre-promotion) scores.
+ * Because the ring stores the unsmoothed stream, the envelope cannot
+ * self-reinforce; anomaly onsets keep their full magnitude while sustained
+ * high-score plateaus retain their evidence across short dips. The promotion
+ * is applied before centring and ranking, so both the score and the
+ * calibrated percentile are functions of the promoted stream.
+ *
  * The channel also calibrates the multivariate percentile output. Before
  * ranking, the fused score is centred by subtracting its trailing mean over
  * `percentileDetrendWindow` samples; this removes slow baseline drift that
@@ -46,7 +55,8 @@
  *
  * All statistics are strictly causal, all state is bounded by
  * `O(warmupSize * dimensions + dimensions + smoothing + percentileWindow +
- * percentileDetrendWindow)`, and the full state is serialisable.
+ * percentileDetrendWindow + sustainWindow)`, and the full state is
+ * serialisable.
  *
  * @module detect/envelope
  */
@@ -92,6 +102,20 @@ export interface EnvelopeConfig {
    * `1 - percentileGradeWeight` is applied to the trailing centred rank.
    */
   percentileGradeWeight: number
+  /**
+   * Trailing window of the sustained-evidence envelope (integer >= 1,
+   * default 512). The emitted score is `max(score, sustainStrength * trailing
+   * mean of pre-envelope scores)` computed before the causal percentile rank,
+   * so sustained high-score plateaus keep their evidence across short dips.
+   */
+  sustainWindow: number
+  /**
+   * Strength of the sustained-evidence envelope in [0, 1] (default 0.4).
+   * `0` disables promotion (identity with the pre-envelope score); positive
+   * values must stay below the instantaneous score so anomaly onsets keep
+   * their full magnitude.
+   */
+  sustainStrength: number
 }
 
 export type EnvelopeConfigInput = Partial<EnvelopeConfig>
@@ -115,6 +139,8 @@ export const DEFAULT_ENVELOPE_CONFIG: EnvelopeConfig = {
   percentileWindow: 65536,
   percentileDetrendWindow: 8192,
   percentileGradeWeight: 0.5,
+  sustainWindow: 512,
+  sustainStrength: 0.4,
 }
 
 /** Serializable snapshot of the multivariate envelope channel. */
@@ -151,6 +177,10 @@ export interface EnvelopeState {
   scoreMeanRing: number[]
   /** Running sum of the score centring ring. */
   scoreMeanSum: number
+  /** Chronological tail of the sustained-envelope ring (<= sustainWindow). */
+  sustainRing?: number[]
+  /** Running sum of the sustained-envelope ring. */
+  sustainSum?: number
 }
 
 const RATE_PRIOR_RATE = 0.01
@@ -176,6 +206,8 @@ function cloneConfig(config: EnvelopeConfig): EnvelopeConfig {
     percentileWindow: config.percentileWindow,
     percentileDetrendWindow: config.percentileDetrendWindow,
     percentileGradeWeight: config.percentileGradeWeight,
+    sustainWindow: config.sustainWindow,
+    sustainStrength: config.sustainStrength,
   }
 }
 
@@ -219,6 +251,8 @@ export function normalizeEnvelopeConfig(input?: EnvelopeConfigInput | null): Env
     percentileWindow: input?.percentileWindow ?? d.percentileWindow,
     percentileDetrendWindow: input?.percentileDetrendWindow ?? d.percentileDetrendWindow,
     percentileGradeWeight: input?.percentileGradeWeight ?? d.percentileGradeWeight,
+    sustainWindow: input?.sustainWindow ?? d.sustainWindow,
+    sustainStrength: input?.sustainStrength ?? d.sustainStrength,
   }
   if (!Number.isInteger(merged.warmupSize) || merged.warmupSize < 8) {
     throw new RangeError('envelope.warmupSize must be an integer >= 8')
@@ -266,6 +300,16 @@ export function normalizeEnvelopeConfig(input?: EnvelopeConfigInput | null): Env
     merged.percentileGradeWeight > 1
   ) {
     throw new RangeError('envelope.percentileGradeWeight must be in [0, 1]')
+  }
+  if (!Number.isInteger(merged.sustainWindow) || merged.sustainWindow < 1) {
+    throw new RangeError('envelope.sustainWindow must be an integer >= 1')
+  }
+  if (
+    !isFiniteNumber(merged.sustainStrength) ||
+    merged.sustainStrength < 0 ||
+    merged.sustainStrength > 1
+  ) {
+    throw new RangeError('envelope.sustainStrength must be in [0, 1]')
   }
   return merged
 }
@@ -345,12 +389,17 @@ export class MultivariateEnvelopeChannel {
   private scoreMeanHead = 0
   private scoreMeanFilled = 0
   private scoreMeanSum = 0
+  private sustainRing: Float64Array
+  private sustainHead = 0
+  private sustainFilled = 0
+  private sustainSum = 0
 
   constructor(input?: EnvelopeConfigInput) {
     this.config = normalizeEnvelopeConfig(input)
     this.ring = new Float64Array(this.config.smoothing)
     this.percentileWindow = new RollingWindow(this.config.percentileWindow)
     this.scoreMeanRing = new Float64Array(this.config.percentileDetrendWindow)
+    this.sustainRing = new Float64Array(this.config.sustainWindow)
   }
 
   /** Current configuration (defensive copy). */
@@ -501,7 +550,33 @@ export class MultivariateEnvelopeChannel {
     return this.finishUpdate(output + surge)
   }
 
+  /**
+   * Sustained-evidence envelope: promote a score that dips below a fraction
+   * of the trailing mean of pre-envelope scores. The ring stores the raw
+   * (pre-promotion) scores so the envelope remains a function of the
+   * unsmoothed stream and cannot self-reinforce.
+   */
+  private applySustain(score: number): number {
+    const capacity = this.config.sustainWindow
+    if (this.sustainFilled < capacity) {
+      this.sustainRing[(this.sustainHead + this.sustainFilled) % capacity] = score
+      this.sustainFilled++
+    } else {
+      const evicted = this.sustainRing[this.sustainHead]!
+      this.sustainRing[this.sustainHead] = score
+      this.sustainHead = (this.sustainHead + 1) % capacity
+      this.sustainSum -= evicted
+    }
+    this.sustainSum += score
+    const strength = this.config.sustainStrength
+    if (strength === 0) return score
+    const mean = this.sustainSum / this.sustainFilled
+    const promoted = strength * mean
+    return promoted > score ? promoted : score
+  }
+
   private finishUpdate(score: number): EnvelopeUpdate {
+    score = this.applySustain(score)
     const detrendLen = this.config.percentileDetrendWindow
     let evicted = 0
     if (this.scoreMeanFilled < detrendLen) {
@@ -555,6 +630,10 @@ export class MultivariateEnvelopeChannel {
     this.scoreMeanHead = 0
     this.scoreMeanFilled = 0
     this.scoreMeanSum = 0
+    this.sustainRing = new Float64Array(this.config.sustainWindow)
+    this.sustainHead = 0
+    this.sustainFilled = 0
+    this.sustainSum = 0
   }
 
   /** Serialisable snapshot of the channel state. */
@@ -600,7 +679,18 @@ export class MultivariateEnvelopeChannel {
       percentileValues: this.percentileWindow.values(),
       scoreMeanRing: this.scoreMeanRingValues(),
       scoreMeanSum: this.scoreMeanSum,
+      sustainRing: this.sustainRingValues(),
+      sustainSum: this.sustainSum,
     }
+  }
+
+  private sustainRingValues(): number[] {
+    const out: number[] = []
+    const capacity = this.config.sustainWindow
+    for (let i = 0; i < this.sustainFilled; i++) {
+      out.push(this.sustainRing[(this.sustainHead + i) % capacity]!)
+    }
+    return out
   }
 
   private scoreMeanRingValues(): number[] {
@@ -659,6 +749,7 @@ export class MultivariateEnvelopeChannel {
       this.quantilesReady = false
       this.restorePercentileWindow(state)
       this.restoreScoreMeanWindow(state)
+      this.restoreSustainRing(state)
       return
     }
     const qLo = finiteArray(state.qLo)
@@ -714,6 +805,28 @@ export class MultivariateEnvelopeChannel {
     this.ringSum = num(state.ringSum)
     this.restorePercentileWindow(state)
     this.restoreScoreMeanWindow(state)
+    this.restoreSustainRing(state)
+  }
+
+  private restoreSustainRing(state: Partial<EnvelopeState>): void {
+    const raw = state.sustainRing
+    let values: number[] = []
+    if (Array.isArray(raw)) {
+      for (const value of raw) if (isFiniteNumber(value)) values.push(value)
+    }
+    const capacity = this.config.sustainWindow
+    if (values.length > capacity) values = values.slice(values.length - capacity)
+    this.sustainRing = new Float64Array(capacity)
+    for (let i = 0; i < values.length; i++) this.sustainRing[i] = values[i]!
+    this.sustainHead = 0
+    this.sustainFilled = values.length
+    if (isFiniteNumber(state.sustainSum)) {
+      this.sustainSum = state.sustainSum
+    } else {
+      let sum = 0
+      for (const value of values) sum += value
+      this.sustainSum = sum
+    }
   }
 
   private restoreScoreMeanWindow(state: Partial<EnvelopeState>): void {

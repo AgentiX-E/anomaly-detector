@@ -77,7 +77,7 @@ Optional flags: `--families SMAP,MSL,SMD,PSM,SWaT` (subset of families) and
 `--out` / `--csv` (summary JSON and per-series CSV; stdout always prints the
 summary JSON).
 
-## Results (current checkpoint: TSB-AD-M raw VUS-PR 0.5418, percentile VUS-PR 0.5139)
+## Results (current checkpoint: TSB-AD-M raw VUS-PR 0.5510, percentile VUS-PR 0.5177)
 
 Raw causal score (`--field score`, 62 series):
 
@@ -96,14 +96,14 @@ Calibrated causal percentile (`--field percentile`, 62 series):
 |--------|-------:|--------:|------------------:|---------------:|------------------:|
 | MSL | 14 | 0.5867 | 0.6350 | 0.6286 | 0.9759 |
 | PSM | 1 | 0.2736 | 0.1683 | 0.7314 | 0.9331 |
-| SMAP | 25 | 0.6759 | 0.7575 | 0.6599 | 0.9867 |
+| SMAP | 25 | 0.6755 | 0.7567 | 0.6599 | 0.9867 |
 | SMD | 20 | 0.4733 | 0.4814 | 0.5670 | 0.9066 |
 | SWaT | 2 | 0.2807 | 0.1920 | 0.6998 | 0.8453 |
-| **All** | **62** | **0.5712** | **0.6130** | **0.6253** | **0.9530** |
+| **All** | **62** | **0.5710** | **0.6127** | **0.6253** | **0.9530** |
 
 The raw score and calibrated percentile are nearly tied: raw leads on best F1
-by +0.0058 (0.5770 vs 0.5712) and precision (0.6352 vs 0.6130), while
+by +0.0060 (0.5770 vs 0.5710) and precision (0.6352 vs 0.6127), while
 percentile leads on PA-F1 (+0.0010) and recall (0.6253 vs 0.6089); SMAP
-percentile best F1 0.6759 exceeds raw 0.6367. PSM and SWaT remain the weakest
+percentile best F1 0.6755 exceeds raw 0.6367. PSM and SWaT remain the weakest
 families on point best F1, matching their low TSB-AD-M VUS-PR (PSM 0.1378,
 SWaT 0.1745). Full per-series rows are written by `--csv`.

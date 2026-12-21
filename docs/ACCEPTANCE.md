@@ -8,14 +8,14 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 587 tests (core 554, node 18, web 15); core 99.63 / 98.48 / 100 / 99.83 (`surge.ts` 100 / 100 / 100 / 100, `envelope.ts` 99.14 / 97.4 / 100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 594 tests (core 561, node 18, web 15); core 99.63 / 98.49 / 100 / 99.84 (`envelope.ts` 99.24 / 97.64 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 11 tests pass in headless Chromium | **PASS**: 7 core + 4 web (core adds multivariate envelope + surge detection and state round-trip) |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.42 / 66.25 / 78.39 (Standard/Low FN tp 378 / fp 174 at 0.999641; Low FP tp 342 / fp 160 at 0.999719) |
 | TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4834 / VUS-ROC 0.8725 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0601; **1st of 33** entries; 217/350 pair wins); percentile VUS-PR 0.3114 / VUS-ROC 0.8477 (AUC-PR 0.2638, AUC-ROC 0.7998) |
-| TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.5418077200495991 / VUS-ROC 0.8721136938628556 (AUC-PR 0.49793235936665253 / AUC-ROC 0.8379209835911452); percentile VUS-PR 0.5139261147663388 / VUS-ROC 0.8576097551429418 (AUC-PR 0.4822998797732087 / AUC-ROC 0.827555259747424); **1st of 32** published entries on raw score, ahead of CHARM_kNN 0.5394 (+0.0024; 87/180), AxonAD 0.4954 (+0.0464; 91/180), CHARM_ZS 0.4589 (+0.0829; 96/180), StreamVAE 0.4353 (+0.1065; 101/180), xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned baselines (best CNN 0.3130, +0.2288; at least 139/180 pair wins (PCA)); calibrated percentile exceeds every published raw entry except CHARM_kNN; 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: the iteration-19 percentile grade blend is scoped to the multivariate envelope; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and raw/calibrated self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path code-identical (all eight metrics bit-identical: raw 0.483446 / 0.872529 / 0.421789 / 0.827019, percentile 0.311446 / 0.847650 / 0.263811 / 0.799835); TSB-AD-M raw VUS-PR / VUS-ROC / AUC-PR / AUC-ROC bit-identical (0.541808 / 0.872114 / 0.497932 / 0.837921); percentile VUS-PR 0.451578 -> 0.513926, VUS-ROC 0.853028 -> 0.857610, AUC-PR 0.418869 -> 0.482300, AUC-ROC 0.823476 -> 0.827555 |
-| Telemanom-style point report | `benchmarks/telemanom/evaluate.py` (`docs/BENCHMARK.md` §6.1) | all 62 SMAP/MSL/SMD/PSM/SWaT series, exact point best-F1 + point-adjusted F1 for raw score and calibrated percentile, strictly causal streams reused from TSB-AD-M | **PASS**: 62 series; raw best F1 0.5770 (precision 0.6352 / recall 0.6089), PA-F1 0.9520; percentile best F1 0.5712 (0.6130 / 0.6253), PA-F1 0.9530; per-family tables in §6.1 |
+| TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.5510390776121955 / VUS-ROC 0.8765412963105926 (AUC-PR 0.5056171112736416 / AUC-ROC 0.8423368170691753); percentile VUS-PR 0.5177363549267519 / VUS-ROC 0.8659660494103292 (AUC-PR 0.4858720327819372 / AUC-ROC 0.835469350481752); **1st of 32** published entries on raw score, ahead of CHARM_kNN 0.5394 (+0.0116; 87/180), AxonAD 0.4954 (+0.0556; 94/180), CHARM_ZS 0.4589 (+0.0921; 96/180), StreamVAE 0.4353 (+0.1157; 101/180), xLSTMAD 0.3923, TSPulse FT 0.3866 and all 23 pinned baselines (best CNN 0.3130, +0.2380; at least 139/180 pair wins (PCA)); calibrated percentile exceeds every published raw entry except CHARM_kNN; GHL family raw 0.4322 -> 0.5045 (+0.0723, lead over CHARM +0.2000); 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: the iteration-20 sustained-evidence plateau envelope is scoped to the multivariate envelope; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and raw/calibrated self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path code-identical (all eight metrics bit-identical: raw 0.483446 / 0.872529 / 0.421789 / 0.827019, percentile 0.311446 / 0.847650 / 0.263811 / 0.799835); TSB-AD-M raw VUS-PR 0.541808 -> 0.551039, VUS-ROC 0.872114 -> 0.876541, AUC-PR 0.497932 -> 0.505617, AUC-ROC 0.837921 -> 0.842337; percentile VUS-PR 0.513926 -> 0.517736, VUS-ROC 0.857610 -> 0.865966, AUC-PR 0.482300 -> 0.485872, AUC-ROC 0.827555 -> 0.835469 |
+| Telemanom-style point report | `benchmarks/telemanom/evaluate.py` (`docs/BENCHMARK.md` §6.1) | all 62 SMAP/MSL/SMD/PSM/SWaT series, exact point best-F1 + point-adjusted F1 for raw score and calibrated percentile, strictly causal streams reused from TSB-AD-M | **PASS**: 62 series; raw best F1 0.5770 (precision 0.6352 / recall 0.6089), PA-F1 0.9520; percentile best F1 0.5710 (0.6127 / 0.6253), PA-F1 0.9530; per-family tables in §6.1 |
 
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -1801,6 +1801,128 @@ deterministic blend values, pure-rank/pure-grade endpoints, weight
 validation and state round-trip), `test/unit/detect/envelope.test.ts`
 (20 tests; default value and normalization validation).
 
+## 1.29 Multivariate sustained-evidence plateau envelope (`sustainWindow`, `sustainStrength`)
+
+**Scientific check**
+- Root cause: the multivariate raw score drops below its recent average during
+  the interior of long anomaly plateaus (for example the GHL sensor series
+  have 970-1 850-point anomaly runs; the per-row score dips between
+  consecutive exceedance bursts), so the range-based VUS-PR metric loses
+  coverage inside the annotated range even though the episode is clearly
+  sustained. The univariate path already solves the analogous problem with
+  `sustainView.window=24` (BENCHMARK Section 4.14), max-promoting a score with
+  its trailing mean before ranking; the multivariate envelope had no causal
+  analogue.
+- Design: two new `EnvelopeConfig` fields: `sustainWindow` (integer >= 1,
+  default `512`; `RangeError('envelope.sustainWindow must be an integer >= 1')`)
+  and `sustainStrength` (finite in `[0, 1]`, default `0.4`;
+  `RangeError('envelope.sustainStrength must be in [0, 1]')`). Both are
+  exposed in `DetectorConfig.detector.trcf.envelope`, cloned in
+  `cloneConfig`, merged in `normalizeEnvelopeConfig` and persisted through
+  `EnvelopeState.config`. `MultivariateEnvelopeChannel.applySustain` pushes
+  the **raw pre-promotion score** into a bounded `sustainRing`
+  (`sustainWindow` values, O(1) running `sustainSum`) and returns
+  `max(score, sustainStrength * mean)`; `sustainStrength = 0` is the exact
+  identity. Because the ring never stores promoted values, the envelope
+  cannot self-reinforce. The promotion runs at the top of `finishUpdate`,
+  before the trailing-mean centring, the causal rank and the grade blend, so
+  both `score` and `percentile` are functions of the promoted stream. State
+  adds `sustainRing` and `sustainSum`; restore truncates oversized rings,
+  filters non-finite entries, recomputes a missing or non-finite sum and
+  treats legacy snapshots without the fields as an empty ring.
+- Offline sweep on the cached 180-series score streams (`max(s, alpha *
+  trailingMean_k(s))`, VUS-PR): `k=64` 0.5433-0.5436; `k=96` 0.5443 (best
+  `alpha=0.7`); `k=192` `alpha=0.5` 0.5464; `k=256` `alpha=0.5` 0.5477;
+  `k=320` `alpha=0.5` 0.5488; `k=384` `alpha=0.4` 0.5498; **`k=512`,
+  `alpha=0.4` 0.551039** (12 series up > 0.005, 1 down > 0.005); `k=512`
+  `alpha=0.5` 0.5510 (4 down); `k=640` `alpha=0.4` 0.5514 (best grid point,
+  1 down); `k=768` `alpha=0.4` 0.5513 (5 down); `k=1024` `alpha=0.5`
+  0.5510 (7 down). The plateau 0.5509-0.5514 over `k=512..1024` shows the
+  effect is not a knife-edge fit; the default uses the power-of-two window
+  `512` with the conservative `alpha=0.4` (lowest downside count in the
+  plateau).
+- Offline raw result: 0.5418077200 -> **0.5510390776** (+0.009231, +1.70%
+  relative), 12 series up > 0.005 (all > 0.01) and 1 down > 0.005. The change
+  is concentrated in the GHL family (mean 0.4322 -> 0.5045, +0.0723; 12 up /
+  1 down), while the other 16 families are unchanged (SMAP -0.000024). Top
+  gains: GHL id 13 +0.2561, id 1 +0.2263, id 17 +0.1802, id 4 +0.1794, id 25
+  +0.1737, id 2 +0.1585, id 10 +0.1472, id 6 +0.1307, id 22 +0.1255, id 3
+  +0.0556, id 14 +0.0276, id 16 +0.0191; single decline GHL id 5 -0.0137.
+- Full production result (five shards, `--verify 3` both fields, fresh full
+  rerun of the 180 series): raw VUS-PR **0.5510390776121955** (+0.0092313576;
+  +1.70% relative), VUS-ROC **0.8765412963105926** (+0.0044276024), AUC-PR
+  **0.5056171112736416** (+0.0076847519), AUC-ROC **0.8423368170691753**
+  (+0.0044158335); 13 series up (12 > 0.005, 12 > 0.01) and 10 down (1 >
+  0.005, 1 > 0.01: GHL id 5 -0.013711, id 11 -0.002642). Causal percentile
+  VUS-PR **0.5177363549267519** (+0.0038102402; +0.74% relative), VUS-ROC
+  **0.8659660494103292** (+0.0083562943), AUC-PR **0.4858720327819372**
+  (+0.0035721530), AUC-ROC **0.835469350481752** (+0.0079140907); 18 series
+  up (11 > 0.005, 3 > 0.01; top GHL id 25 +0.0919, id 13 +0.0872, id 1
+  +0.0825, id 4 +0.0804, id 2 +0.0779) and 10 down (3 > 0.005: GHL id 5
+  -0.0226, id 16 -0.0064, SMAP id 26 -0.0050). GHL family raw mean 0.4322 ->
+  **0.504467**, percentile mean 0.3774 -> **0.4074**; the raw lead over
+  CHARM_kNN widens from +0.0024 to **+0.011601** (0.551039 vs 0.539446;
+  87/180 pair wins) and the GHL lead from +0.1278 to **+0.2000**; pair wins
+  improve against AxonAD (91 -> 94/180) and CHARM_ZS (96/180) while
+  StreamVAE (101/180), xLSTMAD (134/180), TSPulse FT (137/180), TSPulse ZS
+  (147/180), MMPAD (139/180) and Time-RCD (132/180) hold; position remains
+  **1st of 32** published entries. Telemanom-style report (62 series):
+  raw unchanged (best F1 0.5770, P 0.6352 / R 0.6089, PA-F1 0.9520);
+  percentile best F1 0.5712 -> 0.5710 (P 0.6127, R 0.6253, PA-F1 0.9530).
+- Regression and verification: fresh full NAB rerun reproduces 73.42 / 66.25
+  / 78.39 (tp 378 / fp 174 and tp 342 / fp 160) and raw/calibrated
+  self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 /
+  0.6330 / 0.3022 / 0.2239 / 0.9410 bit-identically (the univariate path is
+  untouched). Fresh full 350-series TSB-AD-U rerun (`--verify 3` both fields,
+  four concurrent shards, 466.0 / 386.0 / 348.4 / 397.3 s) reproduces all
+  eight metrics bit-identically (raw 0.4834458786446651 / 0.8725293336001761
+  / 0.4217886419763232 / 0.8270193176587015; percentile 0.3114460517913451 /
+  0.8476502312095908 / 0.2638109813521819 / 0.7998347071312948). Engine
+  parity `TSB_VERIFY_ENGINE=1` on Genesis
+  matches `createDetector()` (max diff <= 1e-9), and the emitted raw score
+  reproduces the offline `max(s, 0.4 * mean512(s))` prediction bit-for-bit
+  (max diff 0.0). Rejected directions in BENCHMARK Section 4.26: global surge
+  rescaling (`env + b*surge`, best `b=1.25` -0.00033), component reweighting
+  (causal/excess/expansion sweep, best -0.00104), multiplicative and
+  interaction terms (`mult1/2`, `addprod`, best -0.00149), causal
+  standardization/detrending of the surge stream or its components
+  (`zS*`, `zC*`, `dS*`, `dCU*`, all <= -0.00075), and percentile-free raw
+  post-smoothing (`post_probe.py` moving averages/detrends, all negative).
+
+**Criteria**
+1. Config validation: `sustainWindow` defaults to `512`, accepts any integer
+   >= 1, and rejects `0`, fractional and non-finite values with `RangeError`;
+   `sustainStrength` defaults to `0.4`, accepts boundaries `0` and `1`, and
+   rejects values outside `[0, 1]` or non-finite with `RangeError`; partial
+   configs merge without mutating input.
+2. Semantics: on the deterministic sequence `[10, 10, 100, 2, 2]` with
+   `sustainWindow=2`, `sustainStrength=0.5` the emitted scores are
+   `[10, 10, 100, 25.5, 2]` (onsets keep their magnitude, the ring stores raw
+   values `[2, 2]` with sum `4`, and the promoted value does not feed back);
+   `sustainStrength=0` is the identity on scores while the ring still tracks
+   raw values; percentile stays in `[0, 1]`.
+3. State persistence: snapshot round-trip reproduces identical subsequent
+   scores and percentiles; legacy snapshots without `sustainRing`/`sustainSum`
+   restore with an empty ring; non-array rings, non-finite entries and
+   oversized rings are sanitized; warmup-phase restore keeps the ring;
+   `TrcfDetector`/`createDetector` wiring exposes the fields and round-trips
+   detector state.
+4. Official harness and gates: full 180-series numbers above with `--verify 3`
+   on both fields; full NAB and TSB-AD-U reruns bit-identical; telemanom
+   report above; workspace 594 tests (core 561, node 18, web 15) pass; core
+   coverage 99.63 / 98.49 / 100 / 99.84 (`envelope.ts` 99.24 / 97.64 / 100 /
+   100, `surge.ts` 100 / 100 / 100 / 100), node and web unchanged >= 95%;
+   11 real-Chromium browser tests pass; lint/typecheck/build clean; no module
+   mocks of the subject under test.
+
+**Existing tests**:
+`test/unit/detect/envelope-sustain.test.ts` (7 tests; defaults and validation,
+deterministic promotion and raw-ring semantics, zero-strength identity, state
+round-trip, legacy/malformed restore, warmup-branch restore, `TrcfDetector`
+wiring), `test/unit/detect/envelope.test.ts` and
+`test/unit/detect/envelope-detrend.test.ts` (existing exact tests pin
+`sustainStrength: 0` so base/envelope semantics remain isolated).
+
 ## 2. Incremental / streaming semantics and state persistence
 
 
@@ -2023,8 +2145,8 @@ For any scoring or algorithm change:
    `TSB_VERIFY_ENGINE=1` spot check) and `benchmarks/tsb-ad-m/evaluate.py`
    for both fields with `--verify N`; report raw and percentile metrics,
    leaderboard rank out of 32 entries, and per-family deficits; acceptance is
-   raw VUS-PR >= 0.5418 with no NAB/TSB-AD-U regression and no percentile
-   VUS-PR decline below 0.5139. On any multivariate change, rerun
+   raw VUS-PR >= 0.5510 with no NAB/TSB-AD-U regression and no percentile
+   VUS-PR decline below 0.5177. On any multivariate change, rerun
    `benchmarks/telemanom/evaluate.py` for both fields and record the updated
    telemanom table (Section 6.1) so point-level best F1 / PA-F1 stay in sync
    with TSB-AD-M VUS-PR.

@@ -29,6 +29,7 @@ const SMALL: EnvelopeConfigInput = {
   minIqrRatio: 1e-9,
   percentileWindow: 32,
   percentileDetrendWindow: 2,
+  sustainStrength: 0,
 }
 
 const SURGE = {

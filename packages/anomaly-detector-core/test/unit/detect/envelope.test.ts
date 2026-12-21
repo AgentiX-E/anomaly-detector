@@ -32,6 +32,7 @@ const SMALL = {
   rateScale: 0.05,
   minIqrRatio: 1e-9,
   percentileWindow: 32,
+  sustainStrength: 0,
 } as const
 
 /** Three-channel stream with a sparse out-of-envelope burst after calibration. */
