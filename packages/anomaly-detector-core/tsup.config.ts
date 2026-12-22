@@ -13,6 +13,7 @@ export default defineConfig({
   dts: true,
   clean: true,
   splitting: true,
+  shims: true,
   sourcemap: false,
   outExtension({ format }) {
     return { js: format === 'esm' ? '.js' : '.cjs' }

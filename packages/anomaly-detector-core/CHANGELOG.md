@@ -45,6 +45,12 @@ First public release.
 
 - Framework-agnostic visualization output (`ChartData`), deterministic state
   serialization and restore, dual ESM/CJS builds with type declarations.
+- Browser-safe shared entry points: `AnofoxForecaster` lazily loads Node
+  built-ins (`node:module`, `node:fs/promises`) inside `getWasmModule()` and
+  rejects in browsers with migration guidance toward
+  `BrowserAnofoxForecaster`; CJS output uses tsup shims for `import.meta.url`;
+  `pnpm verify:packages` runtime-imports every ESM and CJS entry point, and
+  real-Chromium tests cover 12 core tests including 3 built-ESM `dist/` tests.
 - Benchmarks: NAB Standard 73.42, TSB-AD-U raw VUS-PR 0.4834 (1st of 33
   published entries), TSB-AD-M raw VUS-PR 0.5568 (1st of 32 published
   entries; causal percentile 0.5272), synthetic attribution benchmark

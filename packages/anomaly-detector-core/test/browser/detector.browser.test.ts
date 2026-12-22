@@ -1,13 +1,14 @@
 /**
  * Browser integration tests — REAL Chromium execution.
  *
- * Tests modules that are genuinely browser-compatible:
+ * Tests source modules that are genuinely browser-compatible:
  * - TrcfDetector (pure JS, no Node APIs)
  * - Calibrators (pure JS)
  * - classifyByLevels / suppressFlapping (pure functions)
+ * - BrowserAnofoxForecaster (native fetch()-based WASM loader through createDetector)
  *
- * The forecaster (anofox-adapter) uses Node-specific APIs
- * (createRequire, readFile) and is tested separately in Node.
+ * The Node-only AnofoxForecaster adapter is tested in Node; its Node built-ins
+ * are loaded lazily so importing shared entry points remains browser-safe.
  */
 import { describe, it, expect } from 'vitest'
 import { TrcfDetector } from '../../src/detect/trcf-detector.js'

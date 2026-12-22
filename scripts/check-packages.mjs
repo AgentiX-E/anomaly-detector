@@ -4,14 +4,17 @@
  *
  * Verifies that every path listed in `package.json#files` exists on disk and
  * that every entry point declared in `main`, `module`, `types` and `exports`
- * resolves to a built file. Run after `pnpm -r build` (CI quality job); a
- * failure means the tarball would be missing files or dangling entry points.
+ * resolves to a built file, and that every built ESM/CJS entry imports at
+ * runtime with a non-empty export surface. Run after `pnpm -r build` (CI
+ * quality job); a failure means the tarball would be missing files, dangling
+ * entry points, or a broken runtime build.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const packagesDir = join(root, 'packages')
@@ -49,6 +52,46 @@ for (const entry of readdirSync(packagesDir).sort()) {
   for (const rel of targets) {
     if (!existsSync(join(dir, rel))) {
       problems.push(`${name}: entry point "${rel}" does not exist (run pnpm -r build)`)
+    }
+  }
+
+  // Runtime import smoke test for every built ESM and CJS entry point.
+  const esmTargets = new Set()
+  const cjsTargets = new Set()
+  const collect = (node, esmSet, cjsSet) => {
+    if (typeof node === 'string') {
+      if (/\.cjs$/.test(node)) cjsSet.add(node)
+      else if (/\.js$/.test(node)) esmSet.add(node)
+    } else if (node && typeof node === 'object') {
+      for (const value of Object.values(node)) collect(value, esmSet, cjsSet)
+    }
+  }
+  collect(manifest.main, esmTargets, cjsTargets)
+  collect(manifest.module, esmTargets, cjsTargets)
+  collect(manifest.exports, esmTargets, cjsTargets)
+  const requireFromRoot = createRequire(join(root, 'package.json'))
+  for (const rel of esmTargets) {
+    const file = join(dir, rel)
+    if (!existsSync(file)) continue
+    try {
+      const mod = await import(pathToFileURL(file).href)
+      if (!mod || typeof mod !== 'object' || Object.keys(mod).length === 0) {
+        problems.push(`${name}: ESM entry "${rel}" has no exports`)
+      }
+    } catch (error) {
+      problems.push(`${name}: ESM entry "${rel}" failed to import: ${String(error)}`)
+    }
+  }
+  for (const rel of cjsTargets) {
+    const file = join(dir, rel)
+    if (!existsSync(file)) continue
+    try {
+      const mod = requireFromRoot(file)
+      if (!mod || typeof mod !== 'object' || Object.keys(mod).length === 0) {
+        problems.push(`${name}: CJS entry "${rel}" has no exports`)
+      }
+    } catch (error) {
+      problems.push(`${name}: CJS entry "${rel}" failed to require: ${String(error)}`)
     }
   }
 

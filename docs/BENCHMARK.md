@@ -4433,6 +4433,11 @@ and only structural regressions fail them. Re-measured in iteration 27 on
 the same contracts: 0.234 ms/point (4,277 points/s), 0.148 ms/row,
 1,823,340-byte state, save/restore 12.9/43.0 ms with exact restore.
 
+Re-measured again in iteration 28 (build/browser packaging changes only, no
+detector source edits): 0.227 ms/point (4,401 points/s), 0.145 ms/row,
+1,823,340-byte state, save/restore 11.8/44.5 ms with exact restore; `pnpm
+bench` passes (2 benchmark files / 2 tests).
+
 Vitest micro-benchmarks (`pnpm bench`, 3 benchmarks across 2 tests):
 `RobustResidualDetector.update` 83.5 ops/s (256-point batch mean 12.89 ms,
 ~50 us/point), `createDetector().detect` 38.6 ops/s (128-point batch mean
@@ -4680,3 +4685,86 @@ gap to raw narrows from `0.0338` to `0.0296`. Fresh NAB reproduces
 350-series TSB-AD-U rerun reproduces all eight metrics bit-identically, so
 the univariate path is unchanged; engine parity matches `createDetector()`
 (max diff <= 1e-9).
+
+### 4.34 Browser packaging hardening and rejected warmup-anchor / smoothed-residual signals (iteration 28)
+
+**Browser-packaging root causes (fixed).** Three real defects were found by
+actually exercising the published artifacts instead of re-reading source:
+
+1. `forecast/index.js` (shared subpath) imported `node:fs/promises` and
+   evaluated `createRequire(import.meta.url)` at module load, so a browser
+   bundle importing `BrowserAnofoxForecaster` from the shared entry crashed
+   even though the Node adapter was never constructed. The adapter now loads
+   `node:module` and `node:fs/promises` lazily inside `getWasmModule()` via
+   `await import(/* @vite-ignore */ ...)`, caches the created `require`,
+   resets `wasmInitPromise = null` on failure, and wraps failures with
+   `AnofoxForecaster requires Node.js; use BrowserAnofoxForecaster in
+   browsers. Cause: ...` (original error attached as `cause`).
+2. The CJS build kept a literal `import.meta.url`, so
+   `require('@agentix-e/anomaly-detector-core/forecast')`-that-contained
+   `dist/forecast/index.cjs` threw `SyntaxError: Cannot use 'import.meta'
+   outside a module` at runtime. Enabling tsup `shims: true` injects
+   `cjs_shims.js` and rewrites `import.meta.url` to `importMetaUrl` in CJS.
+3. `scripts/check-packages.mjs` verified manifest/file existence but never
+   imported anything. It now collects every `.js` / `.cjs` target under
+   `main`, `module` and `exports`, imports ESM entries with `import()` and
+   `require()`s CJS entries from the package root, fails on thrown errors or
+   empty export sets, and passes for 18 core / 3 node / 3 web entry points.
+
+Verification: `test/browser/dist.browser.test.ts` (3 new tests) imports the
+built ESM `dist/index.js` and all five subpaths in headless Chromium, runs
+`createDetector()` + `BrowserAnofoxForecaster(false)` detection and an exact
+state round-trip, and asserts the built Node adapter rejects with the
+actionable message. `test:browser` builds first; CI runs `pnpm -r build`
+before Playwright. Real Chromium: 16 tests (12 core + 4 web), workspace 664
+unit tests, core coverage 99.69 / 99.31 / 100 / 99.87, `pnpm perf`
+0.227 ms/point / 0.145 ms/row / 1,823,340 bytes, `pnpm bench` green. No
+detection source changed, so NAB, TSB-AD-U, TSB-AD-M and telemanom outputs
+are untouched.
+
+**Rejected: frozen-warmup empirical-tail anchor features.** Genesis (18
+dimensions, 12 binary flags, 16,220 rows, 125 anomaly points, base raw
+VUS-PR 0.0268) is the weakest TSB-AD-M family. A strictly causal feature was
+built on the first `warm` rows of each series (warm = 4096 / 1024 / 256):
+for each dimension an empirical CDF over the warmup is frozen, and later
+values get a two-sided tail evidence `-log(2*min(cdf, 1-cdf) + 1/(warm+1))`
+with binary/constant dimensions filtered by a minimum distinct count; the
+series score is the mean of the top 1/2/3 dimensions (`top1`, `top2`,
+`top3`) or their sum, or top-2 restricted to dimensions with >= 16 distinct
+warmup values (`cont_top2`). Single-series standalone VUS-PR is strong on
+Genesis (`top2_4096` 0.8170, `cont_top2_4096` 0.7684 versus base 0.0268),
+moderate on Daphnet (0.3114 vs 0.1240), SWaT `sum_4096` 0.5135 vs 0.2436 and
+MITDB 0.2288 vs 0.1711, but the feature stays high in ordinary operation on
+active families (`top2 > 4.6` fraction: SMAP/MSL/TAO ~0, Genesis/SVDB ~0.01,
+Daphnet 0.15, CreditCard 0.35, SMD/Exathlon/OPPORTUNITY/SWaT/GHL/GECCO/
+CATSv2/PSM 0.55-0.98). Direct multiplicative fusion on all 180 official
+series (`base * exp(w * top2)`) is negative everywhere: `w = 0.1` mean
+0.51405 (delta -0.04273, 61 up / 84 down; Genesis +0.1010, Daphnet -0.1278,
+CreditCard -0.0998, OPPORTUNITY -0.1701, SMD -0.0578, MITDB -0.0986),
+`w = 0.2` 0.49494 (-0.06184), `w = 0.4` 0.48031 (-0.07647); `cont_top2` and
+`top2_1024` behave the same (best w=0.1: 0.50888 / 0.51966). Gating the
+exponent by a causal activity rate after warmup (rate of `top2 > 4.6`,
+gate `1 / (1 + (rate/floor)^2)`; tested `w` 0.05/0.1/0.2, `floor`
+0.01/0.02/0.05; 9 full-split configurations) remains negative in all nine:
+best `w = 0.05, floor = 0.01` gives 0.54670 (delta -0.01008, 15 up / 59
+down; Genesis +0.0031, Daphnet -0.0875, SMD -0.0141, MITDB -0.0313,
+CATSv2 -0.0426), and every higher weight/floor loses more (worst
+`w = 0.2, floor = 0.05`: 0.49780, delta -0.05898). The feature therefore has
+no label-free transfer mechanism across families and was rejected.
+
+**Rejected: smoothed per-dimension residual envelope.** Using the cached
+per-dimension residual z streams (`zs`, shape dims x n), each dimension was
+clipped to +/-6/12/24 and averaged over trailing windows 8/16/32/64 (first
+`win` samples zeroed), taking `max_dim |mean|`. On Genesis this standalone
+signal reaches 0.2943 VUS-PR (clip 12, window 16) versus base 0.0268 and as
+an additive `base + 1.0 * feat` reaches 0.2740, but across all 180 series the
+24 standalone configurations average 0.3023-0.3149 (delta -0.242 to -0.255)
+with universal family losses beyond Genesis (CreditCard -0.56, TAO -0.44,
+OPPORTUNITY -0.27, SWaT -0.25, SMAP -0.31). Additive fusion is also negative
+on the full split: `c12_w8` at alpha 0.5 gives 0.50799 (delta -0.04879, 57
+up / 122 down; Genesis +0.2283, CreditCard -0.2491, OPPORTUNITY -0.1178,
+SMAP -0.0844, CATSv2 -0.0749), at alpha 1.0 gives 0.47694 (delta -0.07984).
+The remaining grid was stopped once the direction was unambiguous. No
+production parameter, channel or weight was changed; raw TSB-AD-M stays at
+0.5568 (1st of 32), percentile 0.5272, NAB 73.42 / 66.25 / 78.39 and
+TSB-AD-U 0.4834 / 0.8725.

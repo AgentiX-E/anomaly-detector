@@ -1164,11 +1164,29 @@ channels are eligible for acceptance.
 | Attribution | Leave-one-out Shapley over causal robust deviations (context median masking, default context 256, additive dispersion + level-displacement evidence) | Kernel SHAP / Deep SHAP | not comparable across protocols | SHAP literature | **P2 (expanded stress set)**: synthetic ground-truth attribution benchmark shipped and expanded to 21 scenarios (`benchmarks/attribution/`, BENCHMARK §4.28/§4.30/§4.32, ACCEPTANCE §1.31/§1.33/§1.35): 30 trials each, **17 single-causal/ordered scenarios 30/30** (shares 0.751-0.919; point spikes 0.872/0.810/0.879, two-dim order 30/30 rho 1.000, 30/60/120-point shifts 0.888/0.882/0.819, negative shift 0.902, b-position shift 0.882, 30/60 variance 0.919/0.906, ramps 0.830/0.883, variance on c 0.919), `two_dim_opposite_shift_30` ordered 30/30 rho 0.950 with top-2 set 27/30, and equal-magnitude simultaneous shift/variance top-2 set 30/30. Fixes: context median masking, causal `contextDisplacementEvidence` (recent 32-sample median vs first-half baseline in MAD-scale units, 2-sigma floor, log-compressed, zero-scale saturation), additive evidence blend `|delta|/sum|delta| + 2*evidence` (replaces normalized evidence shares that let small spurious evidence capture mass), reliability weighting; 1.13% spurious displacement firings on 3,000 pure AR contexts, 99-100/100 top-1 in a 100-trial check. Context/evidence/malformed-state handling covered by tests. Remaining: real-dataset dimension labels are unavailable, so keep the synthetic protocol as regression gate (21 scenarios, 17 at 30/30, rho >= 0.9, top-2 sets >= 27/30 for opposite shifts and 30/30 for equal-magnitude changes). |
 
 | Forecasting | Anofox auto-select + AutoARIMA/Theta/Naive fallback + TimesFM 2.x Node/Web | Chronos / MOMENT / TimesFM fine-tuned | baseline measured, competitor protocol not comparable | TimesFM 2.x, Chronos, MOMENT | **P2 (baseline + calibration guard)**: rolling-origin backtest shipped (`benchmarks/forecast/`, BENCHMARK §4.29, ACCEPTANCE §1.32) on all 58 NAB series (context 256, horizon 8): 464 windows, 455 valid, 0 failures; MASE median 0.7329 (mean 1.9646), normalized CRPS 2.0666, pinball 0.9170, interval score 26.4129, width 10.2678, pooled 90% coverage 0.9113. Iteration 23 added a causal dispersion-consistency guard in `forecast/intervals.ts` (`1.2 * sigma_context * (1 + 0.15 * (h - 1))` per interval side), lowering CRPS/pinball/interval score/width from the uncapped iteration-22 baseline (2.2143 / 1.0080 / 27.9261 / 12.3927) while keeping coverage above 0.91. Remaining: per-window p10 coverage 0.75, realKnownCause coverage 0.8683, near-constant artificial series width 40.0, and no same-protocol TimesFM comparison yet. Gate: zero failures, MASE median <= 1.0, pooled coverage in [0.90, 0.96], and no regression in CRPS/pinball/interval score. Next: compare zero-shot TimesFM under the same protocol and improve small-window interval calibration. |
-| Scale / performance | **0.234 ms/point** univariate (4,277 points/s) and **0.148 ms/row** for the 3-dim fused pipeline in the CI-enforced `pnpm perf` contract; 1,823,340-byte saturated binary state with exact restore; ~0.202 ms/point on the full NAB harness (73.8 s) and TSB-AD-U direct path 4 concurrent shards in 7m42s scan wall | embedded libraries ~sub-ms | on target | — | **P0 met**: `benchmarks/perf/run.mjs` (`pnpm perf`) gate univariate <= 1.0 ms/point, 3-dim <= 1.0 ms/row, state <= 4 MiB; CI `performance` job in `_quality.yml` enforces `pnpm perf` + `pnpm bench` (BENCHMARK §4.31, ACCEPTANCE §1.34). |
+| Scale / performance | **0.227 ms/point** univariate (4,401 points/s; prior runs 0.219-0.234) and **0.145 ms/row** for the 3-dim fused pipeline in the CI-enforced `pnpm perf` contract; 1,823,340-byte saturated binary state with exact restore; ~0.202 ms/point on the full NAB harness (73.8 s) and TSB-AD-U direct path 4 concurrent shards in 7m42s scan wall | embedded libraries ~sub-ms | on target | — | **P0 met**: `benchmarks/perf/run.mjs` (`pnpm perf`) gate univariate <= 1.0 ms/point, 3-dim <= 1.0 ms/row, state <= 4 MiB; CI `performance` job in `_quality.yml` enforces `pnpm perf` + `pnpm bench` (BENCHMARK §4.31, ACCEPTANCE §1.34). |
 
 ## 5. Next-step roadmap (ordered by leverage)
 
 1. **P0 — Signal quality and product readiness (next gate: NAB Standard >= 74, Low FP >= 67, Low FN >= 78 (now 78.39), TSB raw VUS-PR >= 0.4834 while percentile VUS-PR >= 0.3114; TSB-AD-M raw VUS-PR >= 0.5568 while percentile VUS-PR >= 0.5272, keeping NAB/TSB-AD-U).**
+   - Iteration 28 (browser packaging maturity, no scoring change): moved the
+     Node-only `AnofoxForecaster` built-ins (`node:module`,
+     `node:fs/promises`) into lazy dynamic imports inside `getWasmModule()`
+     with `/* @vite-ignore */`, reset the pending promise on failure and wrap
+     errors with actionable `BrowserAnofoxForecaster` guidance; enabled tsup
+     `shims` so CJS output no longer ships a bare `import.meta.url` (which
+     previously threw at `require()` time); extended
+     `scripts/check-packages.mjs` with runtime ESM/CJS import smoke checks of
+     every declared entry point (18 core / 3 node / 3 web); added 3 real
+     Chromium tests importing the built ESM artifacts and all six subpaths
+     (`dist.browser.test.ts`); `test:browser` and CI now build first. Real
+     Chromium: 16 tests (12 core + 4 web); workspace 664 tests (core 629
+     across 53 files, node 19, web 16), core coverage 99.69 / 99.31 / 100 /
+     99.87, `pnpm perf` 0.227 ms/point / 0.145 ms/row / 1,823,340 bytes with
+     exact restore, `pnpm bench` green, package integrity clean. Recorded
+     rejected SOTA probes in BENCHMARK §4.34: frozen-warmup empirical-tail
+     anchor features and activity-rate-gated fusion (full-grid negatives) and
+     smoothed per-dimension z-residual fusion.
    - Iteration 27 (multivariate percentile calibration and coverage): fixed
      `MultivariateEnvelopeChannel.pooledGate` to use a fixed 0.5 grade weight
      (decoupled from `percentileGradeWeight`, so reweighting the reported
@@ -1591,12 +1609,15 @@ channels are eligible for acceptance.
    - Product readiness (priority for release): keep the browser/runtime axis,
      state migration, CI gates and documentation green for every accepted
      signal so the SOTA detector is releasable; current gate is 664 unit
-     tests (core 629 across 53 files, node 19, web 16), 13 real-Chromium
-     browser tests (9 core + 4 web, including end-to-end `createDetector()`
-     WASM analysis), >= 95% coverage per dimension per package (core 99.74 /
-     99.34 / 100 / 99.91; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 /
-     100 / 100), executable README example tests, 21-scenario synthetic
-     attribution benchmark and rolling-origin forecast backtest baselines.
+     tests (core 629 across 53 files, node 19, web 16), 16 real-Chromium
+     browser tests (12 core + 4 web, including built-ESM `dist/` import and
+     Node-adapter rejection tests plus end-to-end `createDetector()` WASM
+     analysis), >= 95% coverage per dimension per package (core 99.69 /
+     99.31 / 100 / 99.87; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 /
+     100 / 100), runtime ESM/CJS entry-point smoke tests in
+     `pnpm verify:packages`, executable README example tests, 21-scenario
+     synthetic attribution benchmark and rolling-origin forecast backtest
+     baselines.
    - Validate on synthetic injections (level shift, ramp, seasonal phase
      change, collective spikes), NAB and full TSB-AD-U simultaneously; reject
      any channel that fails raw-AP/VUS-PR regression gates (relaxed ACF

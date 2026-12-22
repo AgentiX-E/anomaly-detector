@@ -31,7 +31,13 @@ All three components are DI tokens — replaceable via `createDetector(config)`.
   so the wasm-bindgen `new URL(..., import.meta.url)` resolves to the real
   binary; initialization failures are wrapped with this guidance.
 - **Node.js** → `AnofoxForecaster` — loads WASM via `createRequire()` +
-  `readFile()`; injectable `loadModule`
+  `readFile()`; injectable `loadModule`. Node built-ins are loaded lazily
+  inside `getWasmModule()` (dynamic `node:module` / `node:fs/promises`
+  imports) so importing the shared `forecast` entry in a browser bundle never
+  evaluates Node-only code; invoking it in a browser rejects with an
+  actionable error pointing to `BrowserAnofoxForecaster`. CJS builds enable
+  tsup `shims` so `import.meta.url` is rewritten instead of failing at
+  require time.
 
 Detection, calibration, and utilities are pure JS with zero platform
 dependencies — tested in real Chromium.
@@ -447,13 +453,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   no module mocking of the code under test (DI seams only); README examples
   and synthetic attribution are executable tests; `test/unit/perf.test.ts`
   pins throughput budgets and bounded state growth
-- **Browser**: 13 tests in real headless Chromium (Playwright; 9 core + 4 web,
+- **Browser**: 16 tests in real headless Chromium (Playwright; 12 core + 4 web,
   including multivariate envelope/surge/pooled-evidence detection and state
   round-trip, end-to-end `createDetector()` browser WASM analysis + state
-  restore, and multivariate attribution)
+  restore, multivariate attribution, and 3 built-ESM `dist/` tests that
+  import all six subpaths and assert the Node-only `AnofoxForecaster`
+  rejection)
   covering detect + calibrate + utils + TimesFM Web adapter; Vite
   `optimizeDeps.exclude` keeps the WASM path resolvable
-- **Coverage**: core 99.74% stmts / 99.34% branch / 100% funcs / 99.91% lines
+- **Coverage**: core 99.69% stmts / 99.31% branch / 100% funcs / 99.87% lines
   (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `dispersion.ts`
   100 / 100 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100, `envelope.ts`
   99.62 / 99.03 / 100 / 100); node 97.58 / 96.19 /
@@ -466,8 +474,8 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   two-dim opposite shift ordered 30/30 with top-2 set 27/30),
   rolling-origin forecast backtest in `benchmarks/forecast/` (MASE median
   0.7329, CRPS 2.0666, pooled coverage 0.9113),
-  performance/state-size contract in `benchmarks/perf/` (0.234 ms/point
-  univariate, 0.148 ms/row for 3-dim fused pipeline, 1.82 MiB saturated
+  performance/state-size contract in `benchmarks/perf/` (0.227-0.234 ms/point
+  univariate, 0.145-0.148 ms/row for 3-dim fused pipeline, 1.82 MiB saturated
   state with exact restore) with Vitest micro-benchmarks in
   `packages/anomaly-detector-core/bench/`,
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC

@@ -54,6 +54,16 @@ This is the same configuration used by this repository's real-Chromium
 browser tests (`vitest.browser.config.ts`). Alternatively, inject a custom
 loader into `BrowserAnofoxForecaster` that supplies the WASM URL or bytes.
 
+### Node-only `AnofoxForecaster`
+
+The shared `@agentix-e/anomaly-detector-core/forecast` entry can be imported
+in browser bundles without errors: `AnofoxForecaster` loads `node:module` and
+`node:fs/promises` lazily on first use. It is a Node.js adapter only — calling
+`forecast()` in a browser rejects with an actionable error that points to
+`BrowserAnofoxForecaster`. The package ships dual ESM/CJS builds (tsup `shims`
+rewrites `import.meta.url` in CJS), and `pnpm verify:packages` runtime-imports
+every published entry point.
+
 ## Quick Start
 
 ```ts

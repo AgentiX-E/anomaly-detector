@@ -8,8 +8,8 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 664 tests (core 629 across 53 files, node 19, web 16); core 99.74 / 99.34 / 100 / 99.91 (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `dispersion.ts` 100 / 100 / 100 / 100, `envelope.ts` 99.62 / 99.03 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
-| Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 13 tests pass in headless Chromium | **PASS**: 9 core + 4 web (core adds end-to-end `createDetector()` WASM analyze + state restore and multivariate attribution; Vite optimizes `@sipemu/anofox-forecast` exclusion documented) |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 664 tests (core 629 across 53 files, node 19, web 16); core 99.69 / 99.31 / 100 / 99.87 (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `dispersion.ts` 100 / 100 / 100 / 100, `envelope.ts` 99.62 / 99.03 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100; `anofox-adapter.ts` error path is exercised against the built ESM artifact in Chromium); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 16 tests pass in headless Chromium | **PASS**: 12 core + 4 web (core runs 9 source-level tests including end-to-end `createDetector()` WASM analyze + state restore and multivariate attribution, plus 3 built-ESM `dist/` tests that import all six subpaths, run detection + state round-trip, and assert the Node-only `AnofoxForecaster` rejects with an actionable message; `test:browser` builds first so `dist/` is current; Vite `optimizeDeps.exclude` documented) |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.42 / 66.25 / 78.39 (Standard/Low FN tp 378 / fp 174 at 0.999641; Low FP tp 342 / fp 160 at 0.999719) |
 | TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4834 / VUS-ROC 0.8725 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0601; **1st of 33** entries; 217/350 pair wins); percentile VUS-PR 0.3114 / VUS-ROC 0.8477 (AUC-PR 0.2638, AUC-ROC 0.7998) |
@@ -18,7 +18,7 @@ when its automated test/benchmark passes with the numbers below.
 | Forecast backtest | `benchmarks/forecast/run.mjs` + `evaluate.py` (`docs/BENCHMARK.md` §4.29) | all 58 NAB series, zero failures, pooled 90% coverage in [0.90, 0.96], MASE median <= 1.0 | **PASS**: 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; MASE median 0.7329 (mean 1.9646), CRPS 2.0666, pinball 0.9170, interval score 26.4129, coverage pooled 0.9113 (causal dispersion guard caps model intervals) |
 | Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: the iteration-21 pooled window-statistics kNN evidence channel is scoped to the multivariate path; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and raw/calibrated self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path code-identical (all eight metrics bit-identical: raw 0.483446 / 0.872529 / 0.421789 / 0.827019, percentile 0.311446 / 0.847650 / 0.263811 / 0.799835); TSB-AD-M raw VUS-PR 0.551039 -> 0.556781, VUS-ROC 0.876541 -> 0.881976, AUC-PR 0.505617 -> 0.509203, AUC-ROC 0.842337 -> 0.846795; percentile VUS-PR 0.517736 -> 0.522964, VUS-ROC 0.865966 -> 0.871220, AUC-PR 0.485872 -> 0.488989, AUC-ROC 0.835469 -> 0.839416; iteration-23 changes only the forecast interval guard, and a fresh NAB run reproduces Standard 73.42 (raw 56.20, tp 378 / fp 174, threshold 0.999641) and calibrated self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 bit-identically; iteration-24 changes only the attribution path (dispersion-expansion evidence, BENCHMARK §4.30), and a fresh NAB run reproduces 73.42 / 66.25 / 78.39 (tp 378 / fp 174 at 0.999641, Low FP tp 342 / fp 160 at 0.999719) and the same self-metrics bit-identically while TSB-AD-M sample series score streams stay byte-identical and the variance attribution scenario rises 22/30 -> 30/30; iteration-26 likewise changes only the attribution path (median masking, context displacement evidence, additive evidence blend, BENCHMARK §4.32), reproduces the same fresh NAB 73.42 / 66.25 / 78.39 and self-metrics bit-identically, keeps TSB-AD-M sample streams byte-identical, and raises the attribution stress set to 17 single-causal/ordered scenarios at 30/30 (see §1.35); iteration-27 decouples the pooled gate and raises `percentileGradeWeight` to 0.6 (BENCHMARK §4.33, see §1.36), reproduces fresh NAB 73.42 / 66.25 / 78.39 and raw/calibrated self-metrics bit-identically, reproduces all eight full-split TSB-AD-U metrics bit-identically, keeps TSB-AD-M raw metrics bit-identical (180/180 streams max raw difference 0.0), and moves percentile VUS-PR 0.522964 -> 0.527193 (+0.004229), VUS-ROC 0.871220 -> 0.872188, AUC-PR 0.488989 -> 0.492763, AUC-ROC 0.839416 -> 0.840416 |
 | Telemanom-style point report | `benchmarks/telemanom/evaluate.py` (`docs/BENCHMARK.md` §6.1) | all 62 SMAP/MSL/SMD/PSM/SWaT series, exact point best-F1 + point-adjusted F1 for raw score and calibrated percentile, strictly causal streams reused from TSB-AD-M | **PASS**: 62 series; raw best F1 0.5848 (precision 0.6376 / recall 0.6180), PA-F1 0.9528; percentile best F1 0.5824 (0.6313 / 0.6122), PA-F1 0.9536; per-family tables in §6.1 |
-| Performance & state | `pnpm perf` (`benchmarks/perf/`, `docs/BENCHMARK.md` §4.31) | univariate <= 1.0 ms/point; 3-dim multivariate <= 1.0 ms/row; persisted state <= 4 MiB with exact restore; `pnpm bench` exits 0 | **PASS**: 0.234 ms/point (4,277 points/s), 0.148 ms/row, 1,823,340-byte state, save/restore 12.9/43.0 ms, exact restore; 3 perf unit tests; CI `performance` job enforces both commands |
+| Performance & state | `pnpm perf` (`benchmarks/perf/`, `docs/BENCHMARK.md` §4.31) | univariate <= 1.0 ms/point; 3-dim multivariate <= 1.0 ms/row; persisted state <= 4 MiB with exact restore; `pnpm bench` exits 0 | **PASS**: 0.227 ms/point (4,401 points/s), 0.145 ms/row, 1,823,340-byte state, save/restore 11.8/44.5 ms, exact restore; 3 perf unit tests; CI `performance` job enforces both commands |
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
 injected WASM `loadModule`, deterministic TimesFM `modelInstance`) exercise the
@@ -50,8 +50,8 @@ real production code paths; browser WASM loading is verified through a real
    rejected because they regressed the calibrated TSB-AD-U split).
 6. Average detection latency on the univariate scan <= 1 ms/point, enforced
    by `pnpm perf` and the CI `performance` job (Section 1.34); measured
-   0.234 ms/point on the 12,000-point fixed-seed contract stream (prior
-   runs measured 0.219-0.233 ms/point), ~0.202 ms/point on the full NAB
+   0.227 ms/point on the 12,000-point fixed-seed contract stream (prior
+   runs measured 0.219-0.234 ms/point), ~0.202 ms/point on the full NAB
    harness and ~0.073 ms/point CPU on the TSB-AD-U direct scan.
 
 **Existing tests**: `test/unit/detect/robust.test.ts`,
@@ -2387,6 +2387,63 @@ endpoints, state round-trip), `test/unit/detect/envelope.test.ts`,
 `window-stats-knn.test.ts` and `forecast/validation-predict.test.ts` /
 `forecast/anofox-singleton.test.ts`.
 
+## 1.37 Browser packaging hardening and runtime entry-point smoke tests (iteration 28)
+
+**Scientific check**
+- Root cause 1: `src/forecast/anofox-adapter.ts` evaluated
+  `import { readFile } from 'node:fs/promises'` and
+  `createRequire(import.meta.url)` at module scope. The `forecast` subpath is
+  a shared entry point, so any browser bundle importing it (for example
+  `BrowserAnofoxForecaster`) crashed while loading even though the Node
+  adapter was never instantiated. Fix: move both Node built-ins into lazy
+  dynamic imports inside `getWasmModule()` with `/* @vite-ignore */`, cache
+  the created `require`, reset `wasmInitPromise = null` on failure, and wrap
+  errors with `AnofoxForecaster requires Node.js; use
+  BrowserAnofoxForecaster in browsers. Cause: ...` (original error attached
+  as `cause`).
+- Root cause 2: the CJS build shipped literal `import.meta.url` because
+  esbuild does not rewrite it for CJS, so `require()` of
+  `dist/forecast/index.cjs` threw `SyntaxError: Cannot use 'import.meta'
+  outside a module` at runtime (ESM imports and static type checks missed
+  it). Fix: enable tsup `shims: true`, which injects `cjs_shims.js` and
+  rewrites `import.meta.url` to `importMetaUrl` in CJS output.
+- Root cause 3: `scripts/check-packages.mjs` only checked that declared files
+  existed and had the right manifest shape; it never imported them. Fix:
+  collect every `.js` / `.cjs` target from `main`, `module` and `exports`,
+  import ESM entries with `import(pathToFileURL(...))` and require CJS
+  entries with `createRequire(root/package.json)`, and fail the check when an
+  entry throws or exports zero keys.
+- Real Chromium verification: `test/browser/dist.browser.test.ts` imports the
+  built ESM `dist/index.js` and all five subpath entries
+  (`detect`, `forecast`, `calibrate`, `utils`, `visualize`) in headless
+  Chromium, executes a detection and exact state round-trip through
+  `createDetector()` with `BrowserAnofoxForecaster(false)`, and asserts that
+  `new AnofoxForecaster(false).forecast(...)` rejects with the actionable
+  Node.js message. `test:browser` now runs `pnpm build` first and both CI
+  workflows run `pnpm -r build` before installing/launching Playwright.
+
+**Criteria**
+1. Real Chromium passes 12 core tests (9 source-level + 3 built-ESM) and 4
+   web tests = 16 total; all six built entry points expose functions and
+   `classifyByLevels`/`buildSparkline` work.
+2. `AnofoxForecaster` works in Node (singleton initialisation test, model
+   selection and forecast outputs unchanged) and fails with the actionable
+   message in Chromium; no Node built-in is evaluated at import time.
+3. `pnpm verify:packages` runtime-imports 18 core / 3 node / 3 web entry
+   points (ESM + CJS) and reports `package integrity verified for 3 packages`.
+4. Regression gates unchanged: 664 unit tests (core 629 across 53 files, node
+   19, web 16), core coverage 99.69 / 99.31 / 100 / 99.87, node 97.58 /
+   96.19 / 100 / 100, web 99.20 / 99.12 / 100 / 100; lint / typecheck /
+   build clean; `pnpm perf` 0.227 ms/point, 0.145 ms/row, 1,823,340-byte
+   state, exact restore; `pnpm bench` exits 0; NAB 73.42 / 66.25 / 78.39,
+   TSB-AD-U and TSB-AD-M outputs untouched (no detection source changed).
+
+**Existing tests**: `test/browser/dist.browser.test.ts` (3 tests),
+`test/browser/detector.browser.test.ts` (9 tests),
+`test/unit/forecast/anofox-adapter.test.ts`,
+`test/unit/forecast/anofox-singleton.test.ts`, plus
+`scripts/check-packages.mjs` in CI quality and release workflows.
+
 ## 2. Incremental / streaming semantics and state persistence
 
 
@@ -2595,18 +2652,31 @@ browser attribution test.
 
 **Criteria**
 1. Real headless Chromium (Playwright) executes core detect/calibrate/utils
-   test suite: 9 tests pass, including multivariate envelope + surge +
-   pooled-evidence scoring and exact state round-trip in Chromium, plus
-   end-to-end `createDetector().analyze()` through the browser WASM
-   forecaster with state restore and multivariate attribution.
-2. Real Chromium loads web TimesFM adapter tests: 4 tests pass.
-3. Vite pre-bundling does not break the WASM asset path: browser test
+   test suite: 12 tests pass, comprising 9 source-level tests (multivariate
+   envelope + surge + pooled-evidence scoring and exact state round-trip in
+   Chromium, end-to-end `createDetector().analyze()` through the browser WASM
+   forecaster with state restore and multivariate attribution) and 3
+   built-ESM `dist/` tests that import the root and all five subpath entry
+   points (`detect`, `forecast`, `calibrate`, `utils`, `visualize`), run
+   detection + state round-trip from the built bundle, and verify that the
+   Node-only `AnofoxForecaster` rejects with an actionable message pointing to
+   `BrowserAnofoxForecaster`.
+2. Importing the shared `forecast` entry in Chromium never evaluates Node
+   built-ins: `anofox-adapter.ts` loads `node:module` and `node:fs/promises`
+   lazily inside `getWasmModule()` via dynamic imports, resets the pending
+   init promise on failure, and wraps errors with the migration guidance.
+   CJS consumers can `require` every entry: tsup `shims` rewrites
+   `import.meta.url` in CJS output (covered by `pnpm verify:packages`).
+3. Real Chromium loads web TimesFM adapter tests: 4 tests pass.
+4. Vite pre-bundling does not break the WASM asset path: browser test
    config excludes `@sipemu/anofox-forecast` and the README documents the
    same `optimizeDeps.exclude` setting for consumers.
-4. No DOM-only API leakage in Node: Node tests never load browser adapter;
+5. No DOM-only API leakage in Node: Node tests never load browser adapter;
    runtime detection is `window !== 'undefined' && document !== 'undefined'`.
-5. CI runs browser tests (`browser-test` job in `.github/workflows/ci.yml`
-   and `.github/workflows/release.yml`).
+6. `test:browser` builds the workspace first so the built-ESM tests never
+   observe stale `dist/`; CI runs browser tests (`browser-test` job in
+   `.github/workflows/ci.yml` and `.github/workflows/release.yml`) after
+   `pnpm -r build`.
 
 ## 10. Benchmark acceptance
 
@@ -2664,7 +2734,9 @@ For any scoring or algorithm change:
    match measured numbers.
 6. Publish integrity: every sub-package ships its `LICENSE` and `CHANGELOG.md`
    and every path in `files`, `main`, `module`, `types` and `exports` resolves
-   after `pnpm -r build`; `pnpm verify:packages` also packs each package with
+   after `pnpm -r build`; `pnpm verify:packages` also performs a runtime
+   import smoke test of every built ESM (`import()`) and CJS (`require()`)
+   entry point, asserting a non-empty export object, packs each package with
    `pnpm pack` and asserts the tarball manifest contains no `workspace:`
    ranges (workspace dependencies are rewritten to concrete versions by
    `pnpm publish`, which the release workflow uses). Enforced in the quality
