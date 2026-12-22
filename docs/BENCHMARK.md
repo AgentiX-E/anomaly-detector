@@ -2,8 +2,10 @@
 
 All numbers below were produced by the reproducible harnesses in
 [`benchmarks/nab/`](../benchmarks/nab/README.md),
-[`benchmarks/tsb-ad/`](../benchmarks/tsb-ad/README.md) and
-[`benchmarks/tsb-ad-m/`](../benchmarks/tsb-ad-m/README.md). NAB results use
+[`benchmarks/tsb-ad/`](../benchmarks/tsb-ad/README.md),
+[`benchmarks/tsb-ad-m/`](../benchmarks/tsb-ad-m/README.md),
+[`benchmarks/attribution/`](../benchmarks/attribution/README.md) and
+[`benchmarks/forecast/`](../benchmarks/forecast/README.md). NAB results use
 the official Numenta repository (commit `ea702d75`) and unmodified `Sweeper` /
 `config/profiles.json`; TSB-AD-U and TSB-AD-M results use the official
 350-series univariate and 180-series multivariate evaluation lists, official
@@ -311,6 +313,19 @@ AUC-PR **0.505617**, AUC-ROC **0.842337**) and percentile VUS-PR
 +0.0116 (87/180 pair wins), the GHL family rises 0.4322 -> 0.5045 (12 series
 up > 0.005, 1 down > 0.005), and the telemanom-style report moves to raw
 best F1 0.5770 / PA-F1 0.9520 and percentile best F1 0.5710 / PA-F1 0.9530.
+Iteration 22 (Section 4.28) makes no scoring change: the attribution context
+fix and state persistence affect only `attribution` outputs, the forecast
+backtest and browser WASM loader are evaluation/runtime fixes, and the
+causal cross-channel covariance/whitening and window-mean-drift probes were
+rejected. NAB (73.42 / 66.25 / 78.39; raw AP/AUC/F1best/RF1/PA-F1 0.2738 /
+0.6578 / 0.3351 / 0.2776 / 0.9392; calibrated 0.2127 / 0.6330 / 0.3022 /
+0.2239 / 0.9410), all eight TSB-AD-U metrics (raw 0.483446 / 0.872529 /
+0.421789 / 0.827019; percentile 0.311446 / 0.847650 / 0.263811 / 0.799835),
+TSB-AD-M (raw VUS-PR 0.5567812589993343 / VUS-ROC 0.8819762883110166 /
+AUC-PR 0.5092026713200539 / AUC-ROC 0.8467951079870586; percentile
+0.5229637043284072 / 0.8712196636469786 / 0.4889887898372652 /
+0.8394155894110510) and the telemanom-style report (raw best F1 0.5848 /
+PA-F1 0.9528; percentile 0.5790 / 0.9531) are unchanged bit-for-bit.
 
 ## 4. Calibration experiments
 
@@ -3227,6 +3242,104 @@ series): raw best F1 0.5770 -> **0.5848** (precision 0.6352 -> 0.6376,
 recall 0.6089 -> 0.6180), PA-F1 0.9520 -> **0.9528**; percentile best F1
 0.5710 -> **0.5790** (precision 0.6127 -> 0.6205, recall 0.6253 -> 0.6204),
 PA-F1 0.9530 -> **0.9531**.
+
+### 4.28 Attribution context fix, forecast backtest, browser WASM bundling and rejected causal covariance probes (iteration 22)
+
+**Scope.** Iteration 22 changes no anomaly-scoring code. Every univariate and
+multivariate detection path is untouched: NAB, TSB-AD-U, TSB-AD-M and the
+telemanom-style report reproduce bit-identically (see the regression-history
+paragraph above). Work covered four product-maturity items: attribution
+context correctness and configurability, a rolling-origin forecast backtest,
+a real-browser WASM loading fix, and two preregistered causal evidence probes
+that were rejected.
+
+**Attribution context bug and configuration.** `computeAttribution` passed
+`this.recentDimensionPoints.slice(0, -1)` as context while `processPoint`
+pushed the current point only after attribution ran. Because the slice
+dropped the last stored point, it discarded the most recent *previous*
+sample (an off-by-one), and the hard-coded cap of 64 points was shorter than
+the default 256-sample detection window. For sustained level shifts the
+shifted segment contaminates its own baseline: on seeded AR(1) three-dimension
+streams (400 samples, `a` shifted by `+4` for the last 30 samples) the old
+64-point context ranked `a` first in only 20/30 seeds. The fix passes the
+full stored context without slicing, raises the default cap to **256** and
+exposes it as `DetectorConfig.detector.attribution.contextSize` ->
+`TrcfDetectorConfig.attributionContextSize` (positive integer validation;
+defaults 256; partial configs merge without mutation). A 64/128/256/512 sweep
+showed 256 already matches 512; 128 and 256 both lift the 30-step shift case
+to 29/30. `getState()` now persists the bounded attribution context
+(`recentDimensionPoints`, minimal `{value, timestamp, dimensions}` records)
+and `setState()` restores it with finite-value checks, rejecting malformed
+entries and trimming to the configured size, so attribution after a state
+round-trip is identical to the live detector. State remains version 2;
+legacy states without the field restore an empty context.
+
+**Synthetic attribution benchmark.** `benchmarks/attribution/run.mjs`
+(30 trials per scenario, default context 256) streams three independent
+causal AR(1) processes through `createDetector()` and injects a known
+causal change:
+
+| Scenario | Top-1 | Mean causal share |
+|----------|------:|------------------:|
+| `point_spike_a` (`a += 10`) | 30/30 | 0.750 |
+| `point_spike_c` (`c += 8`) | 30/30 | 0.728 |
+| `two_dim_magnitude_order` (`a += 12, b += 5`) | 30/30, ordered 30/30, rho 1.000 | 0.541 |
+| `sustained_level_shift_30` (`a += 4`) | 29/30 | 0.616 |
+| `sustained_level_shift_60` (`a += 4`) | 29/30 | 0.548 |
+| `sustained_variance_30` (`a += N(0,4)`) | 22/30 | 0.518 |
+
+**Forecast backtest.** The new `benchmarks/forecast/` harness calls the
+production forecast stack (`createDetector().forecast()`, default
+`AnofoxForecaster` auto model selection and deterministic fallback chain) on
+evenly spaced rolling origins of all 58 NAB series (context 256, horizon 8,
+8 windows per eligible series; 464 windows, 455 valid, 9 skipped for zero
+naive scale, 0 failures; AutoForecaster 400 / CrostonForecaster 64). Metrics:
+MASE mean **1.9646** / median **0.7329** (`m=1` naive scale from the context
+first differences); Gaussian-approximation CRPS
+`sigma = (q90 - q10) / (2 * 1.28155)` **2.2143**; pinball (0.1/0.9) **1.0080**;
+90% interval score **27.9261**; normalized interval width **12.3927**;
+coverage pooled **0.9316** (per-horizon 0.9209–0.9407; window percentiles
+p10 0.75 / p50 1.00 / p90 1.00); per-folder coverage: artificialNoAnomaly
+0.9375, artificialWithAnomaly 0.9219, realAWSCloudwatch 0.9556,
+realAdExchange 0.9115, realKnownCause 0.8772, realTraffic 0.9308,
+realTweets 0.9453. Pooled coverage is close to the nominal 0.90 but
+per-window spread is wide (p10 = 0.75) and near-constant artificial series
+produce very large normalized widths (40.6); this is a recorded baseline, not
+a forecast-SOTA claim.
+
+**Browser WASM bundling fix.** A new real-Chromium end-to-end test of
+`createDetector().analyze()` (browser `BrowserAnofoxForecaster` path) failed
+with `TypeError: Failed to execute 'compile' on 'WebAssembly': HTTP status
+code is not ok`. Root cause: Vite pre-bundled `@sipemu/anofox-forecast` into
+`.vite/deps`, so the package's default
+`new URL('anofox_forecast_js_bg.wasm', import.meta.url)` resolved to a
+non-existent path. The Vitest browser config now sets
+`optimizeDeps.exclude: ['@sipemu/anofox-forecast']` (documented in the core
+and web READMEs for Vite consumers), and the default loader wraps
+initialization failures with an actionable message naming the required Vite
+setting. Real Chromium now passes **13 tests** (9 core including the new
+end-to-end analyze + state restore and multivariate attribution tests, 4 web)
+with 2.8 MB WASM loaded per run.
+
+**Rejected causal cross-channel covariance and window-drift probes.** Two
+candidate multivariate evidence families were evaluated on the cached raw
+score streams with a causal percentile gate:
+1. *Causal cross-channel covariance / whitening (Mahalanobis)*: causal
+   exponentially weighted standardisation (span 1024, min periods 32, clip 8)
+   followed by a causal `log1p(d^2)` z-score (span 4096, min history 64,
+   clip 12) fused as `score + w * clip(z, 0, 8) * (1 - pct)`. On an 8-series
+   probe set (Genesis, Daphnet, SMD x2, PSM, CATSv2 x2, SMAP x5, SWaT x2)
+   weights 0.1 / 0.2 / 0.4 gave mean VUS-PR deltas -0.00065 / -0.00317 /
+   -0.00852. A lag-1, 16-sample smoothing, shrinkage-0.5, window-1024 and
+   threshold grid (best `sm16_t1.0_w0.2` +0.00134 on the 8 probes) showed no
+   stable direction; the earlier full 180-series probe likewise gave
+   0.4435 / 0.4402 / 0.4298 for weights 0.1 / 0.25 / 0.5 versus 0.4425 base.
+2. *Window-mean drift evidence* (windows 8/16/64/256, max/mean pooling,
+   thresholds 0/1, weights 0.1/0.2/0.4): best mean delta -0.00064, all
+   variants non-positive or negligible.
+
+Neither probe was wired into production. The multivariate path remains the
+iteration-21 pooled window-statistics kNN fusion.
 
 ## 5. TSB-AD-U results
 

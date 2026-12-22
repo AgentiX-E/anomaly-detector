@@ -59,3 +59,22 @@ describe('createNodeDetector', () => {
     expect(r.predicted).toEqual([42, 43])
   })
 })
+
+describe('documented TimesfmConfig example', () => {
+  it('accepts the documented modelPath/executionProvider configuration', () => {
+    const detector = createNodeDetector({
+      forecaster: {
+        type: 'timesfm',
+        timesfm: {
+          modelPath: './models/timesfm-2.5-200m.onnx',
+          model: 'timesfm-2.5-200m',
+          contextWindow: 1024,
+          horizon: 64,
+          executionProvider: 'cpu',
+        },
+      },
+    })
+    expect(typeof detector.analyze).toBe('function')
+    expect(typeof detector.forecast).toBe('function')
+  })
+})

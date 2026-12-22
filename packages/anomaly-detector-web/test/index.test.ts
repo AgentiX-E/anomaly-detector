@@ -55,3 +55,22 @@ describe('createWebDetector', () => {
     expect(r.predicted).toEqual([30, 31])
   })
 })
+
+describe('documented TimesfmWebConfig example', () => {
+  it('accepts the documented modelPath/executionProvider configuration', () => {
+    const detector = createWebDetector({
+      forecaster: {
+        type: 'timesfm',
+        timesfm: {
+          modelPath: 'https://cdn.example.com/timesfm-2.5-200m.onnx',
+          model: 'timesfm-2.5-200m',
+          contextWindow: 1024,
+          horizon: 64,
+          executionProvider: 'wasm',
+        },
+      },
+    })
+    expect(typeof detector.analyze).toBe('function')
+    expect(typeof detector.forecast).toBe('function')
+  })
+})

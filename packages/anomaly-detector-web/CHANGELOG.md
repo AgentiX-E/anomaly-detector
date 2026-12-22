@@ -12,3 +12,7 @@ First public release.
   the types needed by browser callers.
 - Verified in real headless Chromium: configuration construction and instance
   isolation, the dynamic-import forecast path and the cached-engine path.
+- Default browser anofox WASM loading requires Vite
+  `optimizeDeps.exclude: ['@sipemu/anofox-forecast']` so the wasm-bindgen
+  relative URL resolves to the real binary; failures include actionable
+  guidance (also documented in the README).

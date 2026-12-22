@@ -424,6 +424,8 @@ export interface DetectorConfig {
     attribution?: {
       enabled?: boolean
       method?: 'leave-one-out'
+      /** Recent multivariate points retained as attribution context (integer >= 1, default 256). */
+      contextSize?: number
     }
     drift?: {
       enabled?: boolean

@@ -11,6 +11,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { TrcfDetector } from '../../src/detect/trcf-detector.js'
+import { createDetector } from '../../src/engine.js'
 import { ForecastGuidedCalibrator } from '../../src/calibrate/forecast-guided.js'
 import { JointConfidenceCalibrator } from '../../src/calibrate/joint.js'
 import { classifyByLevels, suppressFlapping } from '../../src/utils/index.js'
@@ -78,6 +79,51 @@ describe('Browser-compatible modules in real Chromium', () => {
     expect(state).toBeInstanceOf(Uint8Array)
     d.setState(state)
     expect(() => d.detect({ value: 50, timestamp: Date.now() }, [])).not.toThrow()
+  })
+
+  it('createDetector analyzes with the browser WASM forecaster and restores state', async () => {
+    const now = Date.now()
+    const history = Array.from({ length: 32 }, (_, i) => ({
+      value: 50 + Math.sin(i / 4) * 3,
+      timestamp: now - (32 - i) * 60_000,
+    }))
+    const detector = createDetector()
+    const result = await detector.analyze({ value: 80, timestamp: now + 60_000 }, history)
+    expect(result.calibrationMode).toBe('forecast-guided')
+    expect(result.forecasterUsed).not.toBe('none')
+    expect(result.predicted.length).toBeGreaterThan(0)
+    expect(result.predicted.every((v) => Number.isFinite(v))).toBe(true)
+    expect(result.jointConfidence).toBeGreaterThanOrEqual(0)
+    expect(result.jointConfidence).toBeLessThanOrEqual(1)
+
+    const state = detector.getState()
+    expect(state.version).toBe(2)
+    const restored = createDetector()
+    restored.setState(state)
+    const replay = await restored.analyze({ value: 81, timestamp: now + 120_000 }, history)
+    expect(replay.forecasterUsed).not.toBe('none')
+    expect(replay.jointConfidence).toBeGreaterThanOrEqual(0)
+    expect(replay.jointConfidence).toBeLessThanOrEqual(1)
+  })
+
+  it('createDetector computes multivariate attribution in browser', () => {
+    const detector = createDetector({ detector: { drift: { enabled: false } } })
+    for (let i = 0; i < 120; i++) {
+      const a = 50 + (i % 5) * 0.1
+      const b = 30 + (i % 7) * 0.1
+      detector.detect({ value: a, timestamp: i * 1000, dimensions: { a, b } }, [])
+    }
+    const result = detector.detect({
+      value: 90,
+      timestamp: 120_000,
+      dimensions: { a: 90, b: 30 },
+    }, [])
+    expect(result.attribution).toHaveLength(2)
+    const top = [...result.attribution].sort(
+      (x, y) => Math.abs(y.contribution) - Math.abs(x.contribution)
+    )[0]
+    expect(top!.dimension).toBe('a')
+    expect(top!.contribution).toBeGreaterThan(0)
   })
 
   it('multivariate envelope and surge channels run and round-trip in browser', () => {

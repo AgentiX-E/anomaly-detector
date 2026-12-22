@@ -16,7 +16,10 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
-    include: ['@sipemu/anofox-forecast'],
+    // Exclude the WASM package from pre-bundling so its
+    // `new URL('anofox_forecast_js_bg.wasm', import.meta.url)` resolves to the
+    // real binary under node_modules instead of a missing .vite/deps path.
+    exclude: ['@sipemu/anofox-forecast'],
   },
   server: {
     fs: { allow: [resolve(packageDir, '../..')] },

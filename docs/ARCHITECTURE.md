@@ -26,7 +26,10 @@ All three components are DI tokens — replaceable via `createDetector(config)`.
 
 `createDetector()` auto-detects the runtime and selects the correct forecaster:
 - **Browser** → `BrowserAnofoxForecaster` — fetches WASM via
-  `import('@sipemu/anofox-forecast')` + `init()`; injectable `loadModule`
+  `import('@sipemu/anofox-forecast')` + `init()`; injectable `loadModule`.
+  Vite consumers must set `optimizeDeps.exclude: ['@sipemu/anofox-forecast']`
+  so the wasm-bindgen `new URL(..., import.meta.url)` resolves to the real
+  binary; initialization failures are wrapped with this guidance.
 - **Node.js** → `AnofoxForecaster` — loads WASM via `createRequire()` +
   `readFile()`; injectable `loadModule`
 
@@ -372,11 +375,18 @@ prototype-novelty ensemble memory, sustained evidence ring, novelty
 percentile window, window-statistics kNN channel and stats percentile window,
 causal RLS AR residual channel and anchored dispersion-collapse channel
 window/warmup/anchor state, the multivariate `envelopeState` snapshot,
-`surgeState`, per-dimension `reliabilityStates`, plus the capped-view,
+`surgeState`, per-dimension `reliabilityStates`, the bounded multivariate
+attribution context (`recentDimensionPoints`), plus the capped-view,
 kNN-view, polynomial-view, regime-view, sustain-view, novelty-view,
 stats-kNN, stats-kNN-view, AR, AR-view, dispersion and surge configs)
 and calibration parameters with schema version checks and backward-compatible
 fallbacks.
+
+**Attribution** is leave-one-out Shapley over the causal per-dimension robust
+deviation score. It uses the full bounded multivariate context
+(`DetectorConfig.detector.attribution.contextSize`, default 256, positive
+integer) and never mutates detector state; context restoration is persisted
+in state with malformed-entry filtering and size trimming.
 
 ## Forecasting and fallback
 
@@ -386,6 +396,11 @@ and constant series (empty AutoETS output) fall through to `NaiveForecaster`.
 Intervals with mismatched length are cleared to `[]`; if every model fails the
 last error is thrown. `validateForecastInput()` rejects malformed inputs and
 normalizes timestamps.
+
+The rolling-origin backtest in `benchmarks/forecast/` measures the default
+stack on all 58 NAB series (context 256, horizon 8): MASE median 0.7329,
+normalized CRPS 2.2143, pinball 1.0080, interval score 27.9261 and pooled
+90% coverage 0.9316 over 455 valid windows (0 failures).
 
 TimesFM 2.x adapters (`@agentix-e/timesfm-node` / `@agentix-e/timesfm-web`)
 support `executionProvider` selection (`webgpu` -> `['webgpu','wasm']`,
@@ -408,18 +423,25 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 594 tests across 3 packages (core 561, node 18, web 15),
-  no module mocking of the code under test (DI seams only)
-- **Browser**: 11 tests in real headless Chromium (Playwright; 7 core + 4 web,
+- **Unit**: 627 tests across 3 packages (core 592, node 19, web 16),
+  no module mocking of the code under test (DI seams only); README examples
+  and synthetic attribution are executable tests
+- **Browser**: 13 tests in real headless Chromium (Playwright; 9 core + 4 web,
   including multivariate envelope/surge/pooled-evidence detection and state
-  round-trip)
-  covering detect + calibrate + utils + TimesFM Web adapter
+  round-trip, end-to-end `createDetector()` browser WASM analysis + state
+  restore, and multivariate attribution)
+  covering detect + calibrate + utils + TimesFM Web adapter; Vite
+  `optimizeDeps.exclude` keeps the WASM path resolvable
 - **Coverage**: core 99.66% stmts / 98.60% branch / 100% funcs / 99.85% lines
   (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `surge.ts` 100 / 100 /
   100 / 100, `envelope.ts` 99.25 / 97.74 / 100 / 100); node 97.58 / 96.19 /
   100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per
-  package); 610 unit tests (core 577, node 18, web 15)
+  package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.25 / 78.39),
+  synthetic attribution harness in `benchmarks/attribution/` (30 trials:
+  spikes 30/30, two-dim rho 1.000, 30/60-sample level shifts 29/30),
+  rolling-origin forecast backtest in `benchmarks/forecast/` (MASE median
+  0.7329, CRPS 2.2143, pooled coverage 0.9316),
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,

@@ -105,6 +105,7 @@ export function createDetector(config?: DetectorConfig): IAnomalyDetector {
     numberOfTrees: trcfConfig?.numberOfTrees ?? 30,
     normalize: trcfConfig?.normalize ?? true,
     attributionEnabled: attributionConfig?.enabled ?? true,
+    attributionContextSize: attributionConfig?.contextSize ?? 256,
     driftEnabled: driftConfig?.enabled ?? true,
     driftDetector: driftConfig?.detector ?? 'adwin',
     driftConfig: driftConfig?.config,

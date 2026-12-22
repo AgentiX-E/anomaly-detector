@@ -32,6 +32,25 @@ npm install @agentix-e/anomaly-detector-core
 
 Requires **Node.js >= 22** or a modern browser with WebAssembly support.
 
+### Browser bundling note (Vite)
+
+The browser forecaster loads the `anofox_forecast_js_bg.wasm` binary relative
+to the `@sipemu/anofox-forecast` module URL. Vite's dependency pre-bundling
+rewrites that URL to a `.vite/deps` chunk where the binary does not exist, so
+add the package to `optimizeDeps.exclude` in `vite.config.ts`:
+
+```ts
+export default defineConfig({
+  optimizeDeps: {
+    exclude: ['@sipemu/anofox-forecast'],
+  },
+})
+```
+
+This is the same configuration used by this repository's real-Chromium
+browser tests (`vitest.browser.config.ts`). Alternatively, inject a custom
+loader into `BrowserAnofoxForecaster` that supplies the WASM URL or bytes.
+
 ## Quick Start
 
 ```ts
@@ -48,10 +67,15 @@ const current = { value: 95, timestamp: Date.now() }
 
 const result = await detector.analyze(current, history)
 
-console.log(result.jointConfidence)  // 0.0–1.0
-console.log(result.attribution)      // per-dimension contribution
-console.log(result.drift)            // drift detection info
-console.log(result.calibration)      // calibration details
+console.log(result.jointConfidence)   // 0.0–1.0
+console.log(result.score)             // raw anomaly score
+console.log(result.scorePercentile)   // causal percentile in [0, 1]
+console.log(result.attribution)       // per-dimension contribution
+console.log(result.driftDetected)     // whether drift was detected
+console.log(result.driftDetails)      // optional drift details
+console.log(result.residual)          // normalised forecast residual
+console.log(result.intervalBreached)  // whether the point breached q10/q90
+console.log(result.calibrationMode)   // 'forecast-guided' | 'anomaly-guided' | 'joint'
 
 if (result.jointConfidence > 0.95) {
   // Your alert logic — library outputs confidence, you decide the threshold
@@ -64,18 +88,26 @@ if (result.jointConfidence > 0.95) {
 import { createDetector } from '@agentix-e/anomaly-detector-core'
 
 const detector = createDetector({
-  // Disable auto model selection, pin a specific forecaster
+  // Disable auto model selection and pin a specific anofox model
   forecaster: {
-    type: 'theta',
-    enableAutoSelect: false,
+    type: 'anofox',
+    anofox: {
+      autoSelect: false,
+      forceModel: 'ThetaForecaster',
+    },
   },
-  // Tune calibration weights
-  calibration: {
-    weights: { grade: 0.5, spread: 0.2, hitRate: 0.2, drift: 0.1 },
+  // Tune joint-confidence weights (mode: 'forecast-guided' by default)
+  calibrator: {
+    mode: 'joint',
+    jointWeights: { grade: 0.4, spread: 0.3, hitRate: 0.2, drift: 0.1 },
+  },
+  // Retain more (or fewer) recent points for attribution baselines
+  detector: {
+    attribution: { enabled: true, contextSize: 256 },
   },
   // Hook into analysis lifecycle
   hooks: {
-    onAnomaly: (point) => console.warn('Anomaly detected:', point),
+    onAnomaly: (result) => console.warn('Anomaly detected:', result.score),
   },
 })
 ```
@@ -93,55 +125,78 @@ const point = {
 }
 
 const result = await detector.analyze(point, history)
-// result.attribution → [{ dimension: 'cpu', contribution: 0.72 }, ...]
+// result.attribution → [{ dimension: 'cpu', contribution: 0.72, confidence: 0.6 }, ...]
+// Pass attribution: { enabled: true, contextSize: 256 } to tune the causal
+// context window used for the leave-one-out baseline means.
 ```
 
 ### Visualization Output
 
 ```ts
-import { buildChartData } from '@agentix-e/anomaly-detector-core/visualize'
-import { classifyByLevels } from '@agentix-e/anomaly-detector-core/utils'
+import { buildChartData, buildSparkline } from '@agentix-e/anomaly-detector-core/visualize'
+import { classifyByLevels, suppressFlapping } from '@agentix-e/anomaly-detector-core/utils'
 
-// Produce framework-agnostic chart data
-const chart = buildChartData(analyzedPoints)
+// Produce framework-agnostic chart data for one analyzed point + its context
+const chart = buildChartData(result, history, { metricName: 'cpu', unit: '%' })
 // chart.series, chart.annotations, chart.axes — universal format
 // Map to your preferred charting library (ECharts, Chart.js, D3, etc.)
 
-// Map jointConfidence to severity levels
-const { level } = classifyByLevels(result.jointConfidence, [
-  [0.7, 'warning'],
-  [0.9, 'critical'],
-])
+// Compact dashboard card data
+const spark = buildSparkline(result, history, 'cpu')
+
+// Map jointConfidence to caller-defined severity levels (returns string | null)
+const level = classifyByLevels(result.jointConfidence, {
+  critical: 0.9,
+  warning: 0.7,
+})
+
+// Detect alert fatigue: true when >= 3 alerts fall inside the trailing window
+const flapping = suppressFlapping(alertHistory, {
+  windowMs: 5 * 60_000,
+  maxInWindow: 3,
+})
 ```
 
 ## API Documentation
 
 ### Key Exports
 
-| Export | Kind | Description |
-|--------|------|-------------|
-| `createDetector(config?)` | function | Factory — returns an `IAnomalyDetector` instance |
-| `TrcfDetector` | class | RRCF-based streaming anomaly detector |
-| `AnofoxForecaster` | class | Node.js forecasting adapter (anofox-forecast WASM) |
-| `BrowserAnofoxForecaster` | class | Browser forecasting adapter |
-| `ForecastGuidedCalibrator` | class | Calibrates scores using forecast residuals |
-| `AnomalyGuidedCalibrator` | class | Calibrates scores using detection confidence |
-| `JointConfidenceCalibrator` | class | Bayesian fusion of detection + forecast signals |
-| `DimensionAttributor` | class | Leave-one-out Shapley attribution |
-| `DriftDetector` | class | ADWIN / KSWIN concept drift detection |
-| `AutoModelSelector` | class | Selects best forecasting model from data characteristics |
-| `buildChartData(points)` | function | Produces `ChartData` for any visualization library |
-| `buildSparkline(result)` | function | Compact sparkline for dashboard cards |
-| `classifyByLevels(confidence, levels)` | function | Maps `jointConfidence` to N-level severity |
-| `suppressFlapping(history)` | function | Detects alert fatigue patterns |
+The package root exposes the factory and all public types. Detector,
+forecaster, calibrator, utility and visualization classes are available from
+their subpath entry points (or are re-exported by the platform packages):
+
+| Export | Module | Kind | Description |
+|--------|--------|------|-------------|
+| `createDetector(config?)` | root | function | Factory — returns an `IAnomalyDetector` instance |
+| `TrcfDetector` | `detect` | class | RRCF + causal robust streaming detector |
+| `RobustResidualDetector` | `detect` | class | Per-series causal robust residual detector |
+| `DimensionAttributor` | `detect` | class | Leave-one-out Shapley attribution |
+| `DriftDetector` | `detect` | class | ADWIN / KSWIN concept drift detection |
+| `MultivariateEnvelopeChannel` | `detect` | class | Causal multivariate envelope + percentile channel |
+| `MultivariateSurgeChannel` | `detect` | class | Causal multivariate surge-evidence channel |
+| `PooledWindowStatsKnnChannel` | `detect` | class | Causal pooled window-statistics kNN channel |
+| `AnofoxForecaster` | `forecast` | class | Node.js forecasting adapter (anofox-forecast WASM) |
+| `BrowserAnofoxForecaster` | `forecast` | class | Browser forecasting adapter |
+| `AutoModelSelector` | `forecast` | class | Selects the forecasting model from data characteristics |
+| `predictWithFallback` | `forecast` | function | Runs a model with the deterministic fallback chain |
+| `ForecastGuidedCalibrator` | `calibrate` | class | Calibrates scores using forecast residuals |
+| `AnomalyGuidedCalibrator` | `calibrate` | class | Calibrates scores using detection confidence |
+| `JointConfidenceCalibrator` | `calibrate` | class | Weighted fusion of grade, residual, hit rate and drift |
+| `buildChartData(point, context, opts?)` | `visualize` | function | Produces `ChartData` for any visualization library |
+| `buildSparkline(point, context, metricName?)` | `visualize` | function | Compact sparkline for dashboard cards |
+| `classifyByLevels(confidence, levels)` | `utils` | function | Maps `jointConfidence` to a named severity or `null` |
+| `suppressFlapping(history, options)` | `utils` | function | Detects alert fatigue patterns |
 
 ### Subpath Exports
 
 ```
-@agentix-e/anomaly-detector-core          → createDetector, types
-@agentix-e/anomaly-detector-core/detect   → TrcfDetector, RobustResidualDetector, DimensionAttributor, DriftDetector
-@agentix-e/anomaly-detector-core/forecast → AnofoxForecaster, AutoModelSelector
-@agentix-e/anomaly-detector-core/calibrate → 3 calibrator implementations
+@agentix-e/anomaly-detector-core          → createDetector, public types
+@agentix-e/anomaly-detector-core/detect   → TrcfDetector, RobustResidualDetector, DimensionAttributor,
+                                             DriftDetector, all causal channels and config normalizers
+@agentix-e/anomaly-detector-core/forecast → AnofoxForecaster, BrowserAnofoxForecaster, AutoModelSelector,
+                                             predictWithFallback, validateForecastInput
+@agentix-e/anomaly-detector-core/calibrate → ForecastGuidedCalibrator, AnomalyGuidedCalibrator,
+                                             JointConfidenceCalibrator, evaluateResidual, residualEvidence
 @agentix-e/anomaly-detector-core/utils    → classifyByLevels, suppressFlapping
 @agentix-e/anomaly-detector-core/visualize → buildChartData, buildSparkline
 ```
@@ -161,7 +216,7 @@ interface IDetector {
 }
 
 interface IForecaster {
-  forecast(context: DataPoint[], horizon?: number): Promise<ForecastResult>
+  forecast(context: DataPoint[], horizon: number): Promise<ForecastResult>
 }
 
 interface ICalibrator {

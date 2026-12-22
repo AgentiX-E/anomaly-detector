@@ -17,7 +17,18 @@ export type WasmModuleLoader = () => Promise<Record<string, unknown>>
 
 async function defaultWasmLoader(): Promise<Record<string, unknown>> {
   const mod = await import('@sipemu/anofox-forecast') as unknown as Record<string, unknown>
-  await (mod.default as () => Promise<void>)()
+  try {
+    await (mod.default as () => Promise<void>)()
+  } catch (error) {
+    const cause = String(error)
+    throw new Error(
+      'Failed to initialize the browser anofox-forecast WASM module. ' +
+      'If you use Vite, add optimizeDeps.exclude: ["@sipemu/anofox-forecast"] so the ' +
+      'WASM binary is served from node_modules instead of a pre-bundled chunk, ' +
+      'or inject a custom loader into BrowserAnofoxForecaster. Cause: ' + cause,
+      { cause: error }
+    )
+  }
   return mod
 }
 

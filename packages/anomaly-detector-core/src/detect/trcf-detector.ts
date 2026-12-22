@@ -54,6 +54,11 @@ export interface TrcfDetectorConfig {
   numberOfTrees: number
   normalize: boolean
   attributionEnabled: boolean
+  /**
+   * Number of recent multivariate points retained as the causal attribution
+   * context for leave-one-out dimension means (integer >= 1, default 256).
+   */
+  attributionContextSize: number
   driftEnabled: boolean
   driftDetector: 'adwin' | 'kswin'
   driftConfig?: Partial<DriftConfig>
@@ -75,6 +80,7 @@ const DEFAULT_CONFIG: TrcfDetectorConfig = {
   numberOfTrees: 30,
   normalize: true,
   attributionEnabled: true,
+  attributionContextSize: 256,
   driftEnabled: true,
   driftDetector: 'adwin',
   robust: true,
@@ -95,6 +101,8 @@ interface SerializedState {
   pooledStatsKnnState?: Partial<PooledWindowStatsKnnState> | null
   scoreHistory?: number[]
   lastProcessedTimestamp?: number | null
+  /** Bounded multivariate attribution context (most recent points last). */
+  recentDimensionPoints?: DataPoint[]
 }
 
 function validateConfig(config: TrcfDetectorConfig): void {
@@ -109,6 +117,9 @@ function validateConfig(config: TrcfDetectorConfig): void {
   }
   if (config.driftDetector !== 'adwin' && config.driftDetector !== 'kswin') {
     throw new RangeError('driftDetector must be "adwin" or "kswin"')
+  }
+  if (!Number.isInteger(config.attributionContextSize) || config.attributionContextSize < 1) {
+    throw new RangeError('attributionContextSize must be a positive integer')
   }
 }
 
@@ -170,6 +181,11 @@ export class TrcfDetector implements IDetector {
       pooledStatsKnnState: this.pooledStatsKnn.getState(),
       scoreHistory: this.scoreHistory.values(),
       lastProcessedTimestamp: this.lastProcessedTimestamp,
+      recentDimensionPoints: this.recentDimensionPoints.map((point) => ({
+        value: point.value,
+        timestamp: point.timestamp,
+        dimensions: point.dimensions,
+      })),
     }
     return new TextEncoder().encode(JSON.stringify(state))
   }
@@ -234,7 +250,20 @@ export class TrcfDetector implements IDetector {
     this.scoreHistory.reset()
     for (const score of parsed.scoreHistory ?? []) this.scoreHistory.push(score)
     this.lastProcessedTimestamp = parsed.lastProcessedTimestamp ?? null
-    this.recentDimensionPoints = []
+    const restoredContext: DataPoint[] = []
+    if (Array.isArray(parsed.recentDimensionPoints)) {
+      for (const item of parsed.recentDimensionPoints) {
+        if (!item || typeof item !== 'object') continue
+        if (!Number.isFinite(item.value) || !Number.isFinite(item.timestamp)) continue
+        restoredContext.push({
+          value: item.value,
+          timestamp: item.timestamp,
+          dimensions: item.dimensions,
+        })
+        if (restoredContext.length > this.config.attributionContextSize) restoredContext.shift()
+      }
+    }
+    this.recentDimensionPoints = restoredContext
   }
 
   reset(): void {
@@ -349,7 +378,8 @@ export class TrcfDetector implements IDetector {
 
     if (this.isMultivariate) {
       this.recentDimensionPoints.push(point)
-      if (this.recentDimensionPoints.length > 64) this.recentDimensionPoints.shift()
+      const contextSize = this.config.attributionContextSize
+      while (this.recentDimensionPoints.length > contextSize) this.recentDimensionPoints.shift()
     }
 
     this.lastProcessedTimestamp = Number.isFinite(point.timestamp)
@@ -523,7 +553,7 @@ export class TrcfDetector implements IDetector {
     inputArray: number[]
   ): DimensionAttribution[] {
     if (!this.attributor || !this.isMultivariate) return []
-    const context = this.recentDimensionPoints.slice(0, -1)
+    const context = this.recentDimensionPoints
     // Stateless score over rolling robust deviations; masking a dimension
     // therefore cannot mutate the RRCF forest or any online statistics.
     const scoreFn = (values: number[]): number => {

@@ -10,12 +10,17 @@
 ## Overview
 
 `@agentix-e/anomaly-detector-node` is the Node.js platform entry for the
-anomaly-detector ecosystem. It re-exports everything from
-`@agentix-e/anomaly-detector-core` and adds optional TimesFM support —
-Google Research's foundation model for zero-shot time-series forecasting.
+anomaly-detector ecosystem. It re-exports `createDetector` and all public
+core types from `@agentix-e/anomaly-detector-core` and adds optional TimesFM
+support — Google Research's foundation model for zero-shot time-series
+forecasting.
 
-TimesFM is **opt-in**: the adapter uses dynamic `import()` and gracefully
-falls back to anofox-forecast if `@agentix-e/timesfm-node` is not installed.
+TimesFM is **opt-in**: `createNodeDetector()` without a TimesFM forecaster
+uses the default anofox-forecast WASM backend. When `forecaster.type` is
+`'timesfm'`, the adapter is wired through `forecaster.adapter` and lazily
+loads `@agentix-e/timesfm-node` on the first forecast; if the package or a
+`modelPath` is missing, the call rejects with installation instructions
+rather than silently changing the forecasting backend.
 
 ## Installation
 
@@ -40,10 +45,12 @@ import { createNodeDetector } from '@agentix-e/anomaly-detector-node'
 
 const detector = createNodeDetector()
 
-const result = await detector.analyze(
-  { value: 95, timestamp: Date.now() },
-  [{ value: 50, timestamp: Date.now() - 60000 }]
-)
+const now = Date.now()
+const history = [
+  { value: 50, timestamp: now - 120_000 },
+  { value: 51, timestamp: now - 60_000 },
+]
+const result = await detector.analyze({ value: 95, timestamp: now }, history)
 
 console.log(result.jointConfidence)
 ```
@@ -58,14 +65,13 @@ npm install @agentix-e/timesfm-node
 import { createNodeDetector, type TimesfmConfig } from '@agentix-e/anomaly-detector-node'
 
 const timesfmConfig: TimesfmConfig = {
-  modelPath: './timesfm-2.0.onnx',
-  // Proxy support for model download
-  proxy: {
-    host: 'proxy.example.com',
-    port: 8080,
-    username: 'user',  // optional
-    password: 'pass',  // optional
-  },
+  modelPath: './models/timesfm-2.5-200m.onnx',
+  model: 'timesfm-2.5-200m',   // default
+  contextWindow: 1024,          // default
+  horizon: 64,                  // default compiled horizon
+  executionProvider: 'cpu',     // 'cpu' | 'cuda' | 'dml'
+  // Optional dependency-injection seams for custom hosts / tests:
+  // modelInstance: customModel, loadModule: (pkg) => import(pkg),
 }
 
 const detector = createNodeDetector({
@@ -78,13 +84,18 @@ const detector = createNodeDetector({
 const result = await detector.analyze(current, history)
 ```
 
-If TimesFM is requested but `@agentix-e/timesfm-node` is not installed,
-the detector logs a warning and falls back to anofox-forecast.
+If TimesFM is requested but `@agentix-e/timesfm-node` is not installed (or
+no model path is configured), `forecast()` and `analyze()` reject with a
+descriptive error that includes the install command. To use the default
+backend instead, omit `forecaster.type: 'timesfm'` or call
+`createNodeDetector()` with no TimesFM configuration.
 
 ## API Documentation
 
-📚 **All core types and functions are re-exported from `@agentix-e/anomaly-detector-core`**.
-See the [core README](../anomaly-detector-core/README.md) for the full API reference.
+📚 **`createDetector` and all public core types are re-exported from `@agentix-e/anomaly-detector-core`**.
+Classes such as `TrcfDetector` and the calibrators live in the core package's
+subpath entry points. See the [core README](../anomaly-detector-core/README.md)
+for the full API reference.
 
 ### Key Exports
 
@@ -92,7 +103,7 @@ See the [core README](../anomaly-detector-core/README.md) for the full API refer
 |--------|------|-------------|
 | `createNodeDetector(config?)` | function | Creates a detector with TimesFM support (opt-in, graceful fallback) |
 | `TimesfmNodeAdapter` | class | Node.js TimesFM adapter — wraps `@agentix-e/timesfm-node` |
-| `TimesfmConfig` | type | Configuration for TimesFM (modelPath, proxy, device) |
+| `TimesfmConfig` | type | Configuration for TimesFM (`modelPath`, `executionProvider`, `contextWindow`, `horizon`, DI seams) |
 | `createDetector` | function | Re-exported from core — zero-config shortcut |
 | `IAnomalyDetector` | interface | Detector interface (re-exported) |
 | `DetectorConfig` | type | Full configuration type (re-exported) |

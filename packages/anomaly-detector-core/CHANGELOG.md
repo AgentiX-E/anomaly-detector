@@ -23,7 +23,9 @@ First public release.
   `sustainStrength=0.4`), volatility-CUSUM / slow-baseline excess /
   dispersion-expansion surge channel, a causal pooled window-statistics
   kNN evidence channel (`PooledWindowStatsKnnChannel`, gated by the baseline
-  percentile), and leave-one-out Shapley attribution.
+  percentile), and leave-one-out Shapley attribution over a bounded causal
+  context (`detector.attribution.contextSize`, default 256, persisted in
+  state).
 - Concept drift detection (ADWIN / KSWIN) with adaptive threshold adjustment.
 
 ### Forecasting and calibration
@@ -39,5 +41,7 @@ First public release.
   serialization and restore, dual ESM/CJS builds with type declarations.
 - Benchmarks: NAB Standard 73.42, TSB-AD-U raw VUS-PR 0.4834 (1st of 33
   published entries), TSB-AD-M raw VUS-PR 0.5568 (1st of 32 published
-  entries; causal percentile 0.5230). See the repository `docs/BENCHMARK.md`
-  for full tables.
+  entries; causal percentile 0.5230), synthetic attribution benchmark
+  (`benchmarks/attribution/`) and rolling-origin forecast backtest
+  (`benchmarks/forecast/`: MASE median 0.7329, pooled 90% coverage 0.9316).
+  See the repository `docs/BENCHMARK.md` for full tables.
