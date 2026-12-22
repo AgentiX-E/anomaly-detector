@@ -186,6 +186,7 @@ export class DispersionShiftChannel {
   private earlyAnchorScale = 0
   private count = 0
   private lastZ = 0
+  private lastStd = 0
 
   constructor(input?: DispersionShiftConfigInput) {
     this.config = normalizeDispersionConfig(input)
@@ -223,7 +224,8 @@ export class DispersionShiftChannel {
       }
       const mean = sum / length
       const variance = Math.max(0, sumSq / length - mean * mean)
-      const logStd = Math.log(Math.sqrt(variance) + STD_FLOOR)
+      this.lastStd = Math.sqrt(variance)
+      const logStd = Math.log(this.lastStd + STD_FLOOR)
       if (this.count <= this.config.warmupSize) {
         this.warmupLogStds.push(logStd)
         const early = earlyAnchorPlan(this.config)
@@ -284,6 +286,15 @@ export class DispersionShiftChannel {
     return z
   }
 
+  /**
+   * Population standard deviation of the most recent raw window (0 until the
+   * ring is full). Used by attribution to measure short-window dispersion
+   * expansion against the long robust scale.
+   */
+  recentStdDev(): number {
+    return this.lastStd
+  }
+
   /** Clear anchor, raw ring and held score. */
   reset(): void {
     this.ring = new Array<number>(this.config.windowLength).fill(0)
@@ -298,6 +309,7 @@ export class DispersionShiftChannel {
     this.earlyAnchorScale = 0
     this.count = 0
     this.lastZ = 0
+    this.lastStd = 0
   }
 
   /** Serialisable snapshot of the channel state. */
@@ -344,6 +356,7 @@ export class DispersionShiftChannel {
     this.earlyAnchorScale = 0
     this.count = 0
     this.lastZ = 0
+    this.lastStd = 0
     if (typeof state.count === 'number' && Number.isFinite(state.count) && state.count >= 0) {
       this.count = Math.trunc(state.count)
     }
@@ -365,6 +378,17 @@ export class DispersionShiftChannel {
     if (this.count < window.length) this.count = window.length
     for (let i = 0; i < window.length; i++) this.ring[i] = window[i]!
     this.filled = window.length
+    if (this.filled === config.windowLength) {
+      let sum = 0
+      let sumSq = 0
+      for (let i = 0; i < this.filled; i++) {
+        const value = this.ring[i]!
+        sum += value
+        sumSq += value * value
+      }
+      const mean = sum / this.filled
+      this.lastStd = Math.sqrt(Math.max(0, sumSq / this.filled - mean * mean))
+    }
     const capacity = Math.max(0, config.warmupSize - config.windowLength + 1)
     if (Array.isArray(state.warmupLogStds)) {
       const values: number[] = []

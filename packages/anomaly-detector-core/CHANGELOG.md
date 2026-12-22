@@ -25,7 +25,9 @@ First public release.
   kNN evidence channel (`PooledWindowStatsKnnChannel`, gated by the baseline
   percentile), and leave-one-out Shapley attribution over a bounded causal
   context (`detector.attribution.contextSize`, default 256, persisted in
-  state).
+  state) with causal dispersion-expansion evidence for sustained variance
+  shifts (`DispersionShiftChannel.recentStdDev`,
+  `RobustResidualDetector.dispersionExpansion`).
 - Concept drift detection (ADWIN / KSWIN) with adaptive threshold adjustment.
 
 ### Forecasting and calibration

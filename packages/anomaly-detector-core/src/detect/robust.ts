@@ -873,6 +873,21 @@ export class RobustResidualDetector {
   }
 
   /**
+   * Stateless short-vs-long dispersion expansion evidence for attribution:
+   * excess of the recent raw window standard deviation over the point-window
+   * robust scale, above a 1.5x ratio floor. Sustained variance expansions are
+   * visible here even when the current point deviation is unremarkable.
+   */
+  dispersionExpansion(): number {
+    if (this.pointWindow.size < this.config.minHistory) return 0
+    const shortStd = this.dispersionChannel.recentStdDev()
+    if (!(shortStd > 0)) return 0
+    const longScale = this.pointWindow.robustScale()
+    if (!(longScale > 0)) return 0
+    return Math.max(0, shortStd / longScale - 1.5)
+  }
+
+  /**
    * Stateless point deviation z-score against the current historical window.
    * Used by attribution to score hypothetical inputs without mutating state.
    */

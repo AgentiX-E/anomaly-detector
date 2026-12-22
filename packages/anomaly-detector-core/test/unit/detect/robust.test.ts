@@ -197,6 +197,28 @@ describe('RobustResidualDetector', () => {
     expect(det.deviationZ(Number.NaN)).toBe(0)
   })
 
+  it('computes dispersion expansion evidence from short vs long scale', () => {
+    const fresh = new RobustResidualDetector({ windowSize: 256, minHistory: 8, seasonalPeriod: 0 })
+    expect(fresh.dispersionExpansion()).toBe(0)
+
+    const early = new RobustResidualDetector({ windowSize: 256, minHistory: 40, seasonalPeriod: 0 })
+    for (let i = 0; i < 32; i++) early.update(i % 2 === 0 ? 0 : 10, i)
+    // Short window is full with non-zero deviation but history requirement is not met.
+    expect(early.dispersionExpansion()).toBe(0)
+
+    const steady = new RobustResidualDetector({ windowSize: 256, minHistory: 8, seasonalPeriod: 0 })
+    for (let i = 0; i < 150; i++) steady.update(i % 2, i)
+    // Ratio shortStd / longScale is below the 1.5x floor.
+    expect(steady.dispersionExpansion()).toBe(0)
+    for (let i = 150; i < 182; i++) steady.update(i % 2 === 0 ? 10 : -10, i)
+    const expansion = steady.dispersionExpansion()
+    expect(expansion).toBeGreaterThan(1)
+
+    const constant = new RobustResidualDetector({ windowSize: 256, minHistory: 8, seasonalPeriod: 0 })
+    for (let i = 0; i < 80; i++) constant.update(3, i)
+    expect(constant.dispersionExpansion()).toBe(0)
+  })
+
   it('detects seasonal residuals using explicit period and timestamp phases', () => {
     const det = new RobustResidualDetector({ windowSize: 128, minHistory: 4, seasonalPeriod: 4 })
     // Repeat a clear seasonal cycle several times.

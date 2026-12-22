@@ -567,12 +567,21 @@ export class TrcfDetector implements IDetector {
       return score
     }
     const baseline = scoreFn(inputArray)
+    const evidence = this.dimensionNames.map((name) => {
+      const det = this.robustByDimension.get(name)
+      if (!det) return 0
+      const expansion = det.dispersionExpansion()
+      if (expansion <= 0) return 0
+      const reliability = this.reliabilityByDimension.get(name)
+      return reliability ? expansion * reliability.weight() : expansion
+    })
     return this.attributor.compute(
       point,
       context,
       inputArray,
       baseline,
-      (arr) => scoreFn(arr)
+      (arr) => scoreFn(arr),
+      evidence
     )
   }
 }

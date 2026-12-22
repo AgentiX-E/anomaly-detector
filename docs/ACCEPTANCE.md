@@ -8,15 +8,15 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 634 tests (core 599, node 19, web 16); core 99.66 / 98.61 / 100 / 99.85 (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `envelope.ts` 99.25 / 97.74 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 642 tests (core 607, node 19, web 16); core 99.63 / 98.57 / 100 / 99.85 (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `envelope.ts` 99.25 / 97.74 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 13 tests pass in headless Chromium | **PASS**: 9 core + 4 web (core adds end-to-end `createDetector()` WASM analyze + state restore and multivariate attribution; Vite optimizes `@sipemu/anofox-forecast` exclusion documented) |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.42 / 66.25 / 78.39 (Standard/Low FN tp 378 / fp 174 at 0.999641; Low FP tp 342 / fp 160 at 0.999719) |
 | TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4834 / VUS-ROC 0.8725 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0601; **1st of 33** entries; 217/350 pair wins); percentile VUS-PR 0.3114 / VUS-ROC 0.8477 (AUC-PR 0.2638, AUC-ROC 0.7998) |
 | TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.5567812589993343 / VUS-ROC 0.8819762883110166 (AUC-PR 0.5092026713200539 / AUC-ROC 0.8467951079870586); percentile VUS-PR 0.5229637043284072 / VUS-ROC 0.8712196636469786 (AUC-PR 0.4889887898372652 / AUC-ROC 0.8394155894110510); **1st of 32** published entries on raw score, ahead of CHARM_kNN 0.5394 (+0.0173; 87/180), AxonAD 0.4954 (+0.0614; 96/180), CHARM_ZS 0.4589 (+0.0979; 96/180), StreamVAE 0.4353 (+0.1215; 102/180), xLSTMAD 0.3923 (136/180), TSPulse FT 0.3866 (139/180) and all 23 pinned baselines (best CNN 0.3130, +0.2438; at least 141/180 pair wins (PCA)); calibrated percentile exceeds every published raw entry except CHARM_kNN; MSL family raw 0.6507 -> 0.6867 (+0.0360), MITDB 0.1577 -> 0.1767 (+0.0190), SMAP 0.6355 -> 0.6451 (+0.0096); 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
-| Attribution (synthetic) | `benchmarks/attribution/run.mjs` (`docs/BENCHMARK.md` §4.28) | point spikes 30/30 top-1, two-dim order 30/30 with rho > 0.999, sustained level shifts >= 29/30, context size validated and state round-trip identical | **PASS**: 30 trials per scenario at default context 256: spikes 30/30 and 30/30, two-dim ordered 30/30 rho 1.000, shift 30/60 29/30 and 29/30, variance 22/30 |
+| Attribution (synthetic) | `benchmarks/attribution/run.mjs` (`docs/BENCHMARK.md` §4.28, §4.30) | point spikes 30/30 top-1, two-dim order 30/30 with rho > 0.999, sustained level shifts >= 29/30, 30-sample variance 30/30, context size validated and state round-trip identical | **PASS**: 30 trials per scenario at default context 256: spikes 30/30 and 30/30, two-dim ordered 30/30 rho 1.000, shift 30/60 29/30 and 29/30, variance 30/30 (dispersion-expansion evidence) |
 | Forecast backtest | `benchmarks/forecast/run.mjs` + `evaluate.py` (`docs/BENCHMARK.md` §4.29) | all 58 NAB series, zero failures, pooled 90% coverage in [0.90, 0.96], MASE median <= 1.0 | **PASS**: 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; MASE median 0.7329 (mean 1.9646), CRPS 2.0666, pinball 0.9170, interval score 26.4129, coverage pooled 0.9113 (causal dispersion guard caps model intervals) |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: the iteration-21 pooled window-statistics kNN evidence channel is scoped to the multivariate path; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and raw/calibrated self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path code-identical (all eight metrics bit-identical: raw 0.483446 / 0.872529 / 0.421789 / 0.827019, percentile 0.311446 / 0.847650 / 0.263811 / 0.799835); TSB-AD-M raw VUS-PR 0.551039 -> 0.556781, VUS-ROC 0.876541 -> 0.881976, AUC-PR 0.505617 -> 0.509203, AUC-ROC 0.842337 -> 0.846795; percentile VUS-PR 0.517736 -> 0.522964, VUS-ROC 0.865966 -> 0.871220, AUC-PR 0.485872 -> 0.488989, AUC-ROC 0.835469 -> 0.839416; iteration-23 changes only the forecast interval guard, and a fresh NAB run reproduces Standard 73.42 (raw 56.20, tp 378 / fp 174, threshold 0.999641) and calibrated self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 bit-identically |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: the iteration-21 pooled window-statistics kNN evidence channel is scoped to the multivariate path; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and raw/calibrated self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path code-identical (all eight metrics bit-identical: raw 0.483446 / 0.872529 / 0.421789 / 0.827019, percentile 0.311446 / 0.847650 / 0.263811 / 0.799835); TSB-AD-M raw VUS-PR 0.551039 -> 0.556781, VUS-ROC 0.876541 -> 0.881976, AUC-PR 0.505617 -> 0.509203, AUC-ROC 0.842337 -> 0.846795; percentile VUS-PR 0.517736 -> 0.522964, VUS-ROC 0.865966 -> 0.871220, AUC-PR 0.485872 -> 0.488989, AUC-ROC 0.835469 -> 0.839416; iteration-23 changes only the forecast interval guard, and a fresh NAB run reproduces Standard 73.42 (raw 56.20, tp 378 / fp 174, threshold 0.999641) and calibrated self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 bit-identically; iteration-24 changes only the attribution path (dispersion-expansion evidence, BENCHMARK §4.30), and a fresh NAB run reproduces 73.42 / 66.25 / 78.39 (tp 378 / fp 174 at 0.999641, Low FP tp 342 / fp 160 at 0.999719) and the same self-metrics bit-identically while TSB-AD-M sample series score streams stay byte-identical and the variance attribution scenario rises 22/30 -> 30/30 |
 | Telemanom-style point report | `benchmarks/telemanom/evaluate.py` (`docs/BENCHMARK.md` §6.1) | all 62 SMAP/MSL/SMD/PSM/SWaT series, exact point best-F1 + point-adjusted F1 for raw score and calibrated percentile, strictly causal streams reused from TSB-AD-M | **PASS**: 62 series; raw best F1 0.5848 (precision 0.6376 / recall 0.6180), PA-F1 0.9528; percentile best F1 0.5790 (0.6205 / 0.6204), PA-F1 0.9531; per-family tables in §6.1 |
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -2081,14 +2081,20 @@ non-finite handling, detector wiring/state round-trip).
    entries restore safely (invalid entries skipped, oversize trimmed).
 4. Synthetic benchmark keeps top-1 30/30 on point spikes, ordered 30/30 and
    rho >= 0.999 on the two-dimension case, >= 29/30 on 30/60-sample level
-   shifts and >= 22/30 on 30-sample variance expansion. Scoring paths remain
-   untouched (NAB/TSB-AD-U/TSB-AD-M bit-identical).
+   shifts and 30/30 on 30-sample variance expansion (dispersion-expansion
+   evidence, Section 1.33). Scoring paths remain untouched (NAB/TSB-AD-U/
+   TSB-AD-M bit-identical).
 
 **Existing tests**: `test/unit/detect/attribution-synthetic.test.ts` (10
 tests: 4 synthetic truth scenarios, default/config validation, full-context
 mean, bounded context, state round-trip, malformed/oversize restore),
-`test/unit/detect/attribution*.test.ts`, and the real-Chromium multivariate
-attribution browser test.
+`test/unit/detect/attribution*.test.ts` (including evidence blending, invalid
+evidence entries, short evidence arrays, negative-delta sign and zero-baseline
+confidence), `test/unit/detect/dispersion.test.ts` (`recentStdDev` update,
+non-finite hold, reset and full-window snapshot restore),
+`test/unit/detect/robust.test.ts` (`dispersionExpansion` history gate,
+1.5x floor, expansion and constant-series cases), and the real-Chromium
+multivariate attribution browser test.
 
 ## 1.32 Rolling-origin forecast backtest (iterations 22-23)
 
@@ -2140,6 +2146,50 @@ attribution browser test.
 `test/unit/forecast/browser-default-loader.test.ts`,
 `test/unit/forecast/browser-loader-error.test.ts`,
 `test/unit/readme-examples.test.ts`, and real-Chromium end-to-end tests.
+
+## 1.33 Dispersion-expansion attribution evidence (iteration 24)
+
+**Scientific check**
+- On the variance scenario the adaptive point-window robust scale widens
+  after 30 points of injected extra dispersion, so the current-point
+  `deviationZ` on the expanded dimension disappears (0.0-1.4 on failing
+  seeds) and pure leave-one-out deltas ranked it first in only 22/30 trials.
+- The trailing 32-sample raw population standard deviation is still available
+  causally. `DispersionShiftChannel.recentStdDev()` exposes it (0 until full,
+  held on non-finite updates, reset on `reset()`, recomputed on full-window
+  `setState()`); `RobustResidualDetector.dispersionExpansion()` returns
+  `max(0, recentStdDev / pointWindow.robustScale() - 1.5)` once
+  `pointWindow.size >= minHistory` with positive scales;
+  `TrcfDetector.computeAttribution()` weights it by
+  `DimensionReliability.weight()` and passes it to
+  `DimensionAttributor.compute(..., evidence?)`.
+- `DimensionAttributor` ignores non-positive/non-finite/absent evidence; when
+  the cleaned evidence sum is zero it returns the unchanged delta-only path.
+  Otherwise magnitude is `|delta| / sum|delta| + evidence / sum(evidence)`,
+  sign follows the delta, contributions are divided by total magnitude, and
+  confidence stays `|delta| / baseline`.
+
+**Criteria**
+1. Variance attribution is 30/30 top-1 (was 22/30) with causal share >= 0.75
+   and no decline in spikes, two-dimension order/rho or level shifts:
+   spikes 30/30 and 30/30 (shares 0.871 / 0.836), two-dim 30/30 ordered
+   30/30 rho 1.000 (share 0.761), level shifts 29/30 and 29/30 (shares 0.624
+   / 0.548).
+2. Evidence blending preserves `|contribution|` sum = 1, preserves negative
+   delta signs, keeps `confidence` in [0, 1] and returns the exact delta-only
+   result when evidence is absent, empty or invalid.
+3. `dispersionExpansion` returns 0 before `minHistory`, when the recent ring
+   is incomplete/zero, when the long scale is zero, or below the 1.5x ratio;
+   the evidence affects attribution only and leaves detection scoring
+   bit-identical (NAB 73.42 / 66.25 / 78.39, self-metrics unchanged; TSB-AD-M
+   sample series byte-identical; full unit suite 607 core tests, coverage
+   >= 95% per dimension; 9 core browser tests pass).
+
+**Existing tests**: `test/unit/detect/dispersion.test.ts` (`recentStdDev`),
+`test/unit/detect/robust.test.ts` (`dispersionExpansion`),
+`test/unit/detect/attribution.test.ts` (evidence blending and edge cases),
+`test/unit/detect/attribution-synthetic.test.ts` (variance scenario), and
+`benchmarks/attribution/run.mjs`.
 
 ## 2. Incremental / streaming semantics and state persistence
 
@@ -2269,12 +2319,13 @@ state persistence/legacy), `trcf-extra.test.ts`, `engine.test.ts`
 4. Attribution disabled -> `[]` and no attribution overhead.
 5. Attribution context is configurable (`detector.attribution.contextSize`,
    default 256, positive integer) and uses the full stored context; state
-   round-trip preserves the context; synthetic ground-truth benchmark meets
-   the thresholds in Section 1.31.
+   round-trip preserves the context; optional per-dimension evidence blends
+   with delta shares without changing the no-evidence path; synthetic
+   ground-truth benchmark meets the thresholds in Sections 1.31 and 1.33.
 
 **Existing tests**: `attribution.test.ts`, `attribution-edge.test.ts`,
 `attribution-extra.test.ts`, `trcf-extra.test.ts`,
-`attribution-synthetic.test.ts`, browser attribution test.
+`attribution-synthetic.test.ts`, dispersion/robust evidence tests, browser attribution test.
 
 ## 7. Forecast layer, fallback chain and adapters
 
@@ -2385,8 +2436,8 @@ For any scoring or algorithm change:
    telemanom table (Section 6.1) so point-level best F1 / PA-F1 stay in sync
    with TSB-AD-M VUS-PR.
 6. On attribution changes, run `node benchmarks/attribution/run.mjs` and
-   require the Section 1.31 criteria (spikes 30/30, two-dim ordered 30/30
-   rho >= 0.999, sustained shifts >= 29/30, variance >= 22/30), plus state
+   require the Section 1.31/1.33 criteria (spikes 30/30, two-dim ordered
+   30/30 rho >= 0.999, sustained shifts >= 29/30, variance 30/30), plus state
    round-trip and config validation tests.
 7. On forecast-layer or interval changes, rerun the rolling-origin backtest
    (`benchmarks/forecast/`, Section 1.32) on all 58 NAB series and record

@@ -50,7 +50,7 @@ core/src/
 │   ├── knn.ts             MultiScaleKnnChannel (causal multi-scale subsequence kNN)
 │   ├── poly.ts            PolynomialResidualChannel (causal local polynomial residual)
 │   ├── regime.ts          AnchoredRegimeChannel (frozen warmup window-mean anchor)
-│   ├── dispersion.ts      DispersionShiftChannel (anchored one-sided log-dispersion collapse)
+│   ├── dispersion.ts      DispersionShiftChannel (anchored one-sided log-dispersion collapse + raw recent std)
 │   ├── envelope.ts        MultivariateEnvelopeChannel (causal warmup envelope, activity-gated fusion + detrended fused-score percentile rank)
 │   ├── surge.ts           MultivariateSurgeChannel (causal multivariate dispersion/CUSUM surge evidence)
 │   ├── pooled-window-stats-knn.ts PooledWindowStatsKnnChannel (causal pooled-window-statistics kNN novelty evidence)
@@ -60,7 +60,7 @@ core/src/
 │   ├── window-stats-knn.ts WindowStatsKnnChannel (causal window-statistics kNN)
 │   ├── ar.ts              ArResidualChannel (causal RLS AR residual + predictability)
 │   ├── trcf-detector.ts   RRCF + robust fusion + attribution + drift wiring
-│   ├── attribution.ts     DimensionAttributor (leave-one-out Shapley)
+│   ├── attribution.ts     DimensionAttributor (leave-one-out Shapley + optional direct evidence)
 │   └── drift.ts           ADWIN + KSWIN detectors
 ├── forecast/
 │   ├── anofox-adapter.ts  Node WASM adapter + fallback chain
@@ -386,7 +386,15 @@ fallbacks.
 deviation score. It uses the full bounded multivariate context
 (`DetectorConfig.detector.attribution.contextSize`, default 256, positive
 integer) and never mutates detector state; context restoration is persisted
-in state with malformed-entry filtering and size trimming.
+in state with malformed-entry filtering and size trimming. Sustained regime
+changes that the adaptive point-window scale has absorbed (for example a
+variance expansion) are supplied as optional per-dimension direct evidence:
+`RobustResidualDetector.dispersionExpansion()` measures the excess of the
+trailing 32-sample raw standard deviation over the point-window robust scale
+(`max(0, shortStd / longScale - 1.5)`), weighted by the dimension's
+`DimensionReliability`, and `DimensionAttributor` blends normalized evidence
+shares with normalized leave-one-out delta shares while preserving the delta
+sign; with zero evidence the original delta-only path is unchanged.
 
 ## Forecasting and fallback
 
@@ -428,7 +436,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 634 tests across 3 packages (core 599, node 19, web 16),
+- **Unit**: 642 tests across 3 packages (core 607, node 19, web 16),
   no module mocking of the code under test (DI seams only); README examples
   and synthetic attribution are executable tests
 - **Browser**: 13 tests in real headless Chromium (Playwright; 9 core + 4 web,
@@ -437,14 +445,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   restore, and multivariate attribution)
   covering detect + calibrate + utils + TimesFM Web adapter; Vite
   `optimizeDeps.exclude` keeps the WASM path resolvable
-- **Coverage**: core 99.66% stmts / 98.61% branch / 100% funcs / 99.85% lines
+- **Coverage**: core 99.63% stmts / 98.57% branch / 100% funcs / 99.85% lines
   (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `surge.ts` 100 / 100 /
   100 / 100, `envelope.ts` 99.25 / 97.74 / 100 / 100); node 97.58 / 96.19 /
   100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per
   package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.25 / 78.39),
   synthetic attribution harness in `benchmarks/attribution/` (30 trials:
-  spikes 30/30, two-dim rho 1.000, 30/60-sample level shifts 29/30),
+  spikes 30/30, two-dim rho 1.000, 30/60-sample level shifts 29/30,
+  30-sample variance 30/30),
   rolling-origin forecast backtest in `benchmarks/forecast/` (MASE median
   0.7329, CRPS 2.0666, pooled coverage 0.9113),
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC

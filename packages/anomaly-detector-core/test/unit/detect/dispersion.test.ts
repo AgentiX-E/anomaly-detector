@@ -206,6 +206,59 @@ describe('dispersion shift channel', () => {
     expect(state.warmupLogStds).toHaveLength(10)
   })
 
+  it('reports the recent raw-window standard deviation', () => {
+    const channel = new DispersionShiftChannel({ warmupSize: 64, windowLength: 4 })
+    expect(channel.recentStdDev()).toBe(0)
+    channel.update(1)
+    channel.update(2)
+    channel.update(3)
+    // Ring not yet full: no standard deviation reported.
+    expect(channel.recentStdDev()).toBe(0)
+    channel.update(4)
+    // Population standard deviation of [1, 2, 3, 4] is sqrt(1.25).
+    expect(channel.recentStdDev()).toBeCloseTo(Math.sqrt(1.25), 12)
+    const held = channel.recentStdDev()
+    channel.update(Number.NaN)
+    channel.update(Number.POSITIVE_INFINITY)
+    expect(channel.recentStdDev()).toBe(held)
+    channel.update(10)
+    // Window is now [2, 3, 4, 10].
+    const expected = (() => {
+      const values = [2, 3, 4, 10]
+      const mean = values.reduce((s, v) => s + v, 0) / values.length
+      const variance = values.reduce((s, v) => s + (v - mean) ** 2, 0) / values.length
+      return Math.sqrt(variance)
+    })()
+    expect(channel.recentStdDev()).toBeCloseTo(expected, 12)
+    channel.reset()
+    expect(channel.recentStdDev()).toBe(0)
+  })
+
+  it('restores the recent standard deviation from full window snapshots only', () => {
+    const source = new DispersionShiftChannel({ warmupSize: 64, windowLength: 4 })
+    for (const value of [1, 2, 3, 4]) source.update(value)
+    const restored = new DispersionShiftChannel()
+    restored.setState(source.getState())
+    expect(restored.recentStdDev()).toBeCloseTo(Math.sqrt(1.25), 12)
+
+    const partial = new DispersionShiftChannel({ warmupSize: 64, windowLength: 4 })
+    partial.setState({
+      config: { warmupSize: 64, windowLength: 4 },
+      count: 2,
+      window: [1, 2],
+      warmupLogStds: [],
+      anchorReady: false,
+    })
+    expect(partial.recentStdDev()).toBe(0)
+
+    const malformed = new DispersionShiftChannel({ warmupSize: 64, windowLength: 4 })
+    malformed.setState({
+      config: { warmupSize: 64, windowLength: 4 },
+      window: [1, Number.NaN, 3, 4],
+    } as never)
+    expect(malformed.recentStdDev()).toBe(0)
+  })
+
   it('recovers early and full anchors from partial snapshots', () => {
     const early = new DispersionShiftChannel({ warmupSize: 64, windowLength: 4 })
     early.setState({

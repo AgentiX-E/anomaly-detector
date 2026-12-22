@@ -4271,3 +4271,81 @@ two SMD series and PSM, weights 0.1/0.2/0.4 gave mean VUS-PR deltas
 -0.00218 (max residual); only Genesis improved slightly (+0.0003 to +0.0010).
 The probe was rejected and not wired into production.
 
+
+### 4.30 Dispersion-expansion attribution evidence for sustained variance shifts (iteration 24)
+
+**Problem.** The synthetic attribution benchmark (Section 4.28) attributed a
+30-sample variance expansion (`a += N(0,4)`) to the correct dimension in only
+22/30 trials (mean causal share 0.518), the weakest scenario alongside the 29/30
+level shifts. Diagnosis on the failing seeds showed the root cause was not the
+leave-one-out masking math but the adaptive scale: after 30 points of injected
+extra dispersion, the point-window robust scale widens, so the current point's
+`deviationZ` on the expanded dimension is no longer prominent (on seeds 2, 3, 5
+and 7 the injected dimension's `deviationZ` was 0.0-1.4 and the other
+dimensions were comparable or higher). Masking a dimension therefore barely
+changed the baseline deviation score, and the delta-based contribution could
+not rank the variance-expanded dimension first.
+
+**Change.** The sustained dispersion itself is still visible without any
+lookahead, so attribution now receives it as an optional direct evidence term:
+
+- `DispersionShiftChannel` tracks the raw trailing population standard
+  deviation of its `windowLength=32` ring (`recentStdDev()`), computed with the
+  same centered-variance path as its collapse score; it is 0 until the ring is
+  full, held across non-finite updates, cleared on `reset()` and recomputed
+  from the restored window in `setState()` only when the snapshot window is
+  complete.
+- `RobustResidualDetector.dispersionExpansion()` returns
+  `max(0, recentStdDev / pointWindow.robustScale() - 1.5)` when
+  `pointWindow.size >= minHistory` and both scales are positive, else 0. The
+  1.5x ratio floor keeps ordinary scale fluctuation silent.
+- `TrcfDetector.computeAttribution()` computes per-dimension evidence as
+  `dispersionExpansion * DimensionReliability.weight()` and passes it to
+  `DimensionAttributor.compute()` as the optional `evidence` argument.
+- `DimensionAttributor.compute()` cleans evidence entries (finite and positive
+  only, aligned by dimension key order, missing entries treated as 0). When the
+  evidence sum is zero the original leave-one-out path is unchanged. Otherwise
+  it blends normalized absolute mask-delta shares with normalized evidence
+  shares (`magnitude = |delta|/sum|delta| + evidence/sum(evidence)`), keeps the
+  sign of the delta, and divides by the sum of magnitudes; `confidence` remains
+  `|delta| / baseline`. This adds no per-point cost to detection scoring: the
+  method is only evaluated inside the attribution path.
+
+**Synthetic attribution benchmark** (30 trials, default context 256):
+
+| Scenario | Before top-1 / share | After top-1 / share |
+|----------|---------------------:|--------------------:|
+| `point_spike_a` | 30/30, 0.750 | 30/30, 0.871 |
+| `point_spike_c` | 30/30, 0.728 | 30/30, 0.836 |
+| `two_dim_magnitude_order` | 30/30 ordered 30/30, rho 1.000, 0.541 | 30/30 ordered 30/30, rho 1.000, 0.761 |
+| `sustained_level_shift_30` | 29/30, 0.616 | 29/30, 0.624 |
+| `sustained_level_shift_60` | 29/30, 0.548 | 29/30, 0.548 |
+| `sustained_variance_30` | 22/30, 0.518 | **30/30, 0.759** |
+
+The non-regression gates were re-run from a clean build: fresh NAB reproduced
+73.42 / 66.25 / 78.39 (tp 378 / fp 174 at threshold 0.999641) and calibrated
+self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 bit-identically;
+TSB-AD-M sample series (`002_MSL` and `003_MSL`) produced byte-identical score
+streams; core unit tests are 607 (coverage 99.63 statements / 98.57 branches /
+100 functions / 99.85 lines), node 19 and web 16 tests pass, the 9 real-Chromium
+core browser tests pass, and lint, typecheck, build and `pnpm verify:packages`
+are clean.
+
+**Rejected detection probes (recorded so they are not re-run blind).**
+
+- *Degenerate-scale fallbacks for weakly informative multivariate streams.*
+  Genesis and some OPPORTUNITY series quantize many channels to binary or few
+  levels, so the IQR and 10-90 span collapse and `RollingWindow.robustScale()`
+  hits the `ROBUST_SCALE_FLOOR_RATIO = 1e-3` floor. Three fallbacks were tried
+  on top of the floor: global 5-95 tail width, a multivariate-only sparse
+  window fallback, and a binary/quaternary window fallback using
+  `span / 3.2897`. They raised Genesis raw VUS-PR 0.0268 -> 0.036 and
+  percentile 0.0384 -> 0.071, and improved OPPORTUNITY id4 in isolation, but a
+  full TSB-AD-M run regressed SMD by 0.0055 and MSL by 0.0009 (worst single
+  series -0.0425), and NAB shifted to tp 381 / fp 175 with Low FP 66.20
+  (-0.05). All three were rolled back; recovering Genesis requires a
+  multivariate mechanism, not a wider univariate scale floor.
+- *Cross-channel correlation-matrix features.* An EWMA z-standardized
+  upper-triangle correlation vector over 128-sample windows (probed as L1
+  change and as fixed correlation-vector distance) produced negligible or
+  negative full-split deltas and was not wired.

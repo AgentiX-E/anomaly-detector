@@ -73,4 +73,66 @@ describe('DimensionAttribution', () => {
     expect(result).toHaveLength(3)
     expect(result[0]!.contribution).toBeGreaterThanOrEqual(-1)
   })
+
+  it('blends direct evidence with leave-one-out delta shares', () => {
+    const point = makePoint({ cpu: 200, memory: 30 })
+    const scoreFn = (arr: number[]) => (arr[0] as number > 100 ? 5 : 1)
+    // delta(cpu)=4, delta(memory)=0; evidence on memory is 3.
+    const result = attributor.compute(point, [], [200, 30], 5, scoreFn, [0, 3])
+    expect(result).toHaveLength(2)
+    expect(result[0]!.dimension).toBe('cpu')
+    expect(result[1]!.dimension).toBe('memory')
+    expect(result[0]!.contribution).toBeCloseTo(0.5, 12)
+    expect(result[1]!.contribution).toBeCloseTo(0.5, 12)
+    expect(Math.abs(result[0]!.contribution) + Math.abs(result[1]!.contribution)).toBeCloseTo(1, 12)
+  })
+
+  it('ignores invalid or absent evidence entries', () => {
+    const point = makePoint({ cpu: 200, memory: 30 })
+    const scoreFn = (arr: number[]) => (arr[0] as number > 100 ? 5 : 1)
+    const baseline = attributor.compute(point, [], [200, 30], 5, scoreFn)
+    const invalid = attributor.compute(point, [], [200, 30], 5, scoreFn, [
+      Number.NaN,
+      -1,
+    ])
+    expect(invalid).toEqual(baseline)
+    const short = attributor.compute(point, [], [200, 30], 5, scoreFn, [])
+    expect(short).toEqual(baseline)
+    const nonFinite = attributor.compute(point, [], [200, 30], 5, scoreFn, [
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+    ])
+    expect(nonFinite).toEqual(baseline)
+  })
+
+  it('applies evidence only to the dimensions covered by the evidence array', () => {
+    const point = makePoint({ cpu: 200, memory: 30 })
+    const scoreFn = (arr: number[]) => (arr[0] as number > 100 ? 5 : 1)
+    // delta(cpu)=4, delta(memory)=0, evidence only covers cpu.
+    const result = attributor.compute(point, [], [200, 30], 5, scoreFn, [2])
+    expect(result[0]!.contribution).toBeCloseTo(1, 12)
+    expect(result[1]!.contribution).toBeCloseTo(0, 12)
+  })
+
+  it('preserves the sign of negative leave-one-out deltas with evidence', () => {
+    const point = makePoint({ a: 20, b: 50 })
+    const scoreFn = (arr: number[]) => (arr[0]! > 10 ? 5 : 10)
+    // delta(a) = 5 - 10 = -5, delta(b) = 0; evidence = [1, 2].
+    const result = attributor.compute(point, [], [20, 50], 5, scoreFn, [1, 2])
+    expect(result[0]!.dimension).toBe('a')
+    expect(result[0]!.contribution).toBeCloseTo(-2 / 3, 12)
+    expect(result[0]!.confidence).toBeCloseTo(1, 12)
+    expect(result[1]!.contribution).toBeCloseTo(1 / 3, 12)
+    expect(result[1]!.confidence).toBe(0)
+  })
+
+  it('reports zero confidence with evidence when the baseline score is zero', () => {
+    const point = makePoint({ a: 20, b: 50 })
+    const scoreFn = (_arr: number[]) => 0
+    const result = attributor.compute(point, [], [20, 50], 0, scoreFn, [1, 1])
+    expect(result[0]!.contribution).toBeCloseTo(0.5, 12)
+    expect(result[1]!.contribution).toBeCloseTo(0.5, 12)
+    expect(result[0]!.confidence).toBe(0)
+    expect(result[1]!.confidence).toBe(0)
+  })
 })

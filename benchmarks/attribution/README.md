@@ -44,15 +44,24 @@ dimension), and for the two-dimension scenario `ordered` and `meanSpearman`.
 
 | Scenario | Top-1 | Mean causal share | Ordered | Mean rho |
 |----------|------:|------------------:|--------:|---------:|
-| `point_spike_a` | 30/30 | 0.750 | - | - |
-| `point_spike_c` | 30/30 | 0.728 | - | - |
-| `two_dim_magnitude_order` | 30/30 | 0.541 | 30/30 | 1.000 |
-| `sustained_level_shift_30` | 29/30 | 0.616 | - | - |
+| `point_spike_a` | 30/30 | 0.871 | - | - |
+| `point_spike_c` | 30/30 | 0.836 | - | - |
+| `two_dim_magnitude_order` | 30/30 | 0.761 | 30/30 | 1.000 |
+| `sustained_level_shift_30` | 29/30 | 0.624 | - | - |
 | `sustained_level_shift_60` | 29/30 | 0.548 | - | - |
-| `sustained_variance_30` | 22/30 | 0.518 | - | - |
+| `sustained_variance_30` | 30/30 | 0.759 | - | - |
 
 The same synthetic streams pinned the attribution context fix: the previous
 64-point window with a trailing-point slice dropped the most recent stored
 point and attributed sustained 30-point level shifts only 20/30 times; the
 default 256-point causal context raises it to 29/30 and matches a 512-point
-context.
+context. The variance scenario was the remaining weakness (22/30): the
+adaptive point-window robust scale widens during the sustained expansion and
+the current-point deviation no longer isolates the changed dimension.
+`DimensionAttributor` now accepts optional per-dimension evidence (blended
+with normalized leave-one-out delta shares, preserving the delta sign);
+`TrcfDetector` supplies causal dispersion-expansion evidence from
+`RobustResidualDetector.dispersionExpansion()` (trailing 32-sample std over
+robust scale, 1.5x floor, reliability-weighted), raising variance to 30/30
+and improving the causal share in every scenario. See
+`docs/BENCHMARK.md` §4.30 and `docs/ACCEPTANCE.md` §1.33.

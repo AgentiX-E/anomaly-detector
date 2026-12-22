@@ -31,13 +31,18 @@ export class DimensionAttributor {
    * @param inputArray - Current input values (ordered by dimension names)
    * @param baselineScore - Score with all dimensions present
    * @param scoreFn - Stateless scoring function for masked inputs
+   * @param evidence - Optional non-negative per-dimension direct evidence
+   *   (aligned with the dimension key order) that complements leave-one-out
+   *   deltas when a sustained regime change (for example a variance expansion)
+   *   is not visible in the current point deviation alone
    */
   compute(
     point: DataPoint,
     context: DataPoint[],
     inputArray: number[],
     baselineScore: number,
-    scoreFn: ScoreFn
+    scoreFn: ScoreFn,
+    evidence?: readonly number[]
   ): DimensionAttribution[] {
     const dims = point.dimensions
     if (!dims) return []
@@ -65,9 +70,33 @@ export class DimensionAttributor {
     }
 
     const absSum = deltas.reduce((sum, delta) => sum + Math.abs(delta), 0)
-    return names.map((name, i) => {
+    const extras = names.map((_, i) => {
+      const value = evidence && i < evidence.length ? evidence[i]! : 0
+      return Number.isFinite(value) && value > 0 ? value : 0
+    })
+    const extraSum = extras.reduce((sum, value) => sum + value, 0)
+    if (extraSum <= 0) {
+      return names.map((name, i) => {
+        const delta = deltas[i] ?? 0
+        const contribution = absSum > 0 ? clamp(delta / absSum, -1, 1) : 0
+        const confidence = base > 0
+          ? clamp(Math.abs(delta) / base, 0, 1)
+          : 0
+        return { dimension: name, contribution, confidence }
+      })
+    }
+    const magnitudes = names.map((_, i) => {
       const delta = deltas[i] ?? 0
-      const contribution = absSum > 0 ? clamp(delta / absSum, -1, 1) : 0
+      const deltaShare = absSum > 0 ? Math.abs(delta) / absSum : 0
+      const extraShare = extras[i]! / extraSum
+      return { delta, magnitude: deltaShare + extraShare }
+    })
+    const totalMagnitude = magnitudes.reduce((sum, item) => sum + item.magnitude, 0)
+    return names.map((name, i) => {
+      const { delta, magnitude } = magnitudes[i]!
+      const signed = delta < 0 ? -magnitude : magnitude
+      // extraSum > 0 guarantees totalMagnitude >= 1 via the extra shares.
+      const contribution = signed / totalMagnitude
       const confidence = base > 0
         ? clamp(Math.abs(delta) / base, 0, 1)
         : 0
