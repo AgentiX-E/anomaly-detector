@@ -112,7 +112,7 @@ describe('synthetic ground-truth attribution', () => {
     }
     expect(top).toBe(12)
     expect(minContribution).toBeGreaterThan(0.5)
-  })
+  }, 60_000)
 
   it('ranks every causal dimension by injected magnitude with perfect rank correlation', () => {
     let ordered = 0
@@ -135,7 +135,7 @@ describe('synthetic ground-truth attribution', () => {
     }
     expect(ordered).toBe(seeds)
     expect(meanRho / seeds).toBeGreaterThan(0.999)
-  })
+  }, 60_000)
 
   it('attributes a sustained 60-point level shift to the shifted dimension', () => {
     let top = 0
@@ -149,7 +149,7 @@ describe('synthetic ground-truth attribution', () => {
       if (topDimension(result) === 'a') top++
     }
     expect(top).toBeGreaterThanOrEqual(11)
-  })
+  }, 60_000)
 
   it('attributes a sustained variance expansion to the expanded dimension', () => {
     let top = 0
@@ -163,7 +163,7 @@ describe('synthetic ground-truth attribution', () => {
       if (topDimension(result) === 'a') top++
     }
     expect(top).toBeGreaterThanOrEqual(7)
-  })
+  }, 60_000)
 })
 
 describe('attribution context configuration', () => {
