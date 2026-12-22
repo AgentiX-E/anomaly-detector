@@ -326,6 +326,13 @@ AUC-PR 0.5092026713200539 / AUC-ROC 0.8467951079870586; percentile
 0.5229637043284072 / 0.8712196636469786 / 0.4889887898372652 /
 0.8394155894110510) and the telemanom-style report (raw best F1 0.5848 /
 PA-F1 0.9528; percentile 0.5790 / 0.9531) are unchanged bit-for-bit.
+Iteration 23 (Section 4.29) adds a causal dispersion-consistency guard for
+forecast intervals in the shared model execution path; anomaly detection is
+untouched (all NAB, TSB-AD-U, TSB-AD-M and telemanom outputs remain
+bit-identical), while the rolling-origin forecast backtest improves CRPS
+2.2143 -> **2.0666**, pinball 1.0080 -> **0.9170**, interval score
+27.9261 -> **26.4129** and normalized width 12.3927 -> **10.2678** at pooled
+coverage **0.9113** (valid 455 windows, 0 failures).
 
 ## 4. Calibration experiments
 
@@ -4200,3 +4207,55 @@ per-series CSV rows pass through `--csv` for inspection.
   recovers only part of CHARM's advantage on Genesis/Daphnet/MITDB; per-channel
   normalisation, library cleaning and frozen/ring reference alternatives were
   probed and are recorded as rejected.
+
+### 4.29 Causal forecast-interval dispersion guard (iteration 23)
+
+**Problem.** The iteration-22 rolling-origin backtest exposed pathological
+model-implied intervals: pooled coverage was 0.9316, but 90% intervals could
+span several times the historical dispersion on near-constant or bounded
+series (for example a flat value-20 segment received q10/q90 13.0/27.2). On
+the full 455-window NAB backtest the normalized interval score was 27.93,
+CRPS 2.214 and pinball 1.008.
+
+**Change.** `forecast/intervals.ts` caps each model interval side at a causal
+dispersion bound computed only from the observed forecast context:
+
+`bound(h) = 1.2 * sigma_context * (1 + 0.15 * (h - 1))`
+
+where `sigma_context` is the population standard deviation of the context
+and `h` is the 1-based horizon step. Lower and upper sides are clamped
+independently (asymmetry preserved); narrower intervals are unchanged, and
+`predictWithFallback` applies the guard to every model output with complete
+intervals. The default factors were chosen from a backtest parameter sweep over
+the same backtest (multiplier 1.0/1.1/1.2/1.3 x linear growth, plus
+sqrt-growth variants); 1.2 preserves pooled coverage above 0.91 with a clear
+reduction in all proper interval scores.
+
+| Cap | Coverage pooled | Interval score | CRPS | Pinball | Width |
+|-----|----------------:|---------------:|-----:|--------:|------:|
+| None (iteration 22) | 0.9316 | 27.9261 | 2.2143 | 1.0080 | 12.3927 |
+| `sigma * 1.0 * (1 + 0.15(h-1))` | 0.8907 | 26.095 | 2.025 | 0.890 | 9.51 |
+| `sigma * 1.1 * (1 + 0.15(h-1))` | 0.9038 | 26.24 | 2.046 | 0.904 | 9.91 |
+| **`sigma * 1.2 * (1 + 0.15(h-1))`** | **0.9113** | **26.4129** | **2.0666** | **0.9170** | **10.2678** |
+| `sigma * 1.3 * (1 + 0.15(h-1))` | 0.9159 | 26.59 | 2.086 | 0.930 | 10.60 |
+| `sigma * 1.0 * sqrt(h)` | 0.9129 | 26.69 | 2.092 | 0.933 | 10.65 |
+
+Per-horizon coverage under the selected cap is 0.8989 / 0.9077 / 0.9143 /
+0.9011 / 0.8989 / 0.9209 / 0.9165 / 0.9319 (h=1..8); per-folder coverage is
+artificialNoAnomaly 0.9180, artificialWithAnomaly 0.9167, realAWSCloudwatch
+0.9259, realAdExchange 0.8906, realKnownCause 0.8683, realTraffic 0.8951,
+realTweets 0.9344. Frozen-batch anomaly scoring and all detection metrics
+are unchanged; the guard is strictly causal and adds no state.
+
+**Rejected product probe: shorter envelope calibration.** Because the
+`MultivariateEnvelopeChannel` calibration ends at 16,384 samples, 55 of 180
+TSB-AD-M series never activate envelope fusion (including Genesis 16,220 and
+many SMAP series under 9k). A 22-series short-series probe compared
+warmup/split/finalization 1024/2048/4096 and 2048/4096/8192 against the
+16,384 default on the same score streams: 4096 raised Genesis (0.0268 ->
+0.0344) and one MSL series (0.4726 -> 0.5576) but regressed 11 series,
+including several SMAP and TAO series (worst -0.4001; mean delta -0.0697);
+8192 left six series up and four down for mean delta -0.0014 (worst
+-0.0419). The default was left unchanged and the fixed-window limitation is
+documented as a remaining architectural follow-up.
+

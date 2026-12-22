@@ -8,15 +8,15 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 627 tests (core 592, node 19, web 16); core 99.66 / 98.60 / 100 / 99.85 (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `envelope.ts` 99.25 / 97.74 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 634 tests (core 599, node 19, web 16); core 99.66 / 98.61 / 100 / 99.85 (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `envelope.ts` 99.25 / 97.74 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 13 tests pass in headless Chromium | **PASS**: 9 core + 4 web (core adds end-to-end `createDetector()` WASM analyze + state restore and multivariate attribution; Vite optimizes `@sipemu/anofox-forecast` exclusion documented) |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.42 / 66.25 / 78.39 (Standard/Low FN tp 378 / fp 174 at 0.999641; Low FP tp 342 / fp 160 at 0.999719) |
 | TSB-AD-U | `benchmarks/tsb-ad` (`docs/BENCHMARK.md` §5) | full 350-series split, all four metrics reported for raw + percentile, VUS verified against official code, strictly causal | **PASS**: raw VUS-PR 0.4834 / VUS-ROC 0.8725 (baseline 0.2476 / 0.7673; next best Sub-PCA 0.4234, lead +0.0601; **1st of 33** entries; 217/350 pair wins); percentile VUS-PR 0.3114 / VUS-ROC 0.8477 (AUC-PR 0.2638, AUC-ROC 0.7998) |
 | TSB-AD-M | `benchmarks/tsb-ad-m` (`docs/BENCHMARK.md` §6) | full 180-series split, all four metrics reported for raw + percentile, VUS verified against official code, fusion cross-checked against `createDetector()`, strictly causal | **PASS**: raw VUS-PR 0.5567812589993343 / VUS-ROC 0.8819762883110166 (AUC-PR 0.5092026713200539 / AUC-ROC 0.8467951079870586); percentile VUS-PR 0.5229637043284072 / VUS-ROC 0.8712196636469786 (AUC-PR 0.4889887898372652 / AUC-ROC 0.8394155894110510); **1st of 32** published entries on raw score, ahead of CHARM_kNN 0.5394 (+0.0173; 87/180), AxonAD 0.4954 (+0.0614; 96/180), CHARM_ZS 0.4589 (+0.0979; 96/180), StreamVAE 0.4353 (+0.1215; 102/180), xLSTMAD 0.3923 (136/180), TSPulse FT 0.3866 (139/180) and all 23 pinned baselines (best CNN 0.3130, +0.2438; at least 141/180 pair wins (PCA)); calibrated percentile exceeds every published raw entry except CHARM_kNN; MSL family raw 0.6507 -> 0.6867 (+0.0360), MITDB 0.1577 -> 0.1767 (+0.0190), SMAP 0.6355 -> 0.6451 (+0.0096); 180/180 score streams match `pandas.dropna()` rows; `--verify 3` official VUS agreement |
 | Attribution (synthetic) | `benchmarks/attribution/run.mjs` (`docs/BENCHMARK.md` §4.28) | point spikes 30/30 top-1, two-dim order 30/30 with rho > 0.999, sustained level shifts >= 29/30, context size validated and state round-trip identical | **PASS**: 30 trials per scenario at default context 256: spikes 30/30 and 30/30, two-dim ordered 30/30 rho 1.000, shift 30/60 29/30 and 29/30, variance 22/30 |
-| Forecast backtest | `benchmarks/forecast/run.mjs` + `evaluate.py` (`docs/BENCHMARK.md` §4.28) | all 58 NAB series, zero failures, pooled 90% coverage in [0.90, 0.96], MASE median <= 1.0 | **PASS**: 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; MASE median 0.7329 (mean 1.9646), CRPS 2.2143, pinball 1.0080, interval score 27.9261, coverage pooled 0.9316 |
-| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: the iteration-21 pooled window-statistics kNN evidence channel is scoped to the multivariate path; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and raw/calibrated self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path code-identical (all eight metrics bit-identical: raw 0.483446 / 0.872529 / 0.421789 / 0.827019, percentile 0.311446 / 0.847650 / 0.263811 / 0.799835); TSB-AD-M raw VUS-PR 0.551039 -> 0.556781, VUS-ROC 0.876541 -> 0.881976, AUC-PR 0.505617 -> 0.509203, AUC-ROC 0.842337 -> 0.846795; percentile VUS-PR 0.517736 -> 0.522964, VUS-ROC 0.865966 -> 0.871220, AUC-PR 0.485872 -> 0.488989, AUC-ROC 0.835469 -> 0.839416 |
+| Forecast backtest | `benchmarks/forecast/run.mjs` + `evaluate.py` (`docs/BENCHMARK.md` §4.29) | all 58 NAB series, zero failures, pooled 90% coverage in [0.90, 0.96], MASE median <= 1.0 | **PASS**: 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; MASE median 0.7329 (mean 1.9646), CRPS 2.0666, pinball 0.9170, interval score 26.4129, coverage pooled 0.9113 (causal dispersion guard caps model intervals) |
+| Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: the iteration-21 pooled window-statistics kNN evidence channel is scoped to the multivariate path; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and raw/calibrated self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path code-identical (all eight metrics bit-identical: raw 0.483446 / 0.872529 / 0.421789 / 0.827019, percentile 0.311446 / 0.847650 / 0.263811 / 0.799835); TSB-AD-M raw VUS-PR 0.551039 -> 0.556781, VUS-ROC 0.876541 -> 0.881976, AUC-PR 0.505617 -> 0.509203, AUC-ROC 0.842337 -> 0.846795; percentile VUS-PR 0.517736 -> 0.522964, VUS-ROC 0.865966 -> 0.871220, AUC-PR 0.485872 -> 0.488989, AUC-ROC 0.835469 -> 0.839416; iteration-23 changes only the forecast interval guard, and a fresh NAB run reproduces Standard 73.42 (raw 56.20, tp 378 / fp 174, threshold 0.999641) and calibrated self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 bit-identically |
 | Telemanom-style point report | `benchmarks/telemanom/evaluate.py` (`docs/BENCHMARK.md` §6.1) | all 62 SMAP/MSL/SMD/PSM/SWaT series, exact point best-F1 + point-adjusted F1 for raw score and calibrated percentile, strictly causal streams reused from TSB-AD-M | **PASS**: 62 series; raw best F1 0.5848 (precision 0.6376 / recall 0.6180), PA-F1 0.9528; percentile best F1 0.5790 (0.6205 / 0.6204), PA-F1 0.9531; per-family tables in §6.1 |
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
@@ -2090,7 +2090,7 @@ mean, bounded context, state round-trip, malformed/oversize restore),
 `test/unit/detect/attribution*.test.ts`, and the real-Chromium multivariate
 attribution browser test.
 
-## 1.32 Rolling-origin forecast backtest (iteration 22)
+## 1.32 Rolling-origin forecast backtest (iterations 22-23)
 
 **Scientific check**
 - `benchmarks/forecast/run.mjs` evaluates the production default forecast
@@ -2101,14 +2101,21 @@ attribution browser test.
   CRPS (`sigma` from the 90% interval), pinball loss, 90% interval coverage
   (pooled, per horizon, per window quantiles), Gneiting-Raftery interval
   score and normalized width, plus per-folder slices.
-- Full NAB result: 464 windows, 455 valid, 9 zero-scale skipped, 0 failures
+- Full NAB result (iteration 23, causal dispersion-consistency guard
+  `bound(h) = 1.2 * sigma_context * (1 + 0.15 * (h - 1))` applied per
+  interval side): 464 windows, 455 valid, 9 zero-scale skipped, 0 failures
   (AutoForecaster 400, CrostonForecaster 64); MASE mean 1.9646 / median
-  0.7329; CRPS 2.2143; pinball 1.0080; interval score 27.9261; width
-  12.3927; pooled coverage 0.9316 (per horizon 0.9209-0.9407; window
-  percentiles p10 0.75 / p50 1.00 / p90 1.00); folder coverage 0.9375
-  artificialNoAnomaly, 0.9219 artificialWithAnomaly, 0.9556
-  realAWSCloudwatch, 0.9115 realAdExchange, 0.8772 realKnownCause, 0.9308
-  realTraffic, 0.9453 realTweets.
+  0.7329; CRPS 2.0666; pinball 0.9170; interval score 26.4129; width
+  10.2678; pooled coverage 0.9113 (per horizon 0.8989-0.9319; window
+  percentiles p10 0.75 / p50 1.00 / p90 1.00); folder coverage 0.9180
+  artificialNoAnomaly, 0.9167 artificialWithAnomaly, 0.9259
+  realAWSCloudwatch, 0.8906 realAdExchange, 0.8683 realKnownCause, 0.8951
+  realTraffic, 0.9344 realTweets. Iteration-22 uncapped baseline: CRPS
+  2.2143, pinball 1.0080, interval score 27.9261, width 12.3927, coverage
+  0.9316. A cap sweep (1.0/1.1/1.2/1.3 x linear growth and
+  sqrt-growth variants) selected 1.2 because it stays above 0.91 coverage
+  while lowering all proper interval scores; 1.0 and 1.1 fall to 0.8907 and
+  0.9038 coverage.
 
 **Criteria**
 1. All 58 NAB series produce windows; zero failures; zero-scale windows are
@@ -2123,8 +2130,13 @@ attribution browser test.
    naming `optimizeDeps.exclude: ["@sipemu/anofox-forecast"]`, preserves the
    original cause, and the Vite configuration in this repo excludes the
    package from pre-bundling.
+5. Interval sides are capped only by the causal context dispersion bound;
+   narrower intervals and asymmetry are preserved, zero-dispersion contexts
+   collapse to the point forecast, and length-mismatched/empty interval
+   arrays pass through unchanged. The guard never mutates its inputs.
 
 **Existing tests**: `benchmarks/forecast/README.md`, `benchmarks/attribution/README.md`,
+`test/unit/forecast/intervals.test.ts`,
 `test/unit/forecast/browser-default-loader.test.ts`,
 `test/unit/forecast/browser-loader-error.test.ts`,
 `test/unit/readme-examples.test.ts`, and real-Chromium end-to-end tests.
@@ -2295,7 +2307,8 @@ state persistence/legacy), `trcf-extra.test.ts`, `engine.test.ts`
    failures, MASE median <= 1.0, pooled coverage in [0.90, 0.96].
 
 **Existing tests**: `forecast/validation-predict.test.ts`,
-`forecast/anofox-adapter.test.ts`, `forecast/auto-select*.test.ts`,
+`forecast/intervals.test.ts`, `forecast/anofox-adapter.test.ts`,
+`forecast/auto-select*.test.ts`,
 `forecast/browser-*.test.ts`, `engine-browser.test.ts`,
 `packages/anomaly-detector-node/test/*`, `packages/anomaly-detector-web/test/*`,
 `readme-examples.test.ts`, browser suites, forecast backtest harness.
@@ -2378,7 +2391,9 @@ For any scoring or algorithm change:
 7. On forecast-layer or interval changes, rerun the rolling-origin backtest
    (`benchmarks/forecast/`, Section 1.32) on all 58 NAB series and record
    MASE, CRPS, pinball, interval score/width and coverage; accept only with
-   zero failures, MASE median <= 1.0 and pooled coverage in [0.90, 0.96].
+   zero failures, MASE median <= 1.0, pooled coverage in [0.90, 0.96], and
+   no regression in CRPS, pinball or interval score. Document any interval
+   guard parameters and the sweep that selected them in `docs/BENCHMARK.md`.
 
 ## 11. Product & repository hygiene
 

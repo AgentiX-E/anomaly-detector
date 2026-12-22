@@ -46,7 +46,14 @@ fresh `createDetector()` per window and stores `pred`, `q10`, `q90`, realized
   and `q90`, divided by `naiveScale`.
 - **90% interval coverage**: pooled fraction of realized points inside
   `[q10, q90]` (swapped if needed), per-window mean, per-horizon coverage and
-  10/50/90th percentile coverage across windows.
+  10/50/90th percentile coverage across windows. Since iteration 23 the
+  production path applies a causal dispersion-consistency guard
+  (`forecast/intervals.ts`): each interval side is capped at
+  `1.2 * sigma_context * (1 + 0.15 * (h - 1))`, where `sigma_context` is the
+  population standard deviation of the observed 256-sample context. This
+  prevents model-implied intervals from becoming implausibly wide when the
+  fitted model misreads a regime, while narrow intervals and asymmetry are
+  preserved.
 - **Interval score (normalized)**: Gneiting & Raftery interval score with
   `alpha=0.1` (`width + (2/alpha) * penalty`), divided by `naiveScale`.
 - **Interval width (normalized)** and per-folder slices.
@@ -61,26 +68,30 @@ includes all 464 windows, even the 9 skipped by the zero-scale filter).
 | Metric | Value |
 |--------|------:|
 | MASE mean / median | 1.9646 / 0.7329 |
-| CRPS (normalized) | 2.2143 |
-| Pinball (normalized) | 1.0080 |
-| Interval score (normalized) | 27.9261 |
-| Interval width (normalized) | 12.3927 |
-| Coverage pooled | 0.9316 |
-| Coverage per horizon (h=1..8) | 0.9231, 0.9407, 0.9407, 0.9209, 0.9231, 0.9363, 0.9297, 0.9385 |
+| CRPS (normalized) | 2.0666 |
+| Pinball (normalized) | 0.9170 |
+| Interval score (normalized) | 26.4129 |
+| Interval width (normalized) | 10.2678 |
+| Coverage pooled | 0.9113 |
+| Coverage per horizon (h=1..8) | 0.8989, 0.9077, 0.9143, 0.9011, 0.8989, 0.9209, 0.9165, 0.9319 |
 | Coverage window percentiles p10 / p50 / p90 | 0.75 / 1.00 / 1.00 |
 
 | NAB folder | Windows | MASE median | Coverage | Interval score (norm.) | Interval width (norm.) |
 |------------|--------:|------------:|---------:|-----------------------:|-----------------------:|
-| `artificialNoAnomaly` | 32 | 0.3419 | 0.9375 | 178.5664 | 40.6161 |
-| `artificialWithAnomaly` | 48 | 1.0817 | 0.9219 | 26.1730 | 12.0990 |
-| `realAWSCloudwatch` | 135 | 0.6296 | 0.9556 | 14.9219 | 10.4636 |
-| `realAdExchange` | 48 | 1.1051 | 0.9115 | 16.3675 | 11.8939 |
-| `realKnownCause` | 56 | 0.9766 | 0.8772 | 21.8294 | 9.0230 |
-| `realTraffic` | 56 | 0.7752 | 0.9308 | 13.1336 | 9.1743 |
-| `realTweets` | 80 | 0.8024 | 0.9453 | 12.2241 | 9.4458 |
+| `artificialNoAnomaly` | 32 | 0.3419 | 0.9180 | 178.0062 | 39.9785 |
+| `artificialWithAnomaly` | 48 | 1.0817 | 0.9167 | 25.6875 | 11.5599 |
+| `realAWSCloudwatch` | 135 | 0.6296 | 0.9259 | 12.5013 | 7.5535 |
+| `realAdExchange` | 48 | 1.1051 | 0.8906 | 13.8070 | 8.4500 |
+| `realKnownCause` | 56 | 0.9766 | 0.8683 | 21.4490 | 7.7298 |
+| `realTraffic` | 56 | 0.7752 | 0.8951 | 12.1524 | 6.8356 |
+| `realTweets` | 80 | 0.8024 | 0.9344 | 10.7073 | 7.4584 |
 
-Pooled coverage is close to the nominal 90% target (0.9316), but per-window
-coverage has a wide spread (p10 = 0.75), and the no-anomaly artificial series
-have very large normalized interval widths (40.6) because their naive scale
-is nearly zero. These numbers are a reproduction baseline, not a claim of
-forecast SOTA; the production detection ranking does not depend on them.
+Relative to the uncapped iteration-22 baseline (CRPS 2.2143, pinball 1.0080,
+interval score 27.9261, width 12.3927, pooled coverage 0.9316), the causal
+dispersion guard lowers CRPS by 6.7%, pinball by 9.0%, normalized interval
+score by 5.4% and width by 17.1%, while pooled coverage stays above 0.91
+(nominal 90% target). Per-window coverage still has a wide spread (p10 =
+0.75), and the no-anomaly artificial series retain large normalized widths
+(40.0) because their naive scale is nearly zero. These numbers are a
+reproduction baseline, not a claim of forecast SOTA; the production detection
+ranking does not depend on them.

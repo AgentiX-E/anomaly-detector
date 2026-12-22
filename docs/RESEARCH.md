@@ -1159,12 +1159,21 @@ channels are eligible for acceptance.
 | TSB-AD-M VUS-PR (percentile) | **0.5230** | raw score 0.5568 (different output; CHARM_kNN raw 0.5394) | -0.0338 vs own raw | same | **P0**: causal online percentile calibration (`updateWithPercentile`, `percentileWindow=65536`, local-rank + global-grade blend `percentileGradeWeight=0.5`, entry 33) + reliability-weighted fused scores + mean-centring over `percentileDetrendWindow=8192` + surge evidence + iteration-20 plateau envelope + iteration-21 gated pooled evidence lifted percentile VUS-PR 0.3551 -> 0.3891 -> 0.4516 -> 0.5139 -> 0.5177 -> **0.5230** (+13.8% from the prior tie-break); VUS-ROC 0.8712, AUC-PR 0.4890, AUC-ROC 0.8394; exceeds every published raw entry except CHARM_kNN. Next: close the remaining 0.0338 gap to raw without discarding local calibration (adaptive/per-family grade weight, improved local detrending); gate: percentile VUS-PR >= 0.5230 while raw VUS-PR stays >= 0.5568; report all four metrics raw + percentile. |
 | Telemanom-style point F1 (SMAP / MSL / SMD / PSM / SWaT, 62 series from TSB-AD-M) | **best F1 0.5848** (precision 0.6376 / recall 0.6180), **PA-F1 0.9528** raw; percentile best F1 **0.5790** (precision 0.6205 / recall 0.6204), PA-F1 **0.9531** | Hundman et al. (2018) telemanom protocol; PA-F1 is inflated (Kim et al., AAAI 2022; Liu & Paparrizos, NeurIPS 2024), VUS-PR remains primary | not ranked under a shared fixed-threshold protocol | telemanom, OmniAnomaly | **P1**: report best-F1 and PA-F1 for raw + percentile from strictly causal TSB-AD-M streams (done, `benchmarks/telemanom/`, BENCHMARK §6.1); per-series best threshold is an oracle-threshold macro-average by telemanom convention, so compare only under identical protocol; gate: recompute after every multivariate scoring change and keep SMAP/MSL best F1 >= 0.60 and aggregate PA-F1 within 0.01 of 0.9528 raw. |
 | Attribution | Leave-one-out Shapley over causal robust deviations (default context 256, configurable) | Kernel SHAP / Deep SHAP | not comparable across protocols | SHAP literature | **P2 (partially done)**: synthetic ground-truth attribution benchmark shipped (`benchmarks/attribution/`, BENCHMARK §4.28, ACCEPTANCE §1.31): 30 trials, point spikes 30/30 top-1, two-dimension order 30/30 with rho 1.000, 30/60-sample level shifts 29/30, 30-sample variance 22/30; fixes trailing-point off-by-one and raises context 64 -> 256; context and malformed-state handling covered by tests. Remaining: real-dataset dimension labels are unavailable, so keep synthetic protocol as regression gate (spikes 30/30, rho >= 0.9) and report uncertainty for variance cases (22/30). |
-| Forecasting | Anofox auto-select + AutoARIMA/Theta/Naive fallback + TimesFM 2.x Node/Web | Chronos / MOMENT / TimesFM fine-tuned | baseline measured, competitor protocol not comparable | TimesFM 2.x, Chronos, MOMENT | **P2 (baseline done)**: rolling-origin backtest shipped (`benchmarks/forecast/`, BENCHMARK §4.28, ACCEPTANCE §1.32) on all 58 NAB series (context 256, horizon 8): 464 windows, 455 valid, 0 failures; MASE median 0.7329 (mean 1.9646), normalized CRPS 2.2143, pinball 1.0080, interval score 27.9261, pooled 90% coverage 0.9316 (nominal +-5% met) but per-window p10 coverage 0.75 and near-constant series width 40.6. Gate: zero failures, MASE median <= 1.0, pooled coverage in [0.90, 0.96]. Next: compare zero-shot TimesFM under the same protocol and improve small-window interval calibration. |
+| Forecasting | Anofox auto-select + AutoARIMA/Theta/Naive fallback + TimesFM 2.x Node/Web | Chronos / MOMENT / TimesFM fine-tuned | baseline measured, competitor protocol not comparable | TimesFM 2.x, Chronos, MOMENT | **P2 (baseline + calibration guard)**: rolling-origin backtest shipped (`benchmarks/forecast/`, BENCHMARK §4.29, ACCEPTANCE §1.32) on all 58 NAB series (context 256, horizon 8): 464 windows, 455 valid, 0 failures; MASE median 0.7329 (mean 1.9646), normalized CRPS 2.0666, pinball 0.9170, interval score 26.4129, width 10.2678, pooled 90% coverage 0.9113. Iteration 23 added a causal dispersion-consistency guard in `forecast/intervals.ts` (`1.2 * sigma_context * (1 + 0.15 * (h - 1))` per interval side), lowering CRPS/pinball/interval score/width from the uncapped iteration-22 baseline (2.2143 / 1.0080 / 27.9261 / 12.3927) while keeping coverage above 0.91. Remaining: per-window p10 coverage 0.75, realKnownCause coverage 0.8683, near-constant artificial series width 40.0, and no same-protocol TimesFM comparison yet. Gate: zero failures, MASE median <= 1.0, pooled coverage in [0.90, 0.96], and no regression in CRPS/pinball/interval score. Next: compare zero-shot TimesFM under the same protocol and improve small-window interval calibration. |
 | Scale / performance | ~0.202 ms/point on NAB (createDetector, fresh 73.8 s full run); TSB-AD-U direct path 4 concurrent shards in 7m42s scan wall (9m09s including `--verify 3` evaluations) | embedded libraries ~sub-ms | on target | — | Keep gate: < 1 ms/point univariate on CI benchmark. |
 
 ## 5. Next-step roadmap (ordered by leverage)
 
 1. **P0 — Signal quality and product readiness (next gate: NAB Standard >= 74, Low FP >= 67, Low FN >= 78 (now 78.39), TSB raw VUS-PR >= 0.4834 while percentile VUS-PR >= 0.3114; TSB-AD-M raw VUS-PR >= 0.5568 while percentile VUS-PR >= 0.5230, keeping NAB/TSB-AD-U).**
+   - Iteration 23 (product maturity, no detection scoring change): added the
+     causal forecast-interval dispersion guard (`forecast/intervals.ts`,
+     `predictWithFallback`), lowering normalized CRPS 2.2143 -> 2.0666,
+     pinball 1.0080 -> 0.9170, interval score 27.9261 -> 26.4129 and width
+     12.3927 -> 10.2678 at pooled 90% coverage 0.9113 on the 455-window NAB
+     backtest; documented the 1.0-1.3 multiplier sweep and a
+     rejected shorter-envelope-calibration probe on a 22-series short TSB-AD-M subset (55 of 180 series fall below the 16,384 calibration size)
+     (BENCHMARK §4.29). Anomaly detection outputs (NAB 73.42 / 66.25 / 78.39,
+     TSB-AD-U and TSB-AD-M raw/percentile, telemanom) remain untouched.
    - Iteration 22 (product maturity, no scoring change): fixed attribution
      context correctness (removed trailing-point off-by-one slice, raised
      context cap 64 -> 256, configurable via
@@ -1181,8 +1190,8 @@ channels are eligible for acceptance.
      and documented rejected causal Mahalanobis / window-mean drift probes
      (BENCHMARK §4.28). All scoring outputs (NAB 73.42 / 66.25 / 78.39,
      eight TSB-AD-U metrics, four TSB-AD-M raw + percentile metrics,
-     telemanom report) stay bit-identical; workspace 627 tests (core 592,
-     node 19, web 16), core coverage 99.66 / 98.60 / 100 / 99.85, node
+     telemanom report) stay bit-identical; workspace then 627 tests (core 592,
+     node 19, web 16), core coverage 99.66 / 98.61 / 100 / 99.85, node
      97.58 / 96.19 / 100 / 100, web 99.20 / 99.12 / 100 / 100, lint /
      typecheck / build / package check clean.
    - Iteration 21 (accepted): added the causal pooled window-statistics kNN
@@ -1514,11 +1523,11 @@ channels are eligible for acceptance.
      0.4642) is unverified after the clean-dist revalidation.
    - Product readiness (priority for release): keep the browser/runtime axis,
      state migration, CI gates and documentation green for every accepted
-     signal so the SOTA detector is releasable; current gate is 627 unit
-     tests (core 592 across 50 files, node 19, web 16), 13 real-Chromium
+     signal so the SOTA detector is releasable; current gate is 634 unit
+     tests (core 599 across 51 files, node 19, web 16), 13 real-Chromium
      browser tests (9 core + 4 web, including end-to-end `createDetector()`
      WASM analysis), >= 95% coverage per dimension per package (core 99.66 /
-     98.60 / 100 / 99.85; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 /
+     98.61 / 100 / 99.85; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 /
      100 / 100), executable README example tests, synthetic attribution
      benchmark and rolling-origin forecast backtest baselines.
    - Validate on synthetic injections (level shift, ramp, seasonal phase

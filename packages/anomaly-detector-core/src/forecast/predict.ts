@@ -9,6 +9,8 @@
  * @module forecast/predict
  */
 
+import { capForecastIntervals } from './intervals.js'
+
 export type ModelCtor = new () => Record<string, unknown>
 
 export interface ModelOutput {
@@ -80,6 +82,11 @@ export function predictWithFallback(
       if (predicted.length === 0) {
         lastError = new Error(`Forecast model ${modelName} returned no finite predictions`)
         continue
+      }
+      if (lower.length === predicted.length && upper.length === predicted.length) {
+        const capped = capForecastIntervals(values, predicted, lower, upper)
+        lower = capped.lower
+        upper = capped.upper
       }
       return { predicted, lower, upper, modelName }
     } catch (err) {

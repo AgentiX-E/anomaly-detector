@@ -43,5 +43,7 @@ First public release.
   published entries), TSB-AD-M raw VUS-PR 0.5568 (1st of 32 published
   entries; causal percentile 0.5230), synthetic attribution benchmark
   (`benchmarks/attribution/`) and rolling-origin forecast backtest
-  (`benchmarks/forecast/`: MASE median 0.7329, pooled 90% coverage 0.9316).
+  (`benchmarks/forecast/`: MASE median 0.7329, normalized CRPS 2.0666,
+  interval score 26.4129, pooled 90% coverage 0.9113 under the causal
+  interval dispersion guard).
   See the repository `docs/BENCHMARK.md` for full tables.

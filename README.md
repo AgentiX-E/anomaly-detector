@@ -178,8 +178,10 @@ returns synchronously:
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
   deterministic fallback chain (`AutoForecaster -> AutoARIMA -> Theta ->
   Naive`); input validation and interval degradation; rolling-origin backtest
-  in `benchmarks/forecast/` (MASE median 0.7329, normalized CRPS 2.2143,
-  pooled 90% coverage 0.9316 across 58 NAB series)
+  in `benchmarks/forecast/` (MASE median 0.7329, normalized CRPS 2.0666,
+  pooled 90% coverage 0.9113 across 58 NAB series); a causal
+  dispersion-consistency guard caps pathological model intervals using only
+  the observed context
 - **Dual-runtime browser support** — pure JS detection/calibration plus
   browser anofox WASM forecasting (Vite consumers add
   `optimizeDeps.exclude: ['@sipemu/anofox-forecast']`; see the core README)
@@ -202,9 +204,9 @@ returns synchronously:
 | TSB-AD-M (180 series, 19.59M rows, 245.8M cell updates) raw VUS-PR / VUS-ROC | **0.5568 / 0.8820** (AUC-PR 0.5092 / AUC-ROC 0.8468; **1st of 32 published entries**; ahead of CHARM_kNN 0.5394 (+0.0173; 87/180), AxonAD 0.4954 (+0.0614; 96/180), all 23 pinned baselines (best CNN 0.3130, +0.2438; 141/180 min pair wins) and StreamVAE 0.4353 / xLSTMAD 0.3923 / TSPulse FT 0.3866; causal percentile VUS-PR / VUS-ROC **0.5230 / 0.8712**, AUC-PR/AUC-ROC 0.4890 / 0.8394; exceeds every published raw entry except CHARM_kNN) |
 | Telemanom-style point report (SMAP/MSL/SMD/PSM/SWaT, 62 series from TSB-AD-M) | raw best F1 **0.5848** (P 0.6376 / R 0.6180), point-adjusted F1 **0.9528**; calibrated percentile best F1 **0.5790** (P 0.6205 / R 0.6204), PA-F1 **0.9531**; per-family percentile best F1 / PA-F1: SMAP 0.6826 / 0.9867, MSL 0.6040 / 0.9769, SMD 0.4760 / 0.9063, PSM 0.2876 / 0.9344, SWaT 0.2858 / 0.8442 |
 | Synthetic attribution (30 trials, context 256) | point spikes **30/30**, two-dimension order **30/30** (rho 1.000), 30/60-sample level shifts **29/30**, 30-sample variance 22/30 |
-| Rolling-origin forecast backtest (58 NAB series, context 256, horizon 8) | 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; MASE median 0.7329 (mean 1.9646), normalized CRPS 2.2143, pinball 1.0080, interval score 27.9261, pooled 90% coverage 0.9316 |
-| Unit tests | 627 tests across 3 packages (core 592, node 19, web 16), zero module mocks of SUT |
-| Coverage (core) | 99.66% stmts / 98.60% branch / 100% funcs / 99.85% lines |
+| Rolling-origin forecast backtest (58 NAB series, context 256, horizon 8) | 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; MASE median 0.7329 (mean 1.9646), normalized CRPS 2.0666, pinball 0.9170, interval score 26.4129, width 10.2678, pooled 90% coverage 0.9113 |
+| Unit tests | 634 tests across 3 packages (core 599, node 19, web 16), zero module mocks of SUT |
+| Coverage (core) | 99.66% stmts / 98.61% branch / 100% funcs / 99.85% lines |
 | Browser tests | 13 tests in real headless Chromium (9 core + 4 web, including multivariate envelope/surge/pooled-evidence detection and state round-trip, end-to-end `createDetector()` WASM analysis + state restore, and multivariate attribution) |
 | Performance | ~0.202 ms/point (NAB harness, 73.8 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m46s scan wall (slowest shard 466.0 s; `--verify 3` raw + percentile evaluations follow); TSB-AD-M 245.8M cell updates in 5 shards, 74.9 min wall (slowest shard 4,493.2 s; 512 KiB percentile ring + 64 KiB detrend ring + 4 KiB sustain ring + ~17.2 KiB/dimension surge rings + six 1024x5 pooled reservoir libraries (240 KiB); the iteration-21 verification reran TSB-AD-M, NAB and TSB-AD-U sequentially) |
 

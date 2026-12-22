@@ -397,10 +397,15 @@ Intervals with mismatched length are cleared to `[]`; if every model fails the
 last error is thrown. `validateForecastInput()` rejects malformed inputs and
 normalizes timestamps.
 
-The rolling-origin backtest in `benchmarks/forecast/` measures the default
-stack on all 58 NAB series (context 256, horizon 8): MASE median 0.7329,
-normalized CRPS 2.2143, pinball 1.0080, interval score 27.9261 and pooled
-90% coverage 0.9316 over 455 valid windows (0 failures).
+`predictWithFallback` applies the causal dispersion-consistency guard
+(`forecast/intervals.ts`) to every model output with complete intervals:
+each side is capped at `1.2 * sigma_context * (1 + 0.15 * (h - 1))`, where
+`sigma_context` is the population standard deviation of the observed
+context. The rolling-origin backtest in `benchmarks/forecast/` measures the
+default stack on all 58 NAB series (context 256, horizon 8): MASE median
+0.7329, normalized CRPS 2.0666, pinball 0.9170, interval score 26.4129,
+normalized width 10.2678 and pooled 90% coverage 0.9113 over 455 valid
+windows (0 failures).
 
 TimesFM 2.x adapters (`@agentix-e/timesfm-node` / `@agentix-e/timesfm-web`)
 support `executionProvider` selection (`webgpu` -> `['webgpu','wasm']`,
@@ -423,7 +428,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 627 tests across 3 packages (core 592, node 19, web 16),
+- **Unit**: 634 tests across 3 packages (core 599, node 19, web 16),
   no module mocking of the code under test (DI seams only); README examples
   and synthetic attribution are executable tests
 - **Browser**: 13 tests in real headless Chromium (Playwright; 9 core + 4 web,
@@ -432,7 +437,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   restore, and multivariate attribution)
   covering detect + calibrate + utils + TimesFM Web adapter; Vite
   `optimizeDeps.exclude` keeps the WASM path resolvable
-- **Coverage**: core 99.66% stmts / 98.60% branch / 100% funcs / 99.85% lines
+- **Coverage**: core 99.66% stmts / 98.61% branch / 100% funcs / 99.85% lines
   (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `surge.ts` 100 / 100 /
   100 / 100, `envelope.ts` 99.25 / 97.74 / 100 / 100); node 97.58 / 96.19 /
   100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per
@@ -441,7 +446,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   synthetic attribution harness in `benchmarks/attribution/` (30 trials:
   spikes 30/30, two-dim rho 1.000, 30/60-sample level shifts 29/30),
   rolling-origin forecast backtest in `benchmarks/forecast/` (MASE median
-  0.7329, CRPS 2.2143, pooled coverage 0.9316),
+  0.7329, CRPS 2.0666, pooled coverage 0.9113),
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
