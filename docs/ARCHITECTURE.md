@@ -61,6 +61,7 @@ core/src/
 │   ├── surge.ts           MultivariateSurgeChannel (causal multivariate dispersion/CUSUM surge evidence)
 │   ├── pooled-window-stats-knn.ts PooledWindowStatsKnnChannel (causal pooled-window-statistics kNN novelty evidence)
 │   ├── anchored-window-stats-knn.ts AnchoredWindowStatsKnnChannel (causal anchored-window-statistics kNN novelty evidence)
+│   ├── multivariate-fusion.ts Multivariate dimension-score fusion (configurable max/mean weight)
 │   ├── reliability.ts     DimensionReliability (causal per-dimension binary-chatter weighting)
 │   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
@@ -266,7 +267,9 @@ core/src/
      Quiet/constant flags keep most of their weight, while routine
      high-frequency indicator chatter is smoothly suppressed so a single flip
      cannot dominate `max` fusion; the weighted score sets the `max`/`mean`
-     terms and the fused `grade` (`gradeFromScore(weightedScore)`), while the
+     terms (combined by `MultivariateFusionConfig.maxWeight=0.35` max plus
+     `0.65` mean via `fuseMultivariateBaseScore`, configurable through
+     `detector.trcf.fusion`) and the fused `grade` (`gradeFromScore(weightedScore)`), while the
      raw dimension percentile remains untouched (`reliabilityStates` is
      serialised per dimension and restored defensively); non-finite inputs do
      not advance state;
@@ -470,22 +473,23 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 682 tests across 3 packages (core 647 across 54 files, node 19, web 16),
+- **Unit**: 691 tests across 3 packages (core 656 across 55 files, node 19, web 16),
   no module mocking of the code under test (DI seams only); README examples
   and synthetic attribution are executable tests; `test/unit/perf.test.ts`
   pins throughput budgets and bounded state growth
 - **Browser**: 16 tests in real headless Chromium (Playwright; 12 core + 4 web,
-  including multivariate envelope/surge/pooled-evidence detection and state
+  including multivariate envelope/surge/pooled/anchored-evidence detection and state
   round-trip, end-to-end `createDetector()` browser WASM analysis + state
   restore, multivariate attribution, and 3 built-ESM `dist/` tests that
   import all six subpaths and assert the Node-only `AnofoxForecaster`
   rejection)
   covering detect + calibrate + utils + TimesFM Web adapter; Vite
   `optimizeDeps.exclude` keeps the WASM path resolvable
-- **Coverage**: core 99.71% stmts / 99.35% branch / 100% funcs / 99.88% lines
+- **Coverage**: core 99.71% stmts / 99.36% branch / 100% funcs / 99.88% lines
   (`anchored-window-stats-knn.ts` 100 / 100 / 100 / 100,
   `pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `dispersion.ts`
-  100 / 100 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100, `envelope.ts`
+  100 / 100 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100,
+  `multivariate-fusion.ts` 100 / 100 / 100 / 100, `envelope.ts`
   99.63 / 99.05 / 100 / 100); node 97.58 / 96.19 /
   100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per
   package)
@@ -495,18 +499,22 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   0.751-0.919, equal-magnitude simultaneous top-2 sets 30/30,
   two-dim opposite shift ordered 30/30 with top-2 set 27/30),
   rolling-origin forecast backtest in `benchmarks/forecast/` (MASE median
-  0.7329, CRPS 2.0666, pooled coverage 0.9113),
-  performance/state-size contract in `benchmarks/perf/` (0.228-0.237 ms/point
+  0.7329, CRPS 2.0666, pooled coverage 0.9113; same-protocol zero-shot
+  TimesFM 2.5 comparison MASE median 0.5772 / CRPS 1.5055 / width 2.9165
+  but pooled coverage 0.8297, so Anofox remains default and TimesFM opt-in),
+  performance/state-size contract in `benchmarks/perf/` (0.218-0.237 ms/point
   univariate, 0.152-0.155 ms/row for 3-dim fused pipeline, 1.82 MB saturated
   state with exact restore) with Vitest micro-benchmarks in
   `packages/anomaly-detector-core/bench/`,
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
-  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5608 / VUS-ROC
-  0.8831, causal percentile VUS-PR 0.5307 / VUS-ROC 0.8728; rank 1/32;
+  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5661 / VUS-ROC
+  0.8851, causal percentile VUS-PR 0.5536 / VUS-ROC 0.8769; rank 1/32;
   per-dimension `RobustResidualDetector` weighted by causal
-  `DimensionReliability`, fused by `0.75 * max + 0.25 * mean` plus
+  `DimensionReliability`, fused by `0.35 * max + 0.65 * mean`
+  (`MultivariateFusionConfig.maxWeight = 0.35`; configurable through
+  `detector.trcf.fusion`) plus
   `MultivariateSurgeChannel` evidence, then `MultivariateEnvelopeChannel`,
   with `updateWithPercentile` blending the trailing 65,536-sample centred
   rank (after 8,192-sample mean centring) with the saturating grade via

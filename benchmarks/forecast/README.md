@@ -95,3 +95,39 @@ score by 5.4% and width by 17.1%, while pooled coverage stays above 0.91
 (40.0) because their naive scale is nearly zero. These numbers are a
 reproduction baseline, not a claim of forecast SOTA; the production detection
 ranking does not depend on them.
+
+## TimesFM same-protocol comparison
+
+`run-timesfm.mjs` runs the production `TimesfmNodeAdapter` with the TimesFM
+2.5 200M ONNX model (`@agentix-e/timesfm-node`) on the identical NAB origins,
+256-sample context and 8-step horizon and writes the same JSON schema:
+
+```bash
+TIMESFM_MODEL_PATH=/path/to/timesfm-2.5.onnx \
+  node benchmarks/forecast/run-timesfm.mjs /path/to/NAB /tmp/forecast-timesfm.json
+python3 benchmarks/forecast/evaluate.py /tmp/forecast-timesfm.json
+```
+
+The model file is not vendored; download the official `timesfm-onnx-2.5.zip`
+release asset and pass the extracted `timesfm-2.5.onnx`. On the same 464
+windows (58 series, 455 valid, 9 skipped zero-scale, 0 failures) the zero-shot
+TimesFM 2.5 run produced:
+
+| Metric | Anofox default | TimesFM 2.5 (zero-shot) |
+|--------|---------------:|------------------------:|
+| MASE mean / median | 1.9646 / 0.7329 | **1.6958 / 0.5772** |
+| CRPS (normalized) | 2.0666 | **1.5055** |
+| Pinball (normalized) | 0.9170 | **0.6540** |
+| Interval score (normalized) | 26.4129 | **23.2442** |
+| Interval width (normalized) | 10.2678 | **2.9165** |
+| Coverage pooled | **0.9113** | 0.8297 |
+| Coverage window p10 / p50 / p90 | 0.75 / 1.00 / 1.00 | 0.50 / 0.875 / 1.00 |
+
+TimesFM improves point accuracy and sharpness on the identical windows but
+its zero-shot 10/90% quantile intervals under-cover (pooled 0.83 versus the
+nominal 0.90 and the production stack's 0.91); per-folder TimesFM coverage
+ranges from 0.768 (`realTraffic`) to 0.880 (`artificialWithAnomaly`). The
+production stack therefore keeps Anofox auto-selection as the default
+forecaster and exposes TimesFM as an opt-in adapter rather than replacing it.
+These numbers are a zero-shot single-seed comparison on NAB, not a
+fine-tuned foundation-model claim.

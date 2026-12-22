@@ -26,6 +26,7 @@ import {
   MultivariateSurgeChannel,
   PooledWindowStatsKnnChannel,
   RobustResidualDetector,
+  fuseMultivariateBaseScore,
 } from '../../packages/anomaly-detector-core/dist/detect/index.js'
 
 const dataDir = resolve(process.argv[2] ?? process.env.TSB_AD_M_DIR ?? 'TSB-AD-M')
@@ -115,7 +116,7 @@ function scoreSeries(columns) {
     const count = counts[i]
     if (count === 0) continue
     for (let d = 0; d < dims; d++) row[d] = columns[d][i]
-    const baseCombined = 0.75 * maxScore[i] + 0.25 * (sumScore[i] / count)
+    const baseCombined = fuseMultivariateBaseScore(maxScore[i], sumScore[i] / count)
     const surgeEvidence = surge.update(row).evidence
     const pooledEvidence = pooledStatsKnn.update(row)
     const anchoredEvidence = anchoredStatsKnn.update(row)

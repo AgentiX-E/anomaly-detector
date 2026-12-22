@@ -52,6 +52,12 @@ import {
   type AnchoredWindowStatsKnnConfigInput,
   type AnchoredWindowStatsKnnState,
 } from './anchored-window-stats-knn.js'
+import {
+  fuseMultivariateBaseScore,
+  normalizeMultivariateFusionConfig,
+  type MultivariateFusionConfig,
+  type MultivariateFusionConfigInput,
+} from './multivariate-fusion.js'
 
 export interface TrcfDetectorConfig {
   windowSize: number
@@ -79,6 +85,8 @@ export interface TrcfDetectorConfig {
   pooledStatsKnn?: PooledWindowStatsKnnConfigInput
   /** Causal anchored window-statistics kNN evidence for multivariate points. */
   anchoredStatsKnn?: AnchoredWindowStatsKnnConfigInput
+  /** Per-timestamp max/mean dimension-score fusion tuning. */
+  fusion?: MultivariateFusionConfigInput
 }
 
 const DEFAULT_CONFIG: TrcfDetectorConfig = {
@@ -145,6 +153,7 @@ export class TrcfDetector implements IDetector {
   private surgeFusion: MultivariateSurgeChannel
   private pooledStatsKnn: PooledWindowStatsKnnChannel
   private anchoredStatsKnn: AnchoredWindowStatsKnnChannel
+  private fusion: MultivariateFusionConfig
   private scoreHistory = new RollingWindow(512)
   private lastProcessedTimestamp: number | null = null
   private recentDimensionPoints: DataPoint[] = []
@@ -162,6 +171,7 @@ export class TrcfDetector implements IDetector {
     this.surgeFusion = new MultivariateSurgeChannel(this.config.surge)
     this.pooledStatsKnn = new PooledWindowStatsKnnChannel(this.config.pooledStatsKnn)
     this.anchoredStatsKnn = new AnchoredWindowStatsKnnChannel(this.config.anchoredStatsKnn)
+    this.fusion = normalizeMultivariateFusionConfig(this.config.fusion)
   }
 
   detect(point: DataPoint, context: DataPoint[] = []): DetectionResult {
@@ -216,6 +226,7 @@ export class TrcfDetector implements IDetector {
     }
     this.config = { ...DEFAULT_CONFIG, ...(parsed.config ?? {}) }
     validateConfig(this.config)
+    this.fusion = normalizeMultivariateFusionConfig(this.config.fusion)
     this.isMultivariate = parsed.isMultivariate ?? false
     this.dimensionNames = Array.isArray(parsed.dimensionNames) ? parsed.dimensionNames : []
     this.attributor = this.config.attributionEnabled ? new DimensionAttributor() : null
@@ -530,7 +541,7 @@ export class TrcfDetector implements IDetector {
       return { score: 0, grade: 0, percentile: 0, pointZ: 0, seasonalZ: 0, diffZ: 0, seasonalDiffZ: 0, windowMeanZ: 0, shapeZ: 0, trendZ: 0, novelty: 0, neighborDistance: 0, subspaceZ: 0, knnScore: 0, polyZ: 0, regimeZ: 0, statsKnnScore: 0, arZ: 0, arQuality: 0, dispersionZ: 0, period }
     }
     const meanScore = scores.reduce((a, b) => a + b, 0) / scores.length
-    const baseCombined = 0.75 * maxScore + 0.25 * meanScore
+    const baseCombined = fuseMultivariateBaseScore(maxScore, meanScore, this.fusion)
     const surge = this.surgeFusion.update(dimensionValues)
     const pooledEvidence = this.pooledStatsKnn.update(dimensionValues)
     const anchoredEvidence = this.anchoredStatsKnn.update(dimensionValues)

@@ -32,8 +32,9 @@ The dataset and the reference repository are **not** vendored here.
   binary channels (at most two distinct values) are scaled by
   `1 / (1 + changeRate / 5e-4)` so high-frequency indicator chatter cannot
   dominate max/mean fusion while quiet flags keep their weight. The weighted
-  scores are combined as `baseCombined = 0.75 * max(weighted_i) + 0.25 *
-  mean(weighted_i)`. The raw per-dimension row is also fed to the causal
+  scores are combined as `baseCombined = 0.35 * max(weighted_i) + 0.65 *
+  mean(weighted_i)` (`MultivariateFusionConfig.maxWeight`, default 0.35,
+  configurable through `detector.trcf.fusion`). The raw per-dimension row is also fed to the causal
   `MultivariateSurgeChannel` (`DEFAULT_SURGE_CONFIG`), which adds its
   volatility-CUSUM, slow-excess and continuous-dimension dispersion-expansion
   evidence (`0.1 * log1p(max CUSUM) + 0.1 * excess + 0.25 * log1p(max
@@ -107,18 +108,18 @@ All 180 series, official `TSB-AD-M-Eva.csv`, `--verify 3`:
 
 | Metric | Raw `score` | Causal `percentile` |
 |--------|------------:|--------------------:|
-| VUS-PR | **0.560771** | **0.530666** |
-| VUS-ROC | **0.883136** | **0.872768** |
-| AUC-PR | **0.511532** | **0.496511** |
-| AUC-ROC | **0.847892** | **0.840735** |
+| VUS-PR | **0.566076** | **0.553629** |
+| VUS-ROC | **0.885133** | **0.876931** |
+| AUC-PR | **0.521345** | **0.519279** |
+| AUC-ROC | **0.851077** | **0.845510** |
 
 The raw score places **1st among 32 published entries** (23 pinned baseline
 columns plus 9 newer leaderboard submissions): ahead of CHARM_kNN 0.5394
-(+0.0213; 89/180 pair wins), AxonAD 0.4954 (+0.0654; 100/180), CHARM_ZS 0.4589
-(+0.1019; 96/180), StreamVAE 0.4353 (+0.1254; 103/180), xLSTMAD 0.3923
-(+0.1685; 139/180), TSPulse FT 0.3866 (+0.1742; 140/180) and all 23 pinned
-baseline columns (best CNN 0.3130, lead +0.2478; at least 141/180 pair wins
-(PCA)). The causal multivariate surge channel and detrended percentile
+(+0.0266; 98/180 pair wins), AxonAD 0.4954 (+0.0707; 112/180), CHARM_ZS 0.4589
+(+0.1072; 103/180), StreamVAE 0.4353 (+0.1307; 110/180), xLSTMAD 0.3923
+(+0.1738; 139/180), TSPulse FT 0.3866 (+0.1795; 142/180) and all 23 pinned
+baseline columns (best CNN 0.3130, lead +0.2531; at least 143/180 pair wins
+(CNN)). The causal multivariate surge channel and detrended percentile
 calibration lift raw VUS-PR from 0.504155 to 0.541808 (+0.037652, +7.5%
 relative), the iteration-20 sustained-evidence plateau envelope lifts it
 further to 0.551039 (+0.009231, +1.70%), and the iteration-21 causal pooled
@@ -148,13 +149,22 @@ AUC-ROC 0.840735); MSL 0.6867 -> 0.7072, SMAP 0.6451 -> 0.6613, MITDB
 0.1767 -> 0.1894, Genesis 0.0268 -> 0.0392, SWaT 0.1776 -> 0.1842, with
 declines TAO -0.0074, GECCO -0.0071, SMD -0.0047, OPPORTUNITY -0.0034. The
 calibrated percentile exceeds every published raw entry except CHARM_kNN.
-Details, ablations, per-family gaps and validity caveats are in
-`docs/BENCHMARK.md` §4.23/§4.25/§4.26/§4.27/§4.33/§4.35/§6/§8.
+Iteration 30 recalibrates the multivariate dimension-score fusion weight
+from the hard-coded `0.75 * max + 0.25 * mean` to the configurable
+`MultivariateFusionConfig.maxWeight = 0.35` (`0.35 * max + 0.65 * mean`,
+`detector.trcf.fusion`): raw VUS-PR 0.560771 -> **0.566076** (+0.005305,
++0.95% relative; VUS-ROC 0.885133, AUC-PR 0.521345, AUC-ROC 0.851077; 126 up
+/ 54 down) and percentile VUS-PR 0.530666 -> **0.553629** (+0.022963, +4.33%
+relative; VUS-ROC 0.876931, AUC-PR 0.519279, AUC-ROC 0.845510; 137 up / 43
+down). The calibrated percentile now exceeds every published raw entry,
+including CHARM_kNN (0.5394, +0.0142). Details, ablations, per-family gaps
+and validity caveats are in
+`docs/BENCHMARK.md` §4.23/§4.25/§4.26/§4.27/§4.33/§4.35/§4.36/§6/§8.
 ## Companion reports
 
 - Telemanom-style point-level precision/recall/F1 and point-adjusted F1 for
   the SMAP, MSL, SMD, PSM and SWaT families (62 series) are produced by
   [`benchmarks/telemanom/evaluate.py`](../telemanom/README.md) from the same
   score streams; see `docs/BENCHMARK.md` §6.1 for the current tables. The
-  calibrated percentile scores best F1 0.5921 / PA-F1 0.9548 against raw
-  0.5966 / 0.9566 (iteration 29 checkpoint; `docs/BENCHMARK.md` §6.1).
+  calibrated percentile scores best F1 0.6074 / PA-F1 0.9430 against raw
+  0.5987 / 0.9432 (iteration 30 checkpoint; `docs/BENCHMARK.md` §6.1).

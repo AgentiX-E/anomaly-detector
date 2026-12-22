@@ -28,6 +28,7 @@ import {
   MultivariateSurgeChannel,
   PooledWindowStatsKnnChannel,
   RobustResidualDetector,
+  fuseMultivariateBaseScore,
 } from '../../packages/anomaly-detector-core/dist/detect/index.js'
 
 const UNIVARIATE_POINTS = 12000
@@ -132,7 +133,7 @@ function measureMultivariate() {
     }
     for (let i = 0; i < n; i++) {
       for (let d = 0; d < dims; d++) row[d] = columns[d][i]
-      const base = 0.75 * maxScore[i] + 0.25 * (sumScore[i] / counts[i])
+      const base = fuseMultivariateBaseScore(maxScore[i], sumScore[i] / counts[i])
       const surgeEvidence = surge.update(row).evidence
       const pooledEvidence = pooled.update(row)
       const anchoredEvidence = anchored.update(row)

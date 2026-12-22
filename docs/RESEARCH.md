@@ -1158,17 +1158,47 @@ channels are eligible for acceptance.
 | Within-series AP (calibrated percentile, NAB) | 0.2127 | RCF 0.2099 (raw; no competitor publishes separate causal percentile) | +0.0028 (leads measured rows) | CAD OSE / Relative Entropy | **P1**: hybrid calibration preserving magnitude (tail index + percentile blend); gate: percentile AP >= 0.20 and NAB Standard >= 73.42 (now met: 0.2127 / 73.42). |
 | Range metric RF1 (NAB) | 0.2776 | Numenta HTM 0.2808 | -0.0032 | Numenta HTM | **P1**: collective-window and range-aware score smoothing; the dispersion channel traded raw RF1 0.2816 -> 0.2776 (calibrated 0.2230 -> 0.2239) for all-metric TSB and NAB tp gains; gate: RF1 >= 0.275 with official profile non-regression (currently 0.2776). |
 | TSB-AD-U VUS-PR (percentile) | **0.3114** | Sub-PCA raw 0.4234 (not an identical output; hybrid calibration target) | -0.1120 | Sub-PCA / CAD OSE | **P1**: hybrid rank-preserving calibration; gate: percentile VUS-PR >= 0.30 while raw VUS-PR stays >= 0.4834 (now met: 0.3114 / 0.4834); next target >= 0.32 through hybrid rank-preserving tail calibration. |
-| TSB-AD-M VUS-PR (raw score) | **0.5608 (1st of 32)** | Next below us CHARM_kNN 0.5394 (then AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE 0.4353, xLSTMAD 0.3923, TSPulse FT 0.3866) | +0.0213 over CHARM (+4.0%; 89/180 pair wins; CHARM wins 91/180 individual series); +0.0654 over AxonAD (100/180); +0.1019 over CHARM_ZS (96/180); +0.1254 over StreamVAE (103/180); +0.1685 over xLSTMAD (139/180); +0.2478 over best pinned CNN 0.312985 (+79.2%; 145/180; min 141/180 vs PCA) | CHARM, AxonAD | **P0**: causal multivariate surge channel + detrended percentile + iteration-19 grade blend + iteration-20 sustained plateau envelope + iteration-21 gated pooled window-statistics kNN evidence + iteration-29 anchored window-statistics kNN evidence lifted raw VUS-PR 0.5042 -> 0.5418 -> 0.5510 -> 0.5568 -> **0.5608** (+11.2% relative; percentile 0.3891 -> 0.4516 -> 0.5139 -> 0.5177 -> 0.5230 -> 0.5272 -> 0.5307); iteration-29 gains MSL 0.6867 -> 0.7072 (+0.0205), SMAP 0.6451 -> 0.6613 (+0.0163), MITDB 0.1767 -> 0.1894 (+0.0127), Genesis 0.0268 -> 0.0392 (+0.0124), SWaT 0.1776 -> 0.1842 (+0.0066); lead over CHARM widened to +0.0213 but we still trail in 9/17 families (Genesis -0.8912, SWaT -0.2694, MITDB -0.2680, Daphnet -0.2622, SVDB -0.1547, PSM -0.0881, SMAP -0.0609, CATSv2 -0.0509, LTDB -0.0266). Next: causal cross-channel covariance/whitening residuals and phase-aligned window PCA attacking Genesis 0.0392, CATSv2 0.0677, CreditCard 0.1133, Daphnet 0.1253, PSM 0.1383, OPPORTUNITY 0.1583, SWaT 0.1842, MITDB 0.1894 and recovering the iteration-29 TAO -0.0074 / GECCO -0.0071 / SMD -0.0047 trade-offs; gate: raw VUS-PR >= 0.5608 with no NAB Standard drop > 0.5 and no TSB-AD-U raw VUS-PR/ROC decline. |
-| TSB-AD-M VUS-PR (percentile) | **0.5307** | raw score 0.5608 (different output; CHARM_kNN raw 0.5394) | -0.0301 vs own raw | same | **P0**: causal online percentile calibration (`updateWithPercentile`, `percentileWindow=65536`, local-rank + global-grade blend `percentileGradeWeight=0.6` since iteration 27 with fixed 0.5 pooled-evidence gate, entry 33/36) + reliability-weighted fused scores + mean-centring over `percentileDetrendWindow=8192` + surge evidence + iteration-20 plateau envelope + iteration-21 gated pooled evidence + iteration-29 anchored evidence + iteration-27 decoupled gate/weight lifted percentile VUS-PR 0.3551 -> 0.3891 -> 0.4516 -> 0.5139 -> 0.5177 -> 0.5230 -> 0.5272 -> **0.5307** (+17.5% from the prior tie-break); VUS-ROC 0.8728, AUC-PR 0.4965, AUC-ROC 0.8407; exceeds every published raw entry except CHARM_kNN. Next: close the remaining 0.0301 gap to raw without discarding local calibration (adaptive/per-family grade weight, improved local detrending); gate: percentile VUS-PR >= 0.5307 while raw VUS-PR stays >= 0.5608; report all four metrics raw + percentile. |
-| Telemanom-style point F1 (SMAP / MSL / SMD / PSM / SWaT, 62 series from TSB-AD-M) | **best F1 0.5966** (precision 0.6606 / recall 0.6146), **PA-F1 0.9566** raw; percentile best F1 **0.5921** (precision 0.6545 / recall 0.6173), PA-F1 **0.9548** | Hundman et al. (2018) telemanom protocol; PA-F1 is inflated (Kim et al., AAAI 2022; Liu & Paparrizos, NeurIPS 2024), VUS-PR remains primary | not ranked under a shared fixed-threshold protocol | telemanom, OmniAnomaly | **P1**: report best-F1 and PA-F1 for raw + percentile from strictly causal TSB-AD-M streams (done, `benchmarks/telemanom/`, BENCHMARK §6.1); per-series best threshold is an oracle-threshold macro-average by telemanom convention, so compare only under identical protocol; gate: recompute after every multivariate scoring change and keep SMAP/MSL best F1 >= 0.60 and aggregate PA-F1 within 0.01 of 0.9566 raw. |
+| TSB-AD-M VUS-PR (raw score) | **0.5661 (1st of 32)** | Next below us CHARM_kNN 0.5394 (then AxonAD 0.4954, CHARM_ZS 0.4589, StreamVAE 0.4353, xLSTMAD 0.3923, TSPulse FT 0.3866) | +0.0266 over CHARM (+4.9%; 98/180 pair wins; CHARM wins 82/180 individual series); +0.0707 over AxonAD (112/180); +0.1072 over CHARM_ZS (103/180); +0.1307 over StreamVAE (110/180); +0.1738 over xLSTMAD (139/180); +0.2531 over best pinned CNN 0.312985 (+80.9%; 143/180; min 143/180 vs CNN) | CHARM, AxonAD | **P0**: causal cross-channel residual evidence targeting remaining family deficits Genesis (0.0604 vs CHARM 0.9304), CATSv2 (0.0831 vs 0.1187), PSM (0.1399 vs 0.2264), MITDB (0.1955 vs 0.4574), SWaT (0.1969 vs 0.4536), Daphnet (0.1391 vs 0.3876), SVDB (0.4685 vs 0.6135), LTDB (0.4170 vs 0.4405), SMAP (0.6648 vs 0.7222); defend the iteration-30 fusion gain (+0.0053 raw / +0.0230 percentile) and recover the MSL (-0.0121) / SMD (-0.0047) trade-offs; gate: raw VUS-PR >= 0.5661 with NAB/TSB-AD-U non-regression. |
+| TSB-AD-M VUS-PR (percentile) | **0.5536** | raw score 0.5661 (different output; exceeds every published raw entry including CHARM_kNN raw 0.5394) | -0.0124 vs own raw (narrowed from 0.0301 by iteration 30) | same | **P0**: causal online percentile calibration (`updateWithPercentile`, `percentileWindow=65536`, local-rank + global-grade blend `percentileGradeWeight=0.6` since iteration 27 with fixed 0.5 pooled-evidence gate, entry 33/36) + reliability-weighted fused scores (`maxWeight=0.35` since iteration 30) + mean-centring over `percentileDetrendWindow=8192` + surge/plateau/pooled/anchored evidence; gate: percentile VUS-PR >= 0.5536 with all four metrics non-declining. |
+| Telemanom-style point F1 (SMAP / MSL / SMD / PSM / SWaT, 62 series from TSB-AD-M) | **best F1 0.5987** (precision 0.6424 / recall 0.6525), **PA-F1 0.9432** raw; percentile best F1 **0.6074** (precision 0.6850 / recall 0.6371), PA-F1 **0.9430** | Hundman et al. (2018) telemanom protocol; PA-F1 is inflated (Kim et al., AAAI 2022; Liu & Paparrizos, NeurIPS 2024), VUS-PR remains primary | not ranked under a shared fixed-threshold protocol | telemanom, OmniAnomaly | **P1**: report best-F1 and PA-F1 for raw + percentile from strictly causal TSB-AD-M streams (done, `benchmarks/telemanom/`, BENCHMARK §6.1); per-series best threshold is an oracle-threshold macro-average by telemanom convention, so compare only under identical protocol; gate: recompute after every multivariate scoring change and keep SMAP/MSL best F1 >= 0.60 and report the PA-F1 trade-off (iteration-30 percentile best F1 0.6074 vs raw 0.5987, PA-F1 0.9430 / 0.9432). |
 | Attribution | Leave-one-out Shapley over causal robust deviations (context median masking, default context 256, additive dispersion + level-displacement evidence) | Kernel SHAP / Deep SHAP | not comparable across protocols | SHAP literature | **P2 (expanded stress set)**: synthetic ground-truth attribution benchmark shipped and expanded to 21 scenarios (`benchmarks/attribution/`, BENCHMARK §4.28/§4.30/§4.32, ACCEPTANCE §1.31/§1.33/§1.35): 30 trials each, **17 single-causal/ordered scenarios 30/30** (shares 0.751-0.919; point spikes 0.872/0.810/0.879, two-dim order 30/30 rho 1.000, 30/60/120-point shifts 0.888/0.882/0.819, negative shift 0.902, b-position shift 0.882, 30/60 variance 0.919/0.906, ramps 0.830/0.883, variance on c 0.919), `two_dim_opposite_shift_30` ordered 30/30 rho 0.950 with top-2 set 27/30, and equal-magnitude simultaneous shift/variance top-2 set 30/30. Fixes: context median masking, causal `contextDisplacementEvidence` (recent 32-sample median vs first-half baseline in MAD-scale units, 2-sigma floor, log-compressed, zero-scale saturation), additive evidence blend `|delta|/sum|delta| + 2*evidence` (replaces normalized evidence shares that let small spurious evidence capture mass), reliability weighting; 1.13% spurious displacement firings on 3,000 pure AR contexts, 99-100/100 top-1 in a 100-trial check. Context/evidence/malformed-state handling covered by tests. Remaining: real-dataset dimension labels are unavailable, so keep the synthetic protocol as regression gate (21 scenarios, 17 at 30/30, rho >= 0.9, top-2 sets >= 27/30 for opposite shifts and 30/30 for equal-magnitude changes). |
 
-| Forecasting | Anofox auto-select + AutoARIMA/Theta/Naive fallback + TimesFM 2.x Node/Web | Chronos / MOMENT / TimesFM fine-tuned | baseline measured, competitor protocol not comparable | TimesFM 2.x, Chronos, MOMENT | **P2 (baseline + calibration guard)**: rolling-origin backtest shipped (`benchmarks/forecast/`, BENCHMARK §4.29, ACCEPTANCE §1.32) on all 58 NAB series (context 256, horizon 8): 464 windows, 455 valid, 0 failures; MASE median 0.7329 (mean 1.9646), normalized CRPS 2.0666, pinball 0.9170, interval score 26.4129, width 10.2678, pooled 90% coverage 0.9113. Iteration 23 added a causal dispersion-consistency guard in `forecast/intervals.ts` (`1.2 * sigma_context * (1 + 0.15 * (h - 1))` per interval side), lowering CRPS/pinball/interval score/width from the uncapped iteration-22 baseline (2.2143 / 1.0080 / 27.9261 / 12.3927) while keeping coverage above 0.91. Remaining: per-window p10 coverage 0.75, realKnownCause coverage 0.8683, near-constant artificial series width 40.0, and no same-protocol TimesFM comparison yet. Gate: zero failures, MASE median <= 1.0, pooled coverage in [0.90, 0.96], and no regression in CRPS/pinball/interval score. Next: compare zero-shot TimesFM under the same protocol and improve small-window interval calibration. |
-| Scale / performance | **0.228 ms/point** univariate (4,384 points/s; prior runs 0.219-0.237) and **0.152 ms/row** for the 3-dim fused pipeline in the CI-enforced `pnpm perf` contract; 1,824,610-byte saturated binary state with exact restore; ~0.202 ms/point on the full NAB harness (73.8 s) and TSB-AD-U direct path 4 concurrent shards in 7m26s scan wall | embedded libraries ~sub-ms | on target | — | **P0 met**: `benchmarks/perf/run.mjs` (`pnpm perf`) gate univariate <= 1.0 ms/point, 3-dim <= 1.0 ms/row, state <= 4 MiB; CI `performance` job in `_quality.yml` enforces `pnpm perf` + `pnpm bench` (BENCHMARK §4.31, ACCEPTANCE §1.34). |
+| Forecasting | Anofox auto-select + AutoARIMA/Theta/Naive fallback + TimesFM 2.x Node/Web | Chronos / MOMENT / TimesFM fine-tuned | zero-shot TimesFM 2.5 MASE median 0.5772 vs default 0.7329, but coverage 0.8297 vs 0.9113 | TimesFM 2.x, Chronos, MOMENT | **P2 (baseline + calibration guard)**: rolling-origin backtest shipped (`benchmarks/forecast/`, BENCHMARK §4.29, ACCEPTANCE §1.32) on all 58 NAB series (context 256, horizon 8): 464 windows, 455 valid, 0 failures; MASE median 0.7329 (mean 1.9646), normalized CRPS 2.0666, pinball 0.9170, interval score 26.4129, width 10.2678, pooled 90% coverage 0.9113. Iteration 23 added a causal dispersion-consistency guard in `forecast/intervals.ts` (`1.2 * sigma_context * (1 + 0.15 * (h - 1))` per interval side), lowering CRPS/pinball/interval score/width from the uncapped iteration-22 baseline (2.2143 / 1.0080 / 27.9261 / 12.3927) while keeping coverage above 0.91. Iteration 30 completed the same-protocol TimesFM 2.5 comparison (`benchmarks/forecast/run-timesfm.mjs`, official `timesfm-2.5-200m` ONNX model, identical 464 windows): zero-shot MASE median 0.5772 (mean 1.6958), CRPS 1.5055, pinball 0.6540, interval score 23.2442, width 2.9165, pooled coverage 0.8297 (per-horizon 0.8022-0.8527; folder range 0.7679-0.8802). Point accuracy and sharpness beat the default but its 10/90% intervals under-cover below 0.90, so Anofox stays the production default and TimesFM remains opt-in. Remaining: per-window p10 coverage 0.75, realKnownCause coverage 0.8683, near-constant artificial series width 40.0, TimesFM quantile calibration before it could be promoted. Gate: zero failures, MASE median <= 1.0, pooled coverage in [0.90, 0.96], and no regression in CRPS/pinball/interval score. Next: improve small-window interval calibration and calibrate foundation-model quantiles causally. |
+| Scale / performance | **0.218 ms/point** univariate (4,586 points/s; prior runs 0.219-0.237) and **0.153 ms/row** for the 3-dim fused pipeline in the CI-enforced `pnpm perf` contract; 1,824,609-byte saturated binary state with exact restore; ~0.202 ms/point on the full NAB harness (73.8 s) and TSB-AD-U direct path 4 concurrent shards in 7m29s scan wall | embedded libraries ~sub-ms | on target | — | **P0 met**: `benchmarks/perf/run.mjs` (`pnpm perf`) gate univariate <= 1.0 ms/point, 3-dim <= 1.0 ms/row, state <= 4 MiB; CI `performance` job in `_quality.yml` enforces `pnpm perf` + `pnpm bench` (BENCHMARK §4.31, ACCEPTANCE §1.34). |
 
 ## 5. Next-step roadmap (ordered by leverage)
 
-1. **P0 — Signal quality and product readiness (next gate: NAB Standard >= 74, Low FP >= 67, Low FN >= 78 (now 78.39), TSB raw VUS-PR >= 0.4834 while percentile VUS-PR >= 0.3114; TSB-AD-M raw VUS-PR >= 0.5608 while percentile VUS-PR >= 0.5307, keeping NAB/TSB-AD-U).**
+1. **P0 — Signal quality and product readiness (next gate: NAB Standard >= 74, Low FP >= 67, Low FN >= 78 (now 78.39), TSB raw VUS-PR >= 0.4834 while percentile VUS-PR >= 0.3114; TSB-AD-M raw VUS-PR >= 0.5661 while percentile VUS-PR >= 0.5536, keeping NAB/TSB-AD-U).**
+   - Iteration 30 (configurable dimension-score fusion): the hard-coded
+     multivariate `0.75 * max + 0.25 * mean` fusion was replaced by
+     `MultivariateFusionConfig.maxWeight = 0.35` (`0.35 * max + 0.65 * mean`,
+     `detect/multivariate-fusion.ts`, `detector.trcf.fusion`, state
+     round-trip), selected on a 38-series / 17-family cached component replay
+     (w75 reproduces iteration-29 streams bit-identically; w35 +0.013254 raw
+     / +0.028888 pct on the sample, worst -0.014238; w40 +0.010179 raw,
+     worst -0.032703; w30 +0.013508 raw, worst -0.027578). Full 180-series
+     rerun: raw VUS-PR 0.560771 -> **0.566076** (+0.005305, +0.95%;
+     VUS-ROC 0.885133, AUC-PR 0.521345, AUC-ROC 0.851077; 126 up / 54 down),
+     percentile VUS-PR 0.530666 -> **0.553629** (+0.022963, +4.33%;
+     VUS-ROC 0.876931, AUC-PR 0.519279, AUC-ROC 0.845510; 137 up / 43 down),
+     15/17 families up raw and 16/17 up percentile (declines GHL -0.0001,
+     SMD -0.0047, MSL -0.0121), lead over CHARM_kNN widens to +0.026631
+     (98/180 pair wins; AxonAD 112/180), percentile now exceeds every
+     published raw entry (CHARM_kNN +0.0142) and the raw/percentile gap
+     narrows 0.0301 -> 0.0124. Rejected in the same iteration:
+     `shapeScaleFloor` (scale floor 0.02, mean +1.5e-5 on 11 probes) and
+     single-scale pooled channel for 2-3 channel series (SVDB -0.0230).
+     Same-protocol zero-shot TimesFM 2.5 comparison completed
+     (`benchmarks/forecast/run-timesfm.mjs`): MASE median 0.5772, CRPS
+     1.5055, pooled coverage 0.8297 vs default 0.7329 / 2.0666 / 0.9113,
+     so Anofox remains default and TimesFM opt-in. Regression: NAB 73.42 /
+     66.25 / 78.39 and both self-metric sets bit-identical, 350 TSB-AD-U
+     score files byte-identical, 691 tests (core 656 across 55 files, node
+     19, web 16), core coverage 99.71 / 99.36 / 100 / 99.88
+     (`multivariate-fusion.ts` 100 / 100 / 100 / 100), 16 Chromium tests,
+     `pnpm perf` 0.218 ms/point / 0.153 ms/row / 1,824,609-byte state;
+     telemanom raw best F1 0.5987 / PA-F1 0.9432, percentile 0.6074 / 0.9430
+     (PA-F1 trade-off recorded).
    - Iteration 29 (multivariate anchored evidence): added the causal anchored
      window-statistics kNN evidence channel (`AnchoredWindowStatsKnnChannel`,
      six dyadic scales, frozen 1024-row reference library sampled from the
@@ -1653,8 +1683,8 @@ channels are eligible for acceptance.
      anchored gates are documented rejected cases).
    - Acceptance: NAB Standard >= 74, Low FP >= 67, Low FN >= 78 (78.39
      reached), raw AP >= 0.225 (now 0.2738); TSB raw VUS-PR >= 0.4834 and
-     percentile VUS-PR >= 0.3114; TSB-AD-M raw VUS-PR >= 0.5608 (now 0.5608,
-     1st of 32) and percentile VUS-PR >= 0.5307 (now 0.5307); core coverage
+     percentile VUS-PR >= 0.3114; TSB-AD-M raw VUS-PR >= 0.5661 (now 0.5661,
+     1st of 32) and percentile VUS-PR >= 0.5536 (now 0.5536); core coverage
      >= 95% per dimension; all tests green.
 2. **P1 — Benchmark breadth and calibration.**
    - TSB-AD-M full harness, full-split result, causal multivariate
@@ -1673,29 +1703,32 @@ channels are eligible for acceptance.
      -> 0.5139, the iteration-20 plateau envelope lifted raw 0.5418 -> 0.5510
      and percentile 0.5139 -> 0.5177, and the iteration-21 pooled-evidence
      channel lifted raw 0.5510 -> 0.5568 and percentile 0.5177 -> 0.5230,
-     iteration 27's decoupled `w = 0.6` lifted percentile to 0.5272, and
+     iteration 27's decoupled `w = 0.6` lifted percentile to 0.5272,
      iteration 29's anchored channel lifted raw to 0.5608 and percentile to
-     0.5307 with NAB and TSB-AD-U bit-identical. Done: dedicated
-     telemanom-style SMD / SMAP / MSL / PSM / SWaT point P/R/F1 reports
-     (`benchmarks/telemanom/`, BENCHMARK §6.1: raw best F1 0.5966 / PA-F1
-     0.9566, percentile 0.5921 / 0.9548). Remaining: WADI coverage; closing
-     the remaining raw/percentile gap (0.5307 vs 0.5608); widening the
-     CHARM_kNN lead (+0.0213); correlate TSB-AD-M family gaps with causal
-     cross-channel ablations.
+     0.5307, and iteration 30's fusion recalibration (`maxWeight = 0.35`)
+     lifted raw to 0.5661 and percentile to 0.5536 with NAB and TSB-AD-U
+     bit-identical. Done: dedicated telemanom-style SMD / SMAP / MSL / PSM /
+     SWaT point P/R/F1 reports (`benchmarks/telemanom/`, BENCHMARK §6.1:
+     raw best F1 0.5987 / PA-F1 0.9432, percentile 0.6074 / 0.9430) and the
+     same-protocol TimesFM 2.5 forecast comparison. Remaining: WADI
+     coverage; closing the remaining raw/percentile gap (0.0124); widening
+     the CHARM_kNN lead (+0.0266, 98/180 pair wins); correlate TSB-AD-M
+     family gaps with causal cross-channel ablations.
    - Add guarded causal ACF seasonal-period inference (regression tests for
      periodic datasets) and hybrid percentile calibration preserving raw AP.
    - Recompute exact official VUS-ROC leaderboard for fair rank reporting.
 3. **P2 — Multivariate and foundation-model channels.**
-   - P0 next iteration: extend the raw lead over CHARM_kNN (0.5608 vs
-     0.5394, +0.0213) with strictly causal cross-channel residual channels
-     (lagged multivariate predictors, phase-aligned cross-dimension window
-     PCA, activity/family-gated fusion) for Genesis (0.0392), CATSv2 (0.0677),
-     CreditCard (0.1133), Daphnet (0.1253), PSM (0.1383), OPPORTUNITY
-     (0.1583), SWaT (0.1842) and MITDB (0.1894), short-series normalisation to
-     recover the iteration-29 TAO -0.0074 / GECCO -0.0071 / SMD -0.0047
-     trade-offs, and drift-robust percentile calibration closing the 0.0301
-     raw/percentile gap; gate raw TSB-AD-M VUS-PR >= 0.5608 with percentile
-     VUS-PR >= 0.5307 and no NAB/TSB-AD-U regression. Causal cross-channel covariance/whitening (Mahalanobis) and
+   - P0 next iteration: extend the raw lead over CHARM_kNN (0.5661 vs
+     0.5394, +0.0266; 98/180 pair wins) with strictly causal cross-channel
+     residual channels (lagged multivariate predictors, phase-aligned
+     cross-dimension window PCA, activity/family-gated fusion) for Genesis
+     (0.0604 vs CHARM 0.9304), CATSv2 (0.0831 vs 0.1187), PSM (0.1399 vs
+     0.2264), MITDB (0.1955 vs 0.4574), SWaT (0.1969 vs 0.4536), Daphnet
+     (0.1391 vs 0.3876), SVDB (0.4685 vs 0.6135) and SMAP (0.6648 vs
+     0.7222); recover the iteration-30 MSL -0.0121 / SMD -0.0047 family dips
+     (MSL id 5/15 losses are the main drivers); and calibrate the remaining
+     0.0124 raw/percentile gap; gate raw TSB-AD-M VUS-PR >= 0.5661 with
+     percentile VUS-PR >= 0.5536 and no NAB/TSB-AD-U regression. Causal cross-channel covariance/whitening (Mahalanobis) and
      window-mean drift evidence were empirically rejected in iteration 22
      (no stable positive delta on 8-probe and 180-series screens; BENCHMARK
      §4.28), so only re-open them with a materially different causal

@@ -16,7 +16,11 @@ First public release.
   prototype-novelty ensemble, five-scale causal subsequence kNN, causal local
   polynomial residual, anchored regime-shift detection, window-statistics kNN,
   RLS AR residual and anchored dispersion-collapse channels.
-- Causal multivariate path: per-dimension reliability weighting, warmup
+- Causal multivariate path: per-dimension reliability weighting, configurable
+  dimension-score fusion (`MultivariateFusionConfig.maxWeight`, default 0.35,
+  i.e. `0.35 * max + 0.65 * mean`; validated by
+  `normalizeMultivariateFusionConfig`, exposed through
+  `detector.trcf.fusion`), warmup
   envelope channel with activity-gated fusion, percentile blending (trailing
   local rank of the de-trended fused score with the saturating grade via
   `percentileGradeWeight=0.6`, with the pooled-evidence importance gate fixed
@@ -55,17 +59,18 @@ First public release.
   `pnpm verify:packages` runtime-imports every ESM and CJS entry point, and
   real-Chromium tests cover 12 core tests including 3 built-ESM `dist/` tests.
 - Benchmarks: NAB Standard 73.42, TSB-AD-U raw VUS-PR 0.4834 (1st of 33
-  published entries), TSB-AD-M raw VUS-PR 0.5608 (1st of 32 published
-  entries; causal percentile 0.5307; raw lead over CHARM_kNN +0.0213 with
-  89/180 pair wins, telemanom raw best F1 0.5966 / PA-F1 0.9566), synthetic attribution benchmark
+  published entries), TSB-AD-M raw VUS-PR 0.5661 (1st of 32 published
+  entries; causal percentile 0.5536; raw lead over CHARM_kNN +0.0266 with
+  98/180 pair wins, telemanom raw best F1 0.5987 / PA-F1 0.9432 and
+  percentile best F1 0.6074), synthetic attribution benchmark
   (`benchmarks/attribution/`) and rolling-origin forecast backtest
   (`benchmarks/forecast/`: MASE median 0.7329, normalized CRPS 2.0666,
   interval score 26.4129, pooled 90% coverage 0.9113 under the causal
   interval dispersion guard).
   See the repository `docs/BENCHMARK.md` for full tables.
 - Performance contract: `pnpm perf` (`benchmarks/perf/run.mjs`) enforces
-  univariate <= 1.0 ms/point (measured 0.228 ms/point), 3-dimension
-  multivariate <= 1.0 ms/row (0.152 ms/row) and saturated persisted state
-  <= 4 MiB (1,824,610 bytes) with exact restore; `pnpm bench` runs the
+  univariate <= 1.0 ms/point (measured 0.218 ms/point), 3-dimension
+  multivariate <= 1.0 ms/row (0.153 ms/row) and saturated persisted state
+  <= 4 MiB (1,824,609 bytes) with exact restore; `pnpm bench` runs the
   Vitest benchmark suite in `bench/detect.bench.ts`; CI runs a dedicated
   `performance` job.

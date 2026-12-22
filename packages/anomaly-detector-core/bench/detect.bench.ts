@@ -10,6 +10,7 @@ import { createDetector } from '../src/engine.js'
 import {
   AnchoredWindowStatsKnnChannel,
   DimensionReliability,
+  fuseMultivariateBaseScore,
   MultivariateEnvelopeChannel,
   MultivariateSurgeChannel,
   PooledWindowStatsKnnChannel,
@@ -99,7 +100,7 @@ test('multivariate fused pipeline (3 dims)', async ({ bench }) => {
         if (signal.percentile > maxPercentile) maxPercentile = signal.percentile
         row[d] = columns[d]![i]!
       }
-      const base = 0.75 * maxScore + 0.25 * (sumScore / dims)
+      const base = fuseMultivariateBaseScore(maxScore, sumScore / dims)
       const surgeEvidence = surge.update(row).evidence
       const pooledEvidence = pooled.update(row)
       const anchoredEvidence = anchored.update(row)

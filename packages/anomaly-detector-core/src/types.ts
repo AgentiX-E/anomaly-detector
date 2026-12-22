@@ -420,6 +420,11 @@ export interface DetectorConfig {
         evidenceClipHigh?: number
         evidenceWeight?: number
       }
+      /** Per-timestamp max/mean dimension-score fusion tuning for multivariate points. */
+      fusion?: {
+        /** Weight of the maximum dimension score in [0, 1] (default 0.35). */
+        maxWeight?: number
+      }
       /** Causal anchored window-statistics kNN evidence for multivariate points. */
       anchoredStatsKnn?: {
         scales?: Array<{ windowLength: number; stride: number }>

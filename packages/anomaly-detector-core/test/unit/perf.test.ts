@@ -15,6 +15,7 @@ import {
   MultivariateSurgeChannel,
   PooledWindowStatsKnnChannel,
   RobustResidualDetector,
+  fuseMultivariateBaseScore,
 } from '../../src/detect/index.js'
 
 const UNIVARIATE_BUDGET_MS_PER_POINT = 8
@@ -101,7 +102,7 @@ describe('performance and state contracts', () => {
           if (signal.percentile > maxPercentile) maxPercentile = signal.percentile
           row[d] = columns[d]![i]!
         }
-        const base = 0.75 * maxScore + 0.25 * (sumScore / dims)
+        const base = fuseMultivariateBaseScore(maxScore, sumScore / dims)
         const surgeEvidence = surge.update(row).evidence
         const pooledEvidence = pooled.update(row)
         const anchoredEvidence = anchored.update(row)

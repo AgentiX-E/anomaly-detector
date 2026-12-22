@@ -6,6 +6,15 @@
 
 export { TrcfDetector } from './trcf-detector.js'
 export type { TrcfDetectorConfig } from './trcf-detector.js'
+export {
+  DEFAULT_MULTIVARIATE_FUSION_CONFIG,
+  normalizeMultivariateFusionConfig,
+  fuseMultivariateBaseScore,
+} from './multivariate-fusion.js'
+export type {
+  MultivariateFusionConfig,
+  MultivariateFusionConfigInput,
+} from './multivariate-fusion.js'
 export { DimensionAttributor } from './attribution.js'
 export { DimensionReliability, BINARY_CHATTER_TAU } from './reliability.js'
 export type { DimensionReliabilityState } from './reliability.js'

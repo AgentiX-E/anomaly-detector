@@ -148,8 +148,10 @@ evidence, gated `PooledWindowStatsKnnChannel` evidence and ungated
 `AnchoredWindowStatsKnnChannel` evidence (six dyadic scales, frozen
 1024-sample reference library, 3-NN log-distance novelty standardised by
 expanding post-anchor Welford moments) before `MultivariateEnvelopeChannel`
-computes the score and calibrated percentile; all are configured through
-`detector.trcf` (`surge`, `pooledStatsKnn`, `anchoredStatsKnn`, `envelope`).
+computes the score and calibrated percentile; per-dimension weighted scores are
+combined as `0.35 * max + 0.65 * mean` (`fusion.maxWeight`, default `0.35`).
+All are configured through `detector.trcf` (`fusion`, `surge`,
+`pooledStatsKnn`, `anchoredStatsKnn`, `envelope`).
 
 ### Visualization Output
 
@@ -197,6 +199,8 @@ their subpath entry points (or are re-exported by the platform packages):
 | `MultivariateSurgeChannel` | `detect` | class | Causal multivariate surge-evidence channel |
 | `PooledWindowStatsKnnChannel` | `detect` | class | Causal pooled window-statistics kNN channel |
 | `AnchoredWindowStatsKnnChannel` | `detect` | class | Causal anchored window-statistics kNN channel |
+| `fuseMultivariateBaseScore(max, mean, config?)` | `detect` | function | `maxWeight * max + (1 - maxWeight) * mean` fusion (default `maxWeight=0.35`) |
+| `normalizeMultivariateFusionConfig(input?)` | `detect` | function | Validates `multivariateFusion.maxWeight` in `[0, 1]`, default 0.35 |
 | `AnofoxForecaster` | `forecast` | class | Node.js forecasting adapter (anofox-forecast WASM) |
 | `BrowserAnofoxForecaster` | `forecast` | class | Browser forecasting adapter |
 | `AutoModelSelector` | `forecast` | class | Selects the forecasting model from data characteristics |
