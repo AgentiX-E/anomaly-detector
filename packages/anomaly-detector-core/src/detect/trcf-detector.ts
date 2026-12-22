@@ -21,7 +21,7 @@ import type {
   DimensionAttribution,
   IDetector,
 } from '../types.js'
-import { DimensionAttributor } from './attribution.js'
+import { DimensionAttributor, contextDisplacementEvidence } from './attribution.js'
 import { DriftDetector, type DriftConfig } from './drift.js'
 import {
   RollingWindow,
@@ -562,18 +562,19 @@ export class TrcfDetector implements IDetector {
         const name = this.dimensionNames[i]!
         const det = this.robustByDimension.get(name)
         if (!det) continue
-        score += saturateZ(det.deviationZ(values[i] ?? 0))
+        score += saturateZ(det.deviationZ(values[i]!))
       }
       return score
     }
     const baseline = scoreFn(inputArray)
-    const evidence = this.dimensionNames.map((name) => {
+    const displacement = contextDisplacementEvidence(this.dimensionNames, context)
+    const evidence = this.dimensionNames.map((name, index) => {
       const det = this.robustByDimension.get(name)
-      if (!det) return 0
-      const expansion = det.dispersionExpansion()
-      if (expansion <= 0) return 0
+      const expansion = det ? det.dispersionExpansion() : 0
+      const direct = expansion + displacement[index]!
+      if (direct <= 0) return 0
       const reliability = this.reliabilityByDimension.get(name)
-      return reliability ? expansion * reliability.weight() : expansion
+      return reliability ? direct * reliability.weight() : direct
     })
     return this.attributor.compute(
       point,

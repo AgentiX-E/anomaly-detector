@@ -4415,3 +4415,109 @@ outputs (NAB 73.42 / 66.25 / 78.39, TSB-AD-U raw 0.4834 / 0.8725, TSB-AD-M
 raw 0.5568 / 0.8820 and percentile 0.5230 / 0.8712) are unchanged; workspace
 unit tests rise to 645 (core 610 across 52 unit files, node 19, web 16) and
 core coverage stays 99.63 / 98.57 / 100 / 99.85.
+
+
+### 4.32 Attribution stress set and causal level-displacement evidence (iteration 26)
+
+**Problem.** The 6-scenario synthetic attribution benchmark in Section 4.30 left
+three gaps that the expanded stress set exposed (30 trials, default context
+256, production `createDetector()`):
+
+- *Long sustained level shifts.* With `a += 4` for the last 120 points
+  (`sustained_level_shift_120`), the adaptive point-window robust scale and
+  robust centre absorb the shift, so the current point's `deviationZ` is only
+  ~1.0 against ordinary AR noise. Pure leave-one-out deltas ranked `a` first in
+  only 8/30 trials (share 0.358), and the arithmetic-mean context baseline was
+  polluted by the shifted segment itself.
+- *Multi-dimension simultaneous changes.* For `a += 6, b -= 2` over 30 points
+  the weaker `-2` shift is only about 2.1 robust sigma; when the current point
+  of `b` lands near its median, its leave-one-out delta nearly vanishes and a
+  noise dimension takes second place (`top-2 set 24/30`). For simultaneous
+  variance expansions (`a` 4x, `b` 2x) the adaptive scale similarly suppresses
+  the secondary dimension (`top-2 set 25/30`, `ordered 29/30`).
+- *Masking location.* `DimensionAttributor` masked each dimension with its
+  causal context arithmetic mean, which a sustained shift or heavy excursion
+  pulls toward the anomalous regime.
+
+**Change (attribution path only; no detection scoring edits).**
+
+- `DimensionAttributor` masks with the per-dimension causal context **median**
+  instead of the mean (even counts average the two middle values; non-finite
+  or missing entries are ignored; dimensions without valid context values map
+  to 0).
+- `contextDisplacementEvidence(names, context)` emits per-dimension sustained
+  level-displacement evidence from the causal attribution context: for each
+  dimension it compares the median of the most recent
+  `max(4, min(32, floor(len / 8)))` finite samples against the median of the
+  first half of the context, in robust-scale units (`median(|x - center|) *
+  1.4826`, falling back to `(q75 - q25) / 1.349`, then population standard
+  deviation). Evidence is
+  `z > 2 ? log1p(min(z - 2, 8)) : 0`; a zero scale saturates to `z = 8`, and
+  contexts shorter than 32 samples emit zero. Point spikes and variance
+  changes leave the recent median unchanged, so only the existing dispersion
+  expansion speaks to them.
+- `TrcfDetector.computeAttribution()` adds the displacement evidence to the
+  per-dimension dispersion-expansion evidence and multiplies the sum by
+  `DimensionReliability.weight()`.
+- `DimensionAttributor.compute()` now blends positive finite evidence
+  additively with the normalized absolute delta share:
+  `magnitude_i = |delta_i| / sum|delta| + 2 * evidence_i`, sign follows
+  `delta_i`, contributions are divided by the total magnitude, and
+  `confidence` remains `|delta_i| / baseline`. This replaces the normalized
+  `evidence / sum(evidence)` share used in Section 4.30, which let a tiny
+  spurious displacement on a second dimension claim most of the evidence mass
+  when evidence magnitudes were small (on ramp seed 18, evidence 0.051 on the
+  causal dimension and 0.142 on a drifting noise dimension flipped top-1 once
+  evidence was up-weighted). The additive raw blend leaves the delta-only path
+  exact when no positive evidence exists, keeps `|contribution|` summing to 1,
+  and stays bounded.
+- On 3,000 pure AR(1) 255-sample contexts the displacement detector fires on
+  1.13% of dimension windows at the 2-sigma floor (mean positive 0.252,
+  `> 0.5` on 0.13%); a 100-trial check across eight scenarios measured 99-100%
+  top-1 with shares 0.785-0.918 (evidence scale 1.5) and 99-100% with shares
+  0.797-0.918 (evidence scale 2). The 2-sigma floor is deliberate: lowering it
+  to 1.5 increased noise firings and regressed `sustained_level_shift_5` to
+  29/30 and `two_dim_magnitude_order` rho to 0.983 in the 30-trial suite.
+
+**Expanded benchmark** (`benchmarks/attribution/run.mjs`, 21 scenarios, 30
+trials each, default context 256; all values are production `createDetector()`
+outputs):
+
+| Scenario | Top-1 Before -> After | Share Before -> After | Notes |
+|----------|----------------------:|----------------------:|-------|
+| `point_spike_a` | 30/30 -> 30/30 | 0.871 -> 0.872 | - |
+| `point_spike_c` | 30/30 -> 30/30 | 0.836 -> 0.810 | - |
+| `point_spike_negative_a` | 30/30 -> 30/30 | 0.876 -> 0.879 | new stress |
+| `two_dim_magnitude_order` | 30/30 -> 30/30 | 0.761 -> 0.816 | ordered 30/30, rho 1.000, top-2 set 30/30 |
+| `sustained_level_shift_30` | 29/30 -> 30/30 | 0.624 -> 0.888 | - |
+| `sustained_level_shift_60` | 29/30 -> 30/30 | 0.548 -> 0.882 | - |
+| `sustained_level_shift_120` | 8/30 -> 30/30 | 0.358 -> 0.819 | new stress |
+| `sustained_level_shift_30_negative` | 29/30 -> 30/30 | 0.661 -> 0.902 | new stress |
+| `sustained_level_shift_30_b` | 29/30 -> 30/30 | 0.624 -> 0.882 | new stress |
+| `sustained_level_shift_5` | 30/30 -> 30/30 | 0.797 -> 0.751 | - |
+| `sustained_variance_30` | 30/30 -> 30/30 | 0.759 -> 0.919 | - |
+| `sustained_variance_30_b` | 30/30 -> 30/30 | 0.760 -> 0.917 | new stress |
+| `sustained_variance_60` | 30/30 -> 30/30 | 0.751 -> 0.906 | new stress |
+| `gradual_ramp_30` | 30/30 -> 30/30 | 0.766 -> 0.830 | new stress |
+| `gradual_ramp_60` | 30/30 -> 30/30 | 0.639 -> 0.883 | new stress |
+| `variance_shift_on_c` | 30/30 -> 30/30 | 0.747 -> 0.919 | new stress |
+| `two_dim_opposite_shift_30` | 30/30 -> 30/30 | 0.681 -> 0.832 | ordered 30/30, rho 0.950, top-2 set 24/30 -> 27/30 |
+| `two_dim_opposite_shift_30_eq` | top-2 set 29/30 -> 30/30 | 0.390 -> 0.503 | equal magnitudes, orderless |
+| `two_dim_same_shift_30` | top-2 set 28/30 -> 30/30 | 0.422 -> 0.486 | equal magnitudes, orderless |
+| `two_dim_variance_order` | 30/30 -> 30/30 | 0.641 -> 0.762 | ordered 29/30 -> 30/30, rho 0.983 -> 1.000, top-2 set 25/30 -> 30/30 |
+| `sustained_both_var_shift` | top-2 set 28/30 -> 30/30 | 0.463 -> 0.506 | equal variance, orderless |
+
+The remaining `two_dim_opposite_shift_30` top-2 misses (3/30) occur when the
+secondary `-2` shift (~2.1 robust sigma) sits just above the 2-sigma evidence
+floor; primary top-1 (30/30) and magnitude ordering (30/30, rho 0.950) are
+unaffected, and equal-magnitude simultaneous shifts (which have evidence on
+both dimensions) hit top-2 in 30/30 trials.
+
+**Non-regression.** Only the attribution path changed: a fresh NAB run
+reproduces Standard / Low FP / Low FN 73.42 / 66.25 / 78.39 (tp 378 / fp 174
+at threshold 0.999641, Low FP tp 342 / fp 160 at 0.999719) and raw/calibrated
+self-metrics bit-identically; TSB-AD-M sample streams remain byte-identical
+(`002_MSL` and `003_MSL`); workspace unit tests are 657 (core 622 across 52
+files, node 19, web 16) with core coverage 99.65 / 98.75 / 100 / 99.85
+(`attribution.ts` 100 / 100 / 100 / 100); 9 core and 4 web real-Chromium tests
+pass; lint / typecheck / build / `pnpm verify:packages` are clean.

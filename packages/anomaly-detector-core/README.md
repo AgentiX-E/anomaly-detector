@@ -130,7 +130,7 @@ const point = {
 const result = await detector.analyze(point, history)
 // result.attribution → [{ dimension: 'cpu', contribution: 0.72, confidence: 0.6 }, ...]
 // Pass attribution: { enabled: true, contextSize: 256 } to tune the causal
-// context window used for the leave-one-out baseline means.
+// context window used for the leave-one-out baseline medians.
 ```
 
 ### Visualization Output

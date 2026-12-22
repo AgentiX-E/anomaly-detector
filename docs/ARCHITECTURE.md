@@ -383,18 +383,22 @@ and calibration parameters with schema version checks and backward-compatible
 fallbacks.
 
 **Attribution** is leave-one-out Shapley over the causal per-dimension robust
-deviation score. It uses the full bounded multivariate context
-(`DetectorConfig.detector.attribution.contextSize`, default 256, positive
-integer) and never mutates detector state; context restoration is persisted
-in state with malformed-entry filtering and size trimming. Sustained regime
-changes that the adaptive point-window scale has absorbed (for example a
-variance expansion) are supplied as optional per-dimension direct evidence:
-`RobustResidualDetector.dispersionExpansion()` measures the excess of the
-trailing 32-sample raw standard deviation over the point-window robust scale
-(`max(0, shortStd / longScale - 1.5)`), weighted by the dimension's
-`DimensionReliability`, and `DimensionAttributor` blends normalized evidence
-shares with normalized leave-one-out delta shares while preserving the delta
-sign; with zero evidence the original delta-only path is unchanged.
+deviation score. It masks each dimension with its per-dimension causal context
+median (invalid entries ignored) and uses the full bounded multivariate
+context (`DetectorConfig.detector.attribution.contextSize`, default 256,
+positive integer); it never mutates detector state, and context restoration
+is persisted with malformed-entry filtering and size trimming. Sustained
+regime changes that the adaptive point-window scale has absorbed are supplied
+as optional per-dimension direct evidence: `dispersionExpansion()` measures
+the excess of the trailing 32-sample raw standard deviation over the
+point-window robust scale (`max(0, shortStd / longScale - 1.5)`), and
+`contextDisplacementEvidence()` compares the recent 32-sample context median
+with the first-half baseline in robust-scale units (`MAD * 1.4826`, then IQR,
+then standard deviation; 2-sigma floor, log-compressed, saturated when the
+scale is zero). `TrcfDetector` sums both, weights them by
+`DimensionReliability`, and `DimensionAttributor` adds raw evidence scaled by
+2 to the normalized absolute delta share while preserving the delta sign; with
+zero evidence the delta-only path is unchanged.
 
 ## Forecasting and fallback
 
@@ -436,7 +440,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 645 tests across 3 packages (core 610, node 19, web 16),
+- **Unit**: 657 tests across 3 packages (core 622, node 19, web 16),
   no module mocking of the code under test (DI seams only); README examples
   and synthetic attribution are executable tests; `test/unit/perf.test.ts`
   pins throughput budgets and bounded state growth
@@ -446,15 +450,16 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   restore, and multivariate attribution)
   covering detect + calibrate + utils + TimesFM Web adapter; Vite
   `optimizeDeps.exclude` keeps the WASM path resolvable
-- **Coverage**: core 99.63% stmts / 98.57% branch / 100% funcs / 99.85% lines
+- **Coverage**: core 99.65% stmts / 98.75% branch / 100% funcs / 99.85% lines
   (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `surge.ts` 100 / 100 /
   100 / 100, `envelope.ts` 99.25 / 97.74 / 100 / 100); node 97.58 / 96.19 /
   100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per
   package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.25 / 78.39),
-  synthetic attribution harness in `benchmarks/attribution/` (30 trials:
-  spikes 30/30, two-dim rho 1.000, 30/60-sample level shifts 29/30,
-  30-sample variance 30/30),
+  synthetic attribution harness in `benchmarks/attribution/` (21 scenarios,
+  30 trials: 17 single-causal/ordered scenarios 30/30 with shares
+  0.751-0.919, equal-magnitude simultaneous top-2 sets 30/30,
+  two-dim opposite shift ordered 30/30 with top-2 set 27/30),
   rolling-origin forecast backtest in `benchmarks/forecast/` (MASE median
   0.7329, CRPS 2.0666, pooled coverage 0.9113),
   performance/state-size contract in `benchmarks/perf/` (0.219 ms/point

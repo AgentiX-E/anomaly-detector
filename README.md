@@ -171,10 +171,11 @@ returns synchronously:
   141/180 pair wins (PCA)); the calibrated percentile exceeds every published
   raw entry except CHARM_kNN (`benchmarks/tsb-ad-m/`, `--verify 3`)
 - **Multivariate attribution** — leave-one-out Shapley decomposition over a
-  causal per-dimension robust deviation baseline with a configurable context
-  window (`detector.attribution.contextSize`, default 256) persisted across
-  state restore, plus causal dispersion-expansion evidence for sustained
-  variance shifts; synthetic ground-truth benchmark in `benchmarks/attribution/`
+  causal per-dimension robust deviation baseline using context-median masking,
+  a configurable context window (`detector.attribution.contextSize`, default
+  256) persisted across state restore, plus causal dispersion-expansion and
+  level-displacement evidence for sustained variance and level shifts;
+  synthetic ground-truth benchmark in `benchmarks/attribution/`
 - **Concept drift detection** — ADWIN / KSWIN with adaptive thresholds
 - **Forecasting with fallback** — 40+ models via anofox-forecast with
   deterministic fallback chain (`AutoForecaster -> AutoARIMA -> Theta ->
@@ -204,10 +205,10 @@ returns synchronously:
 | TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4834 / 0.8725** (leader Sub-PCA 0.4234, lead +0.0601; **1st of 33 entries**; causal percentile VUS-PR / VUS-ROC 0.3114 / 0.8477, AUC-PR/AUC-ROC 0.2638 / 0.7998) |
 | TSB-AD-M (180 series, 19.59M rows, 245.8M cell updates) raw VUS-PR / VUS-ROC | **0.5568 / 0.8820** (AUC-PR 0.5092 / AUC-ROC 0.8468; **1st of 32 published entries**; ahead of CHARM_kNN 0.5394 (+0.0173; 87/180), AxonAD 0.4954 (+0.0614; 96/180), all 23 pinned baselines (best CNN 0.3130, +0.2438; 141/180 min pair wins) and StreamVAE 0.4353 / xLSTMAD 0.3923 / TSPulse FT 0.3866; causal percentile VUS-PR / VUS-ROC **0.5230 / 0.8712**, AUC-PR/AUC-ROC 0.4890 / 0.8394; exceeds every published raw entry except CHARM_kNN) |
 | Telemanom-style point report (SMAP/MSL/SMD/PSM/SWaT, 62 series from TSB-AD-M) | raw best F1 **0.5848** (P 0.6376 / R 0.6180), point-adjusted F1 **0.9528**; calibrated percentile best F1 **0.5790** (P 0.6205 / R 0.6204), PA-F1 **0.9531**; per-family percentile best F1 / PA-F1: SMAP 0.6826 / 0.9867, MSL 0.6040 / 0.9769, SMD 0.4760 / 0.9063, PSM 0.2876 / 0.9344, SWaT 0.2858 / 0.8442 |
-| Synthetic attribution (30 trials, context 256) | point spikes **30/30**, two-dimension order **30/30** (rho 1.000), 30/60-sample level shifts **29/30**, 30-sample variance **30/30** (dispersion-expansion evidence) |
+| Synthetic attribution (21 scenarios, 30 trials, context 256) | **17/17 single-causal and ordered scenarios 30/30 top-1** (shares 0.751-0.919; spikes, negative/position-symmetric shifts, 5/30/60/120-point shifts, 30/60 variance, ramps, variance-on-c; two-dim magnitude order rho 1.000, variance order rho 1.000, opposite shift rho 0.950); equal-magnitude simultaneous shift/variance **top-2 set 30/30**; opposite shift top-2 set 27/30 |
 | Rolling-origin forecast backtest (58 NAB series, context 256, horizon 8) | 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; MASE median 0.7329 (mean 1.9646), normalized CRPS 2.0666, pinball 0.9170, interval score 26.4129, width 10.2678, pooled 90% coverage 0.9113 |
-| Unit tests | 645 tests across 3 packages (core 610, node 19, web 16), zero module mocks of SUT |
-| Coverage (core) | 99.63% stmts / 98.57% branch / 100% funcs / 99.85% lines |
+| Unit tests | 657 tests across 3 packages (core 622, node 19, web 16), zero module mocks of SUT |
+| Coverage (core) | 99.65% stmts / 98.75% branch / 100% funcs / 99.85% lines |
 | Browser tests | 13 tests in real headless Chromium (9 core + 4 web, including multivariate envelope/surge/pooled-evidence detection and state round-trip, end-to-end `createDetector()` WASM analysis + state restore, and multivariate attribution) |
 | Performance | CI-enforced `pnpm perf`: **0.219 ms/point** univariate (4,559 points/s), **0.148 ms/row** for the 3-dim fused pipeline, 1,823,339-byte saturated state with exact restore (gate: <= 1.0 ms/point, <= 1.0 ms/row, <= 4 MiB); `pnpm bench` micro-benchmarks pass; ~0.202 ms/point on the full NAB harness (73.8 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m46s scan wall (slowest shard 466.0 s); TSB-AD-M 245.8M cell updates in 5 shards, 74.9 min wall (slowest shard 4,493.2 s; 512 KiB percentile ring + 64 KiB detrend ring + 4 KiB sustain ring + ~17.2 KiB/dimension surge rings + six 1024x5 pooled reservoir libraries (240 KiB)) |
 

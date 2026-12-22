@@ -164,6 +164,38 @@ describe('synthetic ground-truth attribution', () => {
     }
     expect(top).toBeGreaterThanOrEqual(7)
   }, 60_000)
+
+  it('attributes a long 120-point level shift after the adaptive scale absorbs it', () => {
+    let top = 0
+    const seeds = 12
+    for (let seed = 1; seed <= seeds; seed++) {
+      const result = runStream(seed, ({ a, b, c }, t, len) => ({
+        a: a + (t >= len - 120 ? 4 : 0),
+        b,
+        c,
+      }))
+      if (topDimension(result) === 'a') top++
+    }
+    expect(top).toBe(seeds)
+  }, 60_000)
+
+  it('keeps both simultaneously shifted dimensions in the top two', () => {
+    let covered = 0
+    const seeds = 12
+    for (let seed = 1; seed <= seeds; seed++) {
+      const result = runStream(seed, ({ a, b, c }, t, len) => ({
+        a: a + (t >= len - 30 ? 4 : 0),
+        b: b + (t >= len - 30 ? -4 : 0),
+        c,
+      }))
+      const topTwo = [...result.attribution]
+        .sort((x, y) => Math.abs(y.contribution) - Math.abs(x.contribution))
+        .slice(0, 2)
+        .map((x) => x.dimension)
+      if (topTwo.includes('a') && topTwo.includes('b')) covered++
+    }
+    expect(covered).toBe(seeds)
+  }, 60_000)
 })
 
 describe('attribution context configuration', () => {
@@ -187,14 +219,14 @@ describe('attribution context configuration', () => {
     expect(() => createDetector({ detector: { attribution: { contextSize: -4 } } })).toThrow(RangeError)
   })
 
-  it('uses the full stored context (no truncated trailing point) for the attribution mean', () => {
+  it('uses the full stored context (no truncated trailing point) for the attribution median', () => {
     const detector = new TrcfDetector({
       attributionEnabled: true,
       attributionContextSize: 8,
       driftEnabled: false,
       robustConfig: { minHistory: 1 },
     })
-    // A single constant dimension makes the context mean observable through
+    // A single constant dimension makes the context median observable through
     // the masked counterfactual: masking with 0 instead of the only stored
     // point (100) would keep the dimension anomalous after masking.
     detector.detect({ value: 100, timestamp: 0, dimensions: { a: 100 } }, [])
