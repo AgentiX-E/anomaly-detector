@@ -29,6 +29,7 @@ const BASE: EnvelopeConfigInput = {
   minIqrRatio: 1e-9,
   percentileWindow: 32,
   percentileDetrendWindow: 4,
+  percentileScoreGain: 0,
 }
 
 describe('sustained-evidence envelope', () => {

@@ -109,18 +109,18 @@ All 180 series, official `TSB-AD-M-Eva.csv`, `--verify 3`:
 
 | Metric | Raw `score` | Causal `percentile` |
 |--------|------------:|--------------------:|
-| VUS-PR | **0.567432** | **0.559898** |
-| VUS-ROC | **0.888186** | **0.879956** |
-| AUC-PR | **0.528786** | **0.529664** |
-| AUC-ROC | **0.855123** | **0.849306** |
+| VUS-PR | **0.568866** | **0.559898** |
+| VUS-ROC | **0.890369** | **0.879956** |
+| AUC-PR | **0.531263** | **0.529664** |
+| AUC-ROC | **0.858030** | **0.849306** |
 
 The raw score places **1st among 32 published entries** (23 pinned baseline
 columns plus 9 newer leaderboard submissions): ahead of CHARM_kNN 0.5394
-(+0.0280; 99/180 pair wins), AxonAD 0.4954 (+0.0720; 107/180), CHARM_ZS 0.4589
-(+0.1085; 106/180), StreamVAE 0.4353 (+0.1321; 108/180), xLSTMAD 0.3923
-(+0.1752; 140/180), TSPulse FT 0.3866 (+0.1809; 141/180) and all 23 pinned
-baseline columns (best CNN 0.3130, lead +0.2544; at least 143/180 pair wins
-among pinned baselines (CNN)). The causal multivariate surge channel and detrended percentile
+(+0.0294; 100/180 pair wins), AxonAD 0.4954 (+0.0735; 108/180), CHARM_ZS 0.4589
+(+0.1100; 109/180), StreamVAE 0.4353 (+0.1335; 108/180), xLSTMAD 0.3923
+(+0.1766; 140/180), TSPulse FT 0.3866 (+0.1823; 141/180) and all 23 pinned
+baseline columns (best CNN 0.3130, lead +0.2559; at least 146/180 pair wins
+among pinned baselines (CNN, KMeansAD 147/180)). The causal multivariate surge channel and detrended percentile
 calibration lift raw VUS-PR from 0.504155 to 0.541808 (+0.037652, +7.5%
 relative), the iteration-20 sustained-evidence plateau envelope lifts it
 further to 0.551039 (+0.009231, +1.70%), and the iteration-21 causal pooled
@@ -169,9 +169,17 @@ AUC-ROC 0.849306; 112 up / 68 down; 10/17 families up, MSL +0.0251, TAO
 +0.0387, GHL +0.0200, Exathlon +0.0144, SVDB -0.0182). The raw lead over
 CHARM_kNN widens to **+0.0280** (99/180 pair wins), the raw-vs-percentile gap
 narrows from 0.0124 to 0.0075, and the calibrated percentile exceeds every
-published raw entry including CHARM_kNN (0.5394, +0.0205). Details, ablations,
-per-family gaps and validity caveats are in
-`docs/BENCHMARK.md` §4.23/§4.25/§4.26/§4.27/§4.33/§4.35/§4.36/§4.37/§6/§8.
+published raw entry including CHARM_kNN (0.5394, +0.0205). Iteration 32 adds
+the causal percentile score readout gain (`percentileScoreGain=1`, fixed 0.5
+rank/grade blend; the percentile field stays bit-identical): raw VUS-PR
+0.567432 -> **0.568866** (+0.001434, +0.25% relative; VUS-ROC 0.890369,
+AUC-PR 0.531263, AUC-ROC 0.858030; 116 up / 64 down; PSM +0.0551, OPPORTUNITY
++0.0222, SWaT +0.0109, TAO +0.0097, SMD +0.0080, Genesis +0.0063, SMAP +0.0056,
+MSL +0.0044; declines Daphnet -0.0411, GECCO -0.0223, CreditCard -0.0166,
+MITDB -0.0121, LTDB -0.0097, GHL -0.0053, SVDB -0.0026); the raw lead over
+CHARM_kNN is **+0.0294** (100/180 pair wins) and the raw/percentile gap is
+0.0090. Details, ablations, per-family gaps and validity caveats are in
+`docs/BENCHMARK.md` §4.23/§4.25/§4.26/§4.27/§4.33/§4.35/§4.36/§4.37/§4.38/§6/§8.
 ## Companion reports
 
 - Telemanom-style point-level precision/recall/F1 and point-adjusted F1 for

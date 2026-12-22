@@ -390,6 +390,7 @@ export interface DetectorConfig {
         percentileWindow?: number
         percentileDetrendWindow?: number
         percentileGradeWeight?: number
+        percentileScoreGain?: number
         sustainWindow?: number
         sustainStrength?: number
       }

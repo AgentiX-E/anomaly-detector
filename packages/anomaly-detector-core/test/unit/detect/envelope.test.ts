@@ -33,6 +33,7 @@ const SMALL = {
   minIqrRatio: 1e-9,
   percentileWindow: 32,
   sustainStrength: 0,
+  percentileScoreGain: 0,
 } as const
 
 /** Three-channel stream with a sparse out-of-envelope burst after calibration. */
@@ -61,6 +62,7 @@ describe('multivariate envelope channel', () => {
     expect(DEFAULT_ENVELOPE_CONFIG.calibrationSize).toBe(16384)
     expect(DEFAULT_ENVELOPE_CONFIG.percentileWindow).toBe(65536)
     expect(DEFAULT_ENVELOPE_CONFIG.percentileGradeWeight).toBe(0.65)
+    expect(DEFAULT_ENVELOPE_CONFIG.percentileScoreGain).toBe(1)
   })
 
   it('normalizes partial configurations', () => {
@@ -114,6 +116,11 @@ describe('multivariate envelope channel', () => {
     expect(() => normalizeEnvelopeConfig({ percentileGradeWeight: 1.1 })).toThrow(RangeError)
     expect(() => normalizeEnvelopeConfig({ percentileGradeWeight: Number.NaN })).toThrow(RangeError)
     expect(normalizeEnvelopeConfig({ percentileGradeWeight: 0.25 }).percentileGradeWeight).toBe(0.25)
+    expect(() => normalizeEnvelopeConfig({ percentileScoreGain: -0.1 })).toThrow(RangeError)
+    expect(() => normalizeEnvelopeConfig({ percentileScoreGain: 2.1 })).toThrow(RangeError)
+    expect(() => normalizeEnvelopeConfig({ percentileScoreGain: Number.NaN })).toThrow(RangeError)
+    expect(normalizeEnvelopeConfig({ percentileScoreGain: 0 }).percentileScoreGain).toBe(0)
+    expect(normalizeEnvelopeConfig({ percentileScoreGain: 2 }).percentileScoreGain).toBe(2)
   })
 
   it('returns a defensive configuration copy and tracks dimension count', () => {
@@ -493,4 +500,70 @@ describe('multivariate envelope channel', () => {
     expect(b.percentile).toBeCloseTo(a.percentile, 9)
   })
 
+})
+
+describe('percentile score readout gain', () => {
+  const GAINED = {
+    warmupSize: 8,
+    calibrationSplit: 12,
+    calibrationSize: 16,
+    smoothing: 2,
+    activityThreshold: 0.01,
+    activityFloor: 0.05,
+    activityPrior: 4,
+    activityPower: 2,
+    scaleFloor: 1e-3,
+    maxExcess: 10,
+    quantile: 0.01,
+    rateAlpha: 0.01,
+    rateScale: 0.05,
+    minIqrRatio: 1e-9,
+    percentileWindow: 32,
+    percentileGradeWeight: 0,
+    sustainStrength: 0,
+  } as const
+
+  it('scales the emitted score by the fixed-weight calibrated percentile', () => {
+    const a = new MultivariateEnvelopeChannel({ ...GAINED, percentileScoreGain: 0 })
+    const b = new MultivariateEnvelopeChannel({ ...GAINED, percentileScoreGain: 1 })
+    for (let i = 0; i < 20; i++) {
+      const row = [Math.sin(i / 2), 2 * Math.cos(i / 3)]
+      const base = 1 + (i % 5)
+      const ra = a.updateWithPercentile(row, base, 0)
+      const rb = b.updateWithPercentile(row, base, 0)
+      expect(rb.percentile).toBeCloseTo(ra.percentile, 12)
+      const grade = ra.score > 0 ? Math.min(1, -Math.expm1(-ra.score)) : 0
+      const readout = 0.5 * ra.percentile + 0.5 * grade
+      expect(rb.score).toBeCloseTo(ra.score * (1 + readout), 12)
+    }
+  })
+
+  it('keeps emitted scores independent of the reported grade weight', () => {
+    const traces = [0, 0.5, 1].map((percentileGradeWeight) => {
+      const channel = new MultivariateEnvelopeChannel({ ...GAINED, percentileGradeWeight })
+      const out: Array<{ score: number; percentile: number }> = []
+      for (let i = 0; i < 30; i++) {
+        const row = [Math.sin(i / 2), 2 * Math.cos(i / 3)]
+        out.push(channel.updateWithPercentile(row, 1 + (i % 5), 0))
+      }
+      return out
+    })
+    for (let step = 0; step < 30; step++) {
+      expect(traces[1]![step]!.score).toBe(traces[0]![step]!.score)
+      expect(traces[2]![step]!.score).toBe(traces[0]![step]!.score)
+    }
+  })
+
+  it('preserves the gain across state round-trip', () => {
+    const a = new MultivariateEnvelopeChannel({ ...GAINED, percentileScoreGain: 1 })
+    for (let i = 0; i < 10; i++) a.updateWithPercentile([Math.sin(i), i], 1 + i, 0)
+    const snapshot = a.getState()
+    const b = new MultivariateEnvelopeChannel(GAINED)
+    b.setState(snapshot)
+    expect(b.getConfig().percentileScoreGain).toBe(1)
+    const ra = a.updateWithPercentile([0.5, 3], 4, 0)
+    const rb = b.updateWithPercentile([0.5, 3], 4, 0)
+    expect(rb.score).toBeCloseTo(ra.score, 12)
+    expect(rb.percentile).toBeCloseTo(ra.percentile, 12)
+  })
 })

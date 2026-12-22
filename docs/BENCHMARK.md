@@ -3681,23 +3681,32 @@ and the grade-blended production run reports 0.5139 (Section 4.25). A causal
 surge-evidence channel (`MultivariateSurgeChannel`) is fused as an additive
 term before both statistics (Section 4.23).
 
-| Metric | Raw (iter 31) | Raw (iter 30) | Raw (iter 29) | Raw (iter 21) | Percentile (iter 31) | Percentile (iter 30) | Percentile (iter 29) | Percentile (iter 27) |
+| Metric | Raw (iter 32) | Raw (iter 31) | Raw (iter 30) | Raw (iter 29) | Percentile (iter 32=31) | Percentile (iter 30) | Percentile (iter 29) | Percentile (iter 27) |
 |--------|--------------:|--------------:|--------------:|--------------:|---------------------:|---------------------:|---------------------:|---------------------:|
-| VUS-PR | **0.5674** | 0.5661 | 0.5608 | 0.5568 | **0.5599** | 0.5536 | 0.5307 | 0.5272 |
-| VUS-ROC | **0.8882** | 0.8851 | 0.8831 | 0.8820 | **0.8800** | 0.8769 | 0.8728 | 0.8722 |
-| AUC-PR | **0.5288** | 0.5213 | 0.5115 | 0.5092 | **0.5297** | 0.5193 | 0.4965 | 0.4928 |
-| AUC-ROC | **0.8551** | 0.8511 | 0.8479 | 0.8468 | **0.8493** | 0.8455 | 0.8407 | 0.8404 |
+| VUS-PR | **0.5689** | 0.5674 | 0.5661 | 0.5608 | **0.5599** | 0.5536 | 0.5307 | 0.5272 |
+| VUS-ROC | **0.8904** | 0.8882 | 0.8851 | 0.8831 | **0.8800** | 0.8769 | 0.8728 | 0.8722 |
+| AUC-PR | **0.5313** | 0.5288 | 0.5213 | 0.5115 | **0.5297** | 0.5193 | 0.4965 | 0.4928 |
+| AUC-ROC | **0.8580** | 0.8551 | 0.8511 | 0.8479 | **0.8493** | 0.8455 | 0.8407 | 0.8404 |
 
-Exact means: raw VUS-PR **0.5674318855107245**, VUS-ROC
-**0.8881861786119477**, AUC-PR **0.5287859550525216**, AUC-ROC
-**0.855123413683945** (iteration 31, Section 4.37: +0.0013556462 /
-+0.0030534568 / +0.0074406139 / +0.0040460752 over iteration 30's
-0.5660762393495147 / 0.8851327217990907 / 0.5213453411556803 /
-0.8510773384394480); current percentile VUS-PR **0.5598977519908864**,
+Exact means: raw VUS-PR **0.5688659778416176**, VUS-ROC
+**0.8903694164260897**, AUC-PR **0.5312628589181823**, AUC-ROC
+**0.8580295316903077** (iteration 32, Section 4.38: +0.0014340923 /
++0.0021832378 / +0.0024769039 / +0.0029061180 over iteration 31's
+0.5674318855107245 / 0.8881861786119477 / 0.5287859550525216 /
+0.8551234136839450); current percentile VUS-PR **0.5598977519908864**,
 VUS-ROC **0.8799558225567485**, AUC-PR **0.5296640640336042**, AUC-ROC
 **0.8493056104761172** (iteration 31 moves +0.0062686773 / +0.0030248140 /
 +0.0103848224 / +0.0037959807 over iteration 30's 0.5536290747381121 /
-0.8769310085318425 / 0.5192792416315121 / 0.8455096298145446). Historical
+0.8769310085318425 / 0.5192792416315121 / 0.8455096298145446).
+Iteration 32 (Section 4.38) adds the causal percentile score readout gain
+`percentileScoreGain=1` (fixed 0.5 rank/grade blend): raw moves +0.001434 /
++0.002183 / +0.002477 / +0.002906 (+0.25% relative VUS-PR; 116 series up /
+64 down, 50 up >0.005 and 34 down >0.005; 34 up >0.01 and 25 down >0.01;
+median +0.000702; top gains OPPORTUNITY id 2 +0.058650, PSM id 1 +0.055095,
+SMD id 22 +0.055086, OPPORTUNITY id 6 +0.054750, SMD id 5 +0.048461; largest
+declines MITDB id 7 -0.090283, GHL id 22 -0.063057, SVDB id 19 -0.054929,
+Daphnet id 1 -0.041135, GHL id 11 -0.035340), while the percentile streams
+are bit-identical (all four percentile metrics unchanged). Historical
 series: iteration 30 (Section 4.36) had moved raw from iteration 29's
 0.5607708379764678 / 0.8831362431208863 / 0.5115315911817464 /
 0.8478915155387405 by +0.0053054014 / +0.0019964787 / +0.0098137500 /
@@ -3992,12 +4001,12 @@ Raw causal score (`--field score`, 62 series):
 
 | Family | Series | best F1 | precision @bestF1 | recall @bestF1 | point-adjusted F1 |
 |--------|-------:|--------:|------------------:|---------------:|------------------:|
-| MSL | 14 | 0.6608 | 0.7392 | 0.6627 | 0.9897 |
-| PSM | 1 | 0.2341 | 0.1496 | 0.5372 | 0.9027 |
-| SMAP | 25 | 0.6735 | 0.7937 | 0.6473 | 0.9740 |
-| SMD | 20 | 0.5326 | 0.5390 | 0.6166 | 0.9084 |
-| SWaT | 2 | 0.3033 | 0.1953 | 0.8140 | 0.8288 |
-| **All** | **62** | **0.6062** | **0.6696** | **0.6445** | **0.9505** |
+| MSL | 14 | 0.6589 | 0.7182 | 0.6788 | 0.9903 |
+| PSM | 1 | 0.2834 | 0.2014 | 0.4784 | 0.9032 |
+| SMAP | 25 | 0.6778 | 0.7926 | 0.6519 | 0.9730 |
+| SMD | 20 | 0.5328 | 0.5594 | 0.5920 | 0.9115 |
+| SWaT | 2 | 0.3155 | 0.2056 | 0.8206 | 0.8301 |
+| **All** | **62** | **0.6087** | **0.6721** | **0.6413** | **0.9513** |
 
 Calibrated causal percentile (`--field percentile`, 62 series):
 
@@ -4010,7 +4019,14 @@ Calibrated causal percentile (`--field percentile`, 62 series):
 | SWaT | 2 | 0.3176 | 0.2183 | 0.5914 | 0.8311 |
 | **All** | **62** | **0.6135** | **0.6919** | **0.6326** | **0.9504** |
 
-Iteration 31 (Section 4.37) scales the multivariate surge evidence by 0.70 and
+Iteration 32 (Section 4.38) adds the causal percentile readout gain
+(`percentileScoreGain=1`, fixed 0.5 rank/grade blend) to the raw score while
+leaving the percentile output bit-identical: raw best F1 0.6062 -> 0.6087
+(+0.0025; PSM 0.2341 -> 0.2834, SWaT 0.3033 -> 0.3155, SMAP 0.6735 -> 0.6778,
+SMD 0.5326 -> 0.5328, MSL 0.6608 -> 0.6589), precision 0.6696 -> 0.6721,
+recall 0.6445 -> 0.6413, PA-F1 0.9505 -> 0.9513; percentile unchanged
+(best F1 0.6135, precision 0.6919, recall 0.6326, PA-F1 0.9504). Iteration 31
+(Section 4.37) scales the multivariate surge evidence by 0.70 and
 raises `percentileGradeWeight` 0.6 -> 0.65, raising both best-F1 outputs and
 every family on both fields: raw best F1 0.5987 -> 0.6062 (+0.0075; MSL
 0.6520 -> 0.6608, PSM 0.2317 -> 0.2341, SMAP 0.6654 -> 0.6735, SMD 0.5273 ->
@@ -4092,9 +4108,10 @@ per-series CSV rows pass through `--csv` for inspection.
   tp/fp 378/174 and 342/160. The AR channel adds an order-8 RLS update
   (9x9 covariance, ~250 multiply-adds/point) and two 512-entry rings.
 - Full TSB-AD-U direct `RobustResidualDetector` scan: 18,160,361 points across
-  four concurrent shards in **7m46s** (slowest shard 466.0 s; shard times
-  466.0 / 386.0 / 348.4 / 397.3 s; raw and percentile `--verify 3`
-  evaluations follow; earlier five-shard checkpoints measured 5m57s wall /
+  four concurrent shards in **7m17s** (slowest shard 436.5 s; shard times
+  436.5 / 362.9 / 320.2 / 371.3 s; raw and percentile `--verify 3`
+  evaluations follow; the previous checkpoint measured 7m46s / 466.0 s, and
+  earlier five-shard checkpoints measured 5m57s wall /
   1,333.4 s aggregate CPU = ~0.073 ms/point CPU, and the AR channel adds
   ~250 multiply-adds per point) with causal autocorrelation period inference
   (trust weight `0.3`), the causal subspace channel, the capped collective
@@ -4106,10 +4123,12 @@ per-series CSV rows pass through `--csv` for inspection.
   change inside the existing capped view; neither adds state or buffers.
 - Full TSB-AD-M direct multivariate scan: 180 series / 19,588,816 rows /
   245,823,278 per-dimension updates in five concurrent shards on 5 vCPUs;
-  shard wall times were 3,612.0 / 3,636.1 / 3,684.5 / 4,722.9 / 3,728.3 s
-  (slowest shard 4,722.9 s = 78.7 min wall), followed by both raw and
+  shard wall times were 3,476.1 / 3,493.8 / 3,548.8 / 4,581.4 / 3,573.4 s
+  (slowest shard 4,581.4 s = 76.4 min wall), followed by both raw and
   percentile `--verify 3` evaluations. (The previous checkpoint
-  measured 3,381.7 / 3,415.9 / 3,437.8 / 4,493.2 / 3,520.0 s.) The multivariate path runs one fresh `RobustResidualDetector`
+  measured 3,438.3 / 3,501.4 / 3,547.4 / 4,546.7 / 3,588.5 s; the percentile
+  readout gain adds one multiply-add per row and 24 bytes of serialized
+  config.) The multivariate path runs one fresh `RobustResidualDetector`
   per dimension, multiplies each dimension score by its causal
   `DimensionReliability` weight, fuses `0.35 * max + 0.65 * mean` for
   `baseCombined`, feeds the raw row to `MultivariateSurgeChannel`,
@@ -5388,3 +5407,119 @@ multivariate-only change. Workspace 691 tests (core 656 across 55 files, node
 exact restore (save/restore 11.7 / 40.2 ms); TSB-AD-M shard times 3,438.3 /
 3,501.4 / 3,547.4 / 4,546.7 / 3,588.5 s (slowest 75.8 min), TSB-AD-U 438.6 /
 362.5 / 321.0 / 372.7 s.
+
+### 4.38 Causal percentile score readout gain (iteration 32)
+
+**Motivation.** Iteration 31 established a calibrated causal percentile
+(`percentileGradeWeight=0.65`) whose local-rank component separates locally
+unusual points from strong-but-routine baseline points, but the emitted
+continuous `score` (the primary VUS-PR field) remained the pre-centring fused
+value and never benefited from that local calibration. The iteration-30/31
+component caches (38 stratified series plus the 13-series extreme screen)
+store both the emitted `score` and the returned `percentile`, so a causal
+post-envelope readout can be screened offline against both sets before any
+code change. Earlier iteration-32 probes also confirmed the limits of other
+directions: shrinking/expanding the envelope calibration windows
+(`1k/2k/4k` raw -0.0619, `2k/4k/8k` -0.0454, `4k/8k/12k` +0.0009 with GHL
+-0.784 on short warmups), all `finishUpdate` gating/weighting variants
+(ungated -0.0018, pooled double -0.0075, anchored double +0.0031 sample but
+rejected -0.0081 raw / -0.0150 pct on the extreme screen, gate floors/sqrt
+negative on the extreme screen), base score re-aggregations (`top2`, `w45`,
+`w25`, `pct_tilt`, `dims_adapt` — the best sample gain `w25` +0.0072 vs the
+pre-iteration-31 base failed the extreme screen at -0.0055 raw), start-up
+damping (`K=512/1024/2048`: sample raw +0.0005/+0.0008/-0.0139 while
+percentile dropped -0.0049/-0.0082/-0.0168), freeze and variance-collapse
+witnesses (both absolute and causal-z-normalised; all negative on both sets,
+e.g. frozen-run boost -0.0129 sample / -0.0104 extra, variance-collapse
+-0.0765 / -0.1350), and the FATES-style standalone witnesses (low-rank
+subspace residual 0.171-0.266, marginal variance deviation 0.240-0.274 and
+multivariate collapse 0.051-0.144 standalone VUS-PR versus 0.602 production).
+Single-channel fusion probes (channel rank averaging, max/product blending)
+also topped out below the envelope baseline.
+
+**Accepted mechanism.** `EnvelopeConfig` gains `percentileScoreGain` (default
+`1`, validated in `[0, 2]`): after the pre-gain score and percentile are
+computed, the public score is
+
+```
+emitted = score * (1 + percentileScoreGain * readoutPercentile)
+readoutPercentile = 0.5 * rank + 0.5 * grade
+```
+
+using the same fixed `0.5` grade weight as the pooled-evidence gate
+(`POOLED_GATE_GRADE_WEIGHT`), while the reported `percentile` keeps
+`percentileGradeWeight=0.65`. The gain is applied only to the returned value:
+the sustain ring, the centring ring and the percentile window keep storing the
+pre-gain score, so the readout is a pure causal function of current and past
+state, cannot self-reinforce, and setting the gain to 0 recovers the
+pre-gain score bit-for-bit. Because the readout blend weight is fixed at 0.5,
+reweighting the reported percentile (`percentileGradeWeight`) still leaves the
+public score exactly unchanged (`keeps emitted scores independent of the
+reported grade weight`). This couples absolute magnitude with local calibrated
+rank: locally routine high scores are damped relative to locally unusual
+points. `detector.trcf.envelope.percentileScoreGain` exposes the field; state
+stores the config and grows by 24 bytes (1,824,613 -> 1,824,637 bytes).
+
+**Offline calibration.** On the 38-series cache the readout gain moves raw
+VUS-PR from 0.467077 to **0.470796** (+0.003720) while the percentile field
+stays identical (0.467644); on the 13-series extreme screen it moves from
+0.602098 to **0.612007** (+0.009909; 7/13 series up with worst-series losses
+-0.041 / -0.035 on the sample / extreme screen). Family raw deltas on the
+sample set: PSM +0.055, OPPORTUNITY +0.034, SMAP +0.014, TAO +0.013, SVDB
++0.011, SWaT +0.010, Genesis +0.006, SMD +0.004, MSL +0.002; declines
+Daphnet -0.042, GECCO -0.023, CreditCard -0.017, LTDB -0.014, MITDB -0.010,
+GHL -0.003, CATSv2 -0.001. Transform
+screening compared `score * (1 + g * percentile)` (`g = 0.5/1/1.5/2`, all
+positive on both sets, monotone in `g`), additive `score + k * percentile`,
+and percentile-thresholded variants (`max(0, percentile - 0.5/0.8)`); the
+full percentile readout with `g = 1` and the fixed `0.5` internal weight
+gave the best cross-set balance without an extra threshold constant, while
+thresholded variants had larger worst-series losses on the extreme screen.
+
+**Full production result (five shards, fresh 180-series rerun, `--verify 3`
+both fields).** Raw VUS-PR `0.5674318855107245 -> 0.5688659778416176`
+(+0.0014340923, +0.25% relative), VUS-ROC `0.8881861786119477 ->
+0.8903694164260897`, AUC-PR `0.5287859550525216 -> 0.5312628589181823`,
+AUC-ROC `0.855123413683945 -> 0.8580295316903077`; 116 series up / 64 down
+(50 up >0.005 and 34 down >0.005; 34 up >0.01 and 25 down >0.01; median
++0.000702; top gains OPPORTUNITY id 2 +0.058650, PSM id 1 +0.055095, SMD
+id 22 +0.055086, OPPORTUNITY id 6 +0.054750, SMD id 5 +0.048461, MSL id 15
++0.047618, SMD id 10 +0.041687, SMAP id 14 +0.039304; largest declines MITDB
+id 7 -0.090283, GHL id 22 -0.063057, SVDB id 19 -0.054929, Daphnet id 1
+-0.041135, GHL id 11 -0.035340). Family raw deltas: PSM 0.1384 -> 0.1935
+(+0.0551), OPPORTUNITY 0.1798 -> 0.2020 (+0.0222), SWaT 0.2047 -> 0.2156
+(+0.0109), TAO 0.9101 -> 0.9198 (+0.0097), SMD 0.4879 -> 0.4959 (+0.0080),
+Genesis 0.0602 -> 0.0665 (+0.0063), SMAP 0.6709 -> 0.6765 (+0.0056), MSL
+0.7084 -> 0.7128 (+0.0044), Exathlon near-zero (+0.00003); declines CATSv2
+-0.0004, SVDB -0.0026, GHL -0.0053, LTDB -0.0097, MITDB -0.0121, CreditCard
+-0.0166, GECCO -0.0223, Daphnet -0.0411. The calibrated percentile field
+and its state are untouched: all 180 percentile streams match iteration 31
+bit-for-bit (max diff 0.0) and all four percentile metrics reproduce
+exactly (VUS-PR 0.5598977519908864, VUS-ROC 0.8799558225567485, AUC-PR
+0.5296640640336042, AUC-ROC 0.8493056104761172), so the raw/percentile gap
+moves 0.0075 -> 0.0090. The lead over CHARM_kNN (0.539446) widens from
++0.027986 to **+0.029420** (+5.45% relative) with pair wins 99/180 ->
+**100/180** (AxonAD 107 -> 108/180, CHARM_ZS 106 -> 109/180, StreamVAE
+108 -> 108/180, xLSTMAD 140 -> 140/180, TSPulse FT 141 -> 141/180, TSPulse
+ZS 150 -> 149/180, MMPAD 143 -> 142/180, Time-RCD 148 -> 147/180; PCA
+148 -> 147/180, KMeansAD 147/180, minimum over the 23 pinned baselines
+146/180 vs CNN). The calibrated percentile output (0.5599) still exceeds
+every published raw entry including CHARM_kNN (+0.0205). Telemanom raw
+best F1 0.6062 -> **0.6087** (precision 0.6721, recall 0.6413, PA-F1
+0.9513; family best F1 MSL 0.6589, PSM 0.2834, SMAP 0.6778, SMD 0.5328,
+SWaT 0.3155); the percentile telemanom report is bit-identical to iteration
+31 (best F1 0.6135, PA-F1 0.9504). All 180 score streams match
+`pandas.dropna()` row counts, `--verify 3` agrees with official VUS on both
+fields, and `TSB_VERIFY_ENGINE=1` matches `createDetector()` within `1e-9` on
+the first 200 points of shard 0. The full 350-series TSB-AD-U rerun reproduces all 350 score
+files byte-identically (raw 0.483446 / 0.872529 / 0.421789 / 0.827019,
+percentile 0.311446 / 0.847650 / 0.263811 / 0.799835) and all eight metrics
+exactly, as expected for a multivariate-only change. Fresh NAB reproduces
+73.42 / 66.25 / 78.39 and both self-metric sets bit-identically (results
+JSON byte-identical to iteration 31). Workspace 694 tests (core 659 across
+55 files, node 19, web 16), core coverage 99.71 / 99.36 / 100 / 99.88
+(`envelope.ts` 99.63/99.08/100/100), 16 Chromium tests, `pnpm verify:packages`
+and `pnpm bench` clean, `pnpm perf` 0.229 ms/point (4,368 points/s on an idle
+host; 0.407 under 5-shard load), 0.153 ms/row, 1,824,639-byte state with
+exact restore (save/restore 14.4/44.3 ms); TSB-AD-M shard times 3,476.1 / 3,493.8 / 3,548.8 /
+4,581.4 / 3,573.4 s (slowest 76.4 min).

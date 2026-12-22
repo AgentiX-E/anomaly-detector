@@ -30,6 +30,7 @@ const SMALL: EnvelopeConfigInput = {
   percentileWindow: 32,
   percentileDetrendWindow: 2,
   sustainStrength: 0,
+  percentileScoreGain: 0,
 }
 
 const SURGE = {

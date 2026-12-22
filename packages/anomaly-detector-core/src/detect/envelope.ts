@@ -62,6 +62,20 @@
  * `POOLED_GATE_GRADE_WEIGHT = 0.5` so that reweighting the reported
  * percentile cannot alter the continuous score.
  *
+ * The emitted continuous score optionally carries a causal percentile readout
+ * gain (`percentileScoreGain`, default 1): after both the pre-gain score and
+ * the calibrated percentile are computed, the public score is
+ * `score * (1 + percentileScoreGain * readoutPercentile)`, where
+ * `readoutPercentile` blends the trailing centred rank and the saturating
+ * grade with the fixed `POOLED_GATE_GRADE_WEIGHT = 0.5` so that reweighting
+ * the reported percentile (`percentileGradeWeight`) leaves the public score
+ * unchanged. The gain is applied only to the returned value, never to the
+ * sustain, centring or percentile rings, so it cannot feed back into future
+ * state and setting it to 0 recovers the pre-gain score exactly. This couples
+ * absolute score magnitude with local calibrated rank: strong-but-routine
+ * points are damped relative to the locally unusual points the percentile is
+ * designed to isolate.
+ *
  * All statistics are strictly causal, all state is bounded by
  * `O(warmupSize * dimensions + dimensions + smoothing + percentileWindow +
  * percentileDetrendWindow + sustainWindow)`, and the full state is
@@ -115,6 +129,16 @@ export interface EnvelopeConfig {
    */
   percentileGradeWeight: number
   /**
+   * Multiplicative readout gain of the causal percentile in [0, 2]
+   * (default 1). The emitted score is `score * (1 + percentileScoreGain *
+   * readoutPercentile)` where `readoutPercentile` is the rank/grade blend
+   * computed with the fixed 0.5 grade weight; the internal sustain, centring
+   * and percentile state never stores the gained score, so the readout is a
+   * pure causal function of the current sample and past state. Setting the
+   * gain to 0 recovers the ungained score bit-for-bit.
+   */
+  percentileScoreGain: number
+  /**
    * Trailing window of the sustained-evidence envelope (integer >= 1,
    * default 512). The emitted score is `max(score, sustainStrength * trailing
    * mean of pre-envelope scores)` computed before the causal percentile rank,
@@ -151,6 +175,7 @@ export const DEFAULT_ENVELOPE_CONFIG: EnvelopeConfig = {
   percentileWindow: 65536,
   percentileDetrendWindow: 8192,
   percentileGradeWeight: 0.65,
+  percentileScoreGain: 1,
   sustainWindow: 512,
   sustainStrength: 0.4,
 }
@@ -199,8 +224,9 @@ const RATE_PRIOR_RATE = 0.01
 const RATE_PRIOR_COUNT = 64
 const MIN_BASE_SCALE = 1e-12
 /**
- * Fixed grade weight of the pooled-evidence importance gate. It must not
- * follow `percentileGradeWeight`, otherwise tuning the reported percentile
+ * Fixed grade weight of score-affecting readouts: the pooled-evidence
+ * importance gate and the percentile readout gain. It must not follow
+ * `percentileGradeWeight`, otherwise tuning the reported percentile
  * calibration would change the emitted continuous score.
  */
 const POOLED_GATE_GRADE_WEIGHT = 0.5
@@ -224,6 +250,7 @@ function cloneConfig(config: EnvelopeConfig): EnvelopeConfig {
     percentileWindow: config.percentileWindow,
     percentileDetrendWindow: config.percentileDetrendWindow,
     percentileGradeWeight: config.percentileGradeWeight,
+    percentileScoreGain: config.percentileScoreGain,
     sustainWindow: config.sustainWindow,
     sustainStrength: config.sustainStrength,
   }
@@ -269,6 +296,7 @@ export function normalizeEnvelopeConfig(input?: EnvelopeConfigInput | null): Env
     percentileWindow: input?.percentileWindow ?? d.percentileWindow,
     percentileDetrendWindow: input?.percentileDetrendWindow ?? d.percentileDetrendWindow,
     percentileGradeWeight: input?.percentileGradeWeight ?? d.percentileGradeWeight,
+    percentileScoreGain: input?.percentileScoreGain ?? d.percentileScoreGain,
     sustainWindow: input?.sustainWindow ?? d.sustainWindow,
     sustainStrength: input?.sustainStrength ?? d.sustainStrength,
   }
@@ -318,6 +346,13 @@ export function normalizeEnvelopeConfig(input?: EnvelopeConfigInput | null): Env
     merged.percentileGradeWeight > 1
   ) {
     throw new RangeError('envelope.percentileGradeWeight must be in [0, 1]')
+  }
+  if (
+    !isFiniteNumber(merged.percentileScoreGain) ||
+    merged.percentileScoreGain < 0 ||
+    merged.percentileScoreGain > 2
+  ) {
+    throw new RangeError('envelope.percentileScoreGain must be in [0, 2]')
   }
   if (!Number.isInteger(merged.sustainWindow) || merged.sustainWindow < 1) {
     throw new RangeError('envelope.sustainWindow must be an integer >= 1')
@@ -626,7 +661,12 @@ export class MultivariateEnvelopeChannel {
       Number.isFinite(score) && score > 0 ? Math.min(1, -Math.expm1(-score)) : 0
     const gradeWeight = this.config.percentileGradeWeight
     const percentile = rank * (1 - gradeWeight) + grade * gradeWeight
-    return { score, percentile }
+    const gain = this.config.percentileScoreGain
+    // The readout gain uses the fixed 0.5 grade weight shared with the pooled
+    // gate, so tuning the reported percentile never changes the public score.
+    const readoutPercentile = rank * (1 - POOLED_GATE_GRADE_WEIGHT) + grade * POOLED_GATE_GRADE_WEIGHT
+    const emitted = gain > 0 ? score * (1 + gain * readoutPercentile) : score
+    return { score: emitted, percentile }
   }
 
   /**

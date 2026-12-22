@@ -77,18 +77,18 @@ Optional flags: `--families SMAP,MSL,SMD,PSM,SWaT` (subset of families) and
 `--out` / `--csv` (summary JSON and per-series CSV; stdout always prints the
 summary JSON).
 
-## Results (current checkpoint: TSB-AD-M raw VUS-PR 0.5674, percentile VUS-PR 0.5599)
+## Results (current checkpoint: TSB-AD-M raw VUS-PR 0.5689, percentile VUS-PR 0.5599)
 
 Raw causal score (`--field score`, 62 series):
 
 | Family | Series | best F1 | precision @bestF1 | recall @bestF1 | point-adjusted F1 |
 |--------|-------:|--------:|------------------:|---------------:|------------------:|
-| MSL | 14 | 0.6608 | 0.7392 | 0.6627 | 0.9897 |
-| PSM | 1 | 0.2341 | 0.1496 | 0.5372 | 0.9027 |
-| SMAP | 25 | 0.6735 | 0.7937 | 0.6473 | 0.9740 |
-| SMD | 20 | 0.5326 | 0.5390 | 0.6166 | 0.9084 |
-| SWaT | 2 | 0.3033 | 0.1953 | 0.8140 | 0.8288 |
-| **All** | **62** | **0.6062** | **0.6696** | **0.6445** | **0.9505** |
+| MSL | 14 | 0.6589 | 0.7182 | 0.6788 | 0.9903 |
+| PSM | 1 | 0.2834 | 0.2014 | 0.4784 | 0.9032 |
+| SMAP | 25 | 0.6778 | 0.7926 | 0.6519 | 0.9730 |
+| SMD | 20 | 0.5328 | 0.5594 | 0.5920 | 0.9115 |
+| SWaT | 2 | 0.3155 | 0.2056 | 0.8206 | 0.8301 |
+| **All** | **62** | **0.6087** | **0.6721** | **0.6413** | **0.9513** |
 
 Calibrated causal percentile (`--field percentile`, 62 series):
 
@@ -101,6 +101,12 @@ Calibrated causal percentile (`--field percentile`, 62 series):
 | SWaT | 2 | 0.3176 | 0.2183 | 0.5914 | 0.8311 |
 | **All** | **62** | **0.6135** | **0.6919** | **0.6326** | **0.9504** |
 
+Iteration 32 (causal percentile score readout gain `percentileScoreGain=1`,
+`docs/BENCHMARK.md` §4.38) raises raw best F1 0.6062 -> 0.6087 (+0.0025; MSL
+0.6608 -> 0.6589, PSM 0.2341 -> 0.2834, SMAP 0.6735 -> 0.6778, SMD 0.5326 ->
+0.5328, SWaT 0.3033 -> 0.3155; precision 0.6696 -> 0.6721, recall 0.6445 ->
+0.6413, PA-F1 0.9505 -> 0.9513) while leaving the percentile report
+bit-identical (best F1 0.6135, precision 0.6919, recall 0.6326, PA-F1 0.9504).
 Iteration 31 (surge evidence scaling 0.70 and `percentileGradeWeight` 0.6 ->
 0.65, `docs/BENCHMARK.md` §4.37) raises raw best F1 0.5987 -> 0.6062 (+0.0075;
 MSL 0.6520 -> 0.6608, PSM 0.2317 -> 0.2341, SMAP 0.6654 -> 0.6735, SMD
