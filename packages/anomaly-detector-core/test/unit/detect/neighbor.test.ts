@@ -114,6 +114,8 @@ describe('ShapeNeighborChannel', () => {
     expect(channel.getState().count).toBe(0)
     channel.setState({ config: { windowLength: 0, stride: 1, librarySize: 1 } } as never)
     expect(channel.getState().config).toEqual({ windowLength: 4, stride: 1, librarySize: 2 })
+    channel.setState({ count: 1 } as never)
+    expect(channel.getState().config).toEqual({ windowLength: 4, stride: 1, librarySize: 2 })
 
     channel.setState({
       config: { windowLength: 4, stride: 1, librarySize: 2 },

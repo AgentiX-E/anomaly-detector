@@ -52,7 +52,9 @@ The dataset and the reference repository are **not** vendored here.
   `percentileDetrendWindow=8192` window, the centred value is pushed to and
   ranked within a trailing `percentileWindow=65536` window, and the output is
   `rank * (1 - w) + grade * w` with `w = percentileGradeWeight` (default
-  `0.5`) and `grade = 1 - exp(-max(0, score))` from the uncentred score;
+  `0.6` since iteration 27) and `grade = 1 - exp(-max(0, score))` from the
+  uncentred score; the pooled-evidence importance gate uses a fixed `0.5`
+  blend weight, so the continuous score is independent of `w`;
   `max(percentile_i)` remains only as the fallback for invalid observations.
   `run.mjs` computes this directly by importing `MultivariateSurgeChannel`
   and `MultivariateEnvelopeChannel` from the built package (dimension streams
@@ -98,10 +100,10 @@ All 180 series, official `TSB-AD-M-Eva.csv`, `--verify 3`:
 
 | Metric | Raw `score` | Causal `percentile` |
 |--------|------------:|--------------------:|
-| VUS-PR | **0.556781** | **0.522964** |
-| VUS-ROC | **0.881976** | **0.871220** |
-| AUC-PR | **0.509203** | **0.488989** |
-| AUC-ROC | **0.846795** | **0.839416** |
+| VUS-PR | **0.556781** | **0.527193** |
+| VUS-ROC | **0.881976** | **0.872188** |
+| AUC-PR | **0.509203** | **0.492763** |
+| AUC-ROC | **0.846795** | **0.840416** |
 
 The raw score places **1st among 32 published entries** (23 pinned baseline
 columns plus 9 newer leaderboard submissions): ahead of CHARM_kNN 0.5394
@@ -121,10 +123,15 @@ blend (`percentileGradeWeight=0.5`) leaves raw bit-identical and lifts
 percentile VUS-PR from 0.451578 to 0.513926 (+0.062348, +13.8%); the
 plateau envelope then lifts percentile to 0.517736 and the pooled channel to
 **0.522964** (+0.005227; VUS-ROC 0.865966 -> 0.871220, AUC-PR 0.485872 ->
-0.488989, AUC-ROC 0.835469 -> 0.839416); the calibrated percentile now
-exceeds every published raw entry except CHARM_kNN. Details, ablations,
-per-family gaps and validity caveats are in `docs/BENCHMARK.md`
-§4.23/§4.25/§4.26/§4.27/§6/§8.
+0.488989, AUC-ROC 0.835469 -> 0.839416). Iteration 27 decoupled the
+pooled-evidence gate from the percentile weight (fixed `0.5`) and raised the
+reported-percentile default to `percentileGradeWeight=0.6`, leaving raw
+bit-identical while moving percentile to **0.527193** (+0.004229; VUS-ROC
+0.872188, AUC-PR 0.492763, AUC-ROC 0.840416; 136 series up / 44 down, 52 up
+>0.005 / 6 down >0.005, 27 up >0.01 / 2 down >0.01; gap to raw 0.0338 ->
+0.0296); the calibrated percentile exceeds every published raw entry except
+CHARM_kNN. Details, ablations, per-family gaps and validity caveats are in
+`docs/BENCHMARK.md` §4.23/§4.25/§4.26/§4.27/§4.33/§6/§8.
 ## Companion reports
 
 - Telemanom-style point-level precision/recall/F1 and point-adjusted F1 for

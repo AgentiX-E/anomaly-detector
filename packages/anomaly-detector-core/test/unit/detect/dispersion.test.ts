@@ -8,6 +8,7 @@ import {
   DEFAULT_DISPERSION_CONFIG,
   DispersionShiftChannel,
   normalizeDispersionConfig,
+  robustAnchor,
 } from '../../../src/detect/dispersion.js'
 import {
   DEFAULT_DISPERSION_CONFIG as EXPORTED_DEFAULT,
@@ -23,6 +24,17 @@ function varying(count: number, amplitude = 10): number[] {
 }
 
 describe('dispersion shift channel', () => {
+  it('falls back from a degenerate MAD to the IQR scale and keeps it finite', () => {
+    const anchor = robustAnchor([0, 0, 0, 0, 0, 1, 1, 1, 1])
+    expect(anchor.center).toBe(0)
+    expect(anchor.scale).toBeCloseTo(1 / 1.349, 12)
+    const dominated = robustAnchor([0, 0, 0, 0, 0, 0, 0, 0, 0])
+    expect(dominated).toEqual({ center: 0, scale: 1 })
+    const sparse = robustAnchor([0, 0, 0, 0, 0, 0, 0, 1e-10])
+    expect(sparse.center).toBe(0)
+    expect(sparse.scale).toBe(0.05)
+  })
+
   it('exports the default configuration through the detect entry point', () => {
     expect(EXPORTED_DEFAULT).toEqual(DEFAULT_DISPERSION_CONFIG)
     expect(EXPORTED_DEFAULT).toEqual({ warmupSize: 1024, windowLength: 32, minDeviation: 1.7 })
@@ -175,6 +187,9 @@ describe('dispersion shift channel', () => {
     expect(channel.getState().count).toBe(0)
     channel.setState({ config: { warmupSize: 1, windowLength: 9 } } as never)
     expect(channel.getConfig()).toEqual({ warmupSize: 64, windowLength: 4, minDeviation: 1.7 })
+    channel.setState({ count: 2, window: 'bad' } as never)
+    expect(channel.getConfig()).toEqual({ warmupSize: 64, windowLength: 4, minDeviation: 1.7 })
+    expect(channel.getState().window).toEqual([])
     channel.setState({
       config: { warmupSize: 32, windowLength: 4 },
       count: 10,

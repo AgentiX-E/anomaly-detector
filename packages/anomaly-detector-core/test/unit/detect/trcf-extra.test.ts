@@ -47,6 +47,15 @@ describe('TrcfDetector — state handling', () => {
     const r = restored.detect(mv(31, 1000, 2000), [])
     expect(r.attribution.length).toBeGreaterThan(0)
     expect(r.grade).toBeGreaterThanOrEqual(0)
+    const partial = {
+      ...parsed,
+      robustStates: { a: parsed.robustStates.a },
+    }
+    const partialRestored = new TrcfDetector()
+    partialRestored.setState(new TextEncoder().encode(JSON.stringify(partial)))
+    const partialResult = partialRestored.detect(mv(32, 2, 4), [])
+    expect(partialResult.attribution.length).toBeGreaterThan(0)
+    expect(partialResult.grade).toBeGreaterThanOrEqual(0)
   })
 
   it('restores state with drift enabled and disabled', () => {
@@ -94,6 +103,17 @@ describe('TrcfDetector — context ingestion', () => {
       point(3, 10),
       point(2, 10),
       point(1, 10),
+    ]
+    const r = det.detect(point(11, 10), context)
+    expect(r.grade).toBeGreaterThanOrEqual(0)
+  })
+
+  it('skips sorted-tail malformed entries without stopping older context scan', () => {
+    const det = new TrcfDetector({ driftEnabled: false })
+    det.detect(point(10, 10), [])
+    const context: DataPoint[] = [
+      point(3, 10),
+      { value: 10, timestamp: Number.NaN },
     ]
     const r = det.detect(point(11, 10), context)
     expect(r.grade).toBeGreaterThanOrEqual(0)

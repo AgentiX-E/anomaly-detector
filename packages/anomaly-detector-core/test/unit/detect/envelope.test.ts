@@ -60,7 +60,7 @@ describe('multivariate envelope channel', () => {
     expect(DEFAULT_ENVELOPE_CONFIG.warmupSize).toBe(4096)
     expect(DEFAULT_ENVELOPE_CONFIG.calibrationSize).toBe(16384)
     expect(DEFAULT_ENVELOPE_CONFIG.percentileWindow).toBe(65536)
-    expect(DEFAULT_ENVELOPE_CONFIG.percentileGradeWeight).toBe(0.5)
+    expect(DEFAULT_ENVELOPE_CONFIG.percentileGradeWeight).toBe(0.6)
   })
 
   it('normalizes partial configurations', () => {
@@ -252,6 +252,10 @@ describe('multivariate envelope channel', () => {
     // warmup-phase malformed rows
     channel.setState({ dimensionCount: 2, count: 2, quantilesReady: false, warmupRows: [[1, 2]] })
     expect(channel.getState().count).toBe(0)
+    channel.setState({ dimensionCount: 2, quantilesReady: false })
+    expect(channel.getState().count).toBe(0)
+    channel.setState({ dimensionCount: 2, count: 0, quantilesReady: true })
+    expect(channel.getState().count).toBe(0)
     channel.setState({ dimensionCount: 2, count: 1, quantilesReady: false, warmupRows: [[1, Number.NaN]] })
     expect(channel.getState().count).toBe(0)
     channel.setState({ dimensionCount: 2, count: 1, quantilesReady: false, warmupRows: [[1]] })
@@ -281,6 +285,8 @@ describe('multivariate envelope channel', () => {
       ringSum: 0,
     }
     channel.setState({ ...readyBase, qLo: null as never })
+    expect(channel.getState().count).toBe(0)
+    channel.setState({ ...readyBase, qLo: [0, Number.NaN] })
     expect(channel.getState().count).toBe(0)
     channel.setState({ ...readyBase, qLo: [0] })
     expect(channel.getState().count).toBe(0)

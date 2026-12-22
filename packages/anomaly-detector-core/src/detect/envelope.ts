@@ -48,7 +48,7 @@
  * (`percentileWindow`) of these centred scores produces a local causal rank
  * in `[0, 1]`. That rank is blended with the global saturating grade
  * `1 - exp(-score)` of the uncentred score using `percentileGradeWeight`
- * (default 0.5): the local rank adapts to drift and preserves uniform local
+ * (default 0.6): the local rank adapts to drift and preserves uniform local
  * calibration, while the monotone grade preserves the cross-time ordering of
  * the fused score (pure local rank ranks a moderate excursion in a quiet
  * regime above a stronger one in an active regime). Setting the weight to 0
@@ -56,6 +56,11 @@
  * grade. This replaces the per-dimension maximum percentile (which saturates
  * near one for many dimensions) with a calibrated transform of the jointly
  * fused score while leaving the continuous score unchanged.
+ *
+ * The weight only controls the reported percentile. The pooled window
+ * statistics kNN gate is evaluated with the fixed calibration weight
+ * `POOLED_GATE_GRADE_WEIGHT = 0.5` so that reweighting the reported
+ * percentile cannot alter the continuous score.
  *
  * All statistics are strictly causal, all state is bounded by
  * `O(warmupSize * dimensions + dimensions + smoothing + percentileWindow +
@@ -102,8 +107,11 @@ export interface EnvelopeConfig {
   percentileDetrendWindow: number
   /**
    * Weight of the global saturating grade `1 - exp(-score)` in the causal
-   * percentile blend in `[0, 1]` (default 0.5). The complementary weight
+   * percentile blend in `[0, 1]` (default 0.6). The complementary weight
    * `1 - percentileGradeWeight` is applied to the trailing centred rank.
+   * This weight only affects the reported percentile; the continuous score
+   * is independent of it (the pooled evidence gate uses the fixed
+   * `POOLED_GATE_GRADE_WEIGHT`).
    */
   percentileGradeWeight: number
   /**
@@ -142,7 +150,7 @@ export const DEFAULT_ENVELOPE_CONFIG: EnvelopeConfig = {
   minIqrRatio: 1e-9,
   percentileWindow: 65536,
   percentileDetrendWindow: 8192,
-  percentileGradeWeight: 0.5,
+  percentileGradeWeight: 0.6,
   sustainWindow: 512,
   sustainStrength: 0.4,
 }
@@ -190,6 +198,12 @@ export interface EnvelopeState {
 const RATE_PRIOR_RATE = 0.01
 const RATE_PRIOR_COUNT = 64
 const MIN_BASE_SCALE = 1e-12
+/**
+ * Fixed grade weight of the pooled-evidence importance gate. It must not
+ * follow `percentileGradeWeight`, otherwise tuning the reported percentile
+ * calibration would change the emitted continuous score.
+ */
+const POOLED_GATE_GRADE_WEIGHT = 0.5
 
 function cloneConfig(config: EnvelopeConfig): EnvelopeConfig {
   return {
@@ -626,8 +640,8 @@ export class MultivariateEnvelopeChannel {
     const rank = this.percentileWindow.rankPercentileIncluding(centered)
     const grade =
       Number.isFinite(score) && score > 0 ? Math.min(1, -Math.expm1(-score)) : 0
-    const gradeWeight = this.config.percentileGradeWeight
-    const percentile = rank * (1 - gradeWeight) + grade * gradeWeight
+    const percentile =
+      rank * (1 - POOLED_GATE_GRADE_WEIGHT) + grade * POOLED_GATE_GRADE_WEIGHT
     return Math.max(0, 1 - percentile)
   }
 

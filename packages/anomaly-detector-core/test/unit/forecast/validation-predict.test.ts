@@ -169,4 +169,25 @@ describe('predictWithFallback', () => {
     expect(out.predicted).toEqual([3])
     expect(out.modelName).toBe('ThetaForecaster')
   })
+
+  it('skips a fitted model that exposes neither prediction method', () => {
+    const fitOnly = makeCtor((self) => {
+      self.fit = () => {}
+    })
+    const good = makeCtor((self) => {
+      self.fit = () => {}
+      self.predict = () => [7, 8]
+    })
+    const out = predictWithFallback(new Float64Array([1, 2]), 'FitOnly', {
+      models: { FitOnly: fitOnly, ThetaForecaster: good },
+      horizon: 2,
+      normalize,
+    })
+    expect(out).toEqual({
+      predicted: [7, 8],
+      lower: [],
+      upper: [],
+      modelName: 'ThetaForecaster',
+    })
+  })
 })

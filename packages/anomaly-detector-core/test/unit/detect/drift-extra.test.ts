@@ -78,6 +78,11 @@ describe('DriftDetector — KSWIN and serialization', () => {
     const sparse = DriftDetector.fromState({ type: 'adwin', window: [1, Number.NaN, 2] })
     expect(sparse.getState().preDriftMean).toBe(0)
     expect(sparse.getState().window).toEqual([1, 2])
+    const defaults = DriftDetector.fromState({ type: 'adwin' })
+    expect(defaults.getState().config.minWindowSize).toBe(100)
+    expect(defaults.getState().window).toEqual([])
+    expect(defaults.getState().driftCount).toBe(0)
+    expect(defaults.getState().lastDetectionAt).toBe(0)
   })
 
   it('restores KSWIN state and handles missing windows', () => {

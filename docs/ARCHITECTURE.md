@@ -283,7 +283,8 @@ core/src/
      channel also keeps a bounded `percentileWindow=65536` trailing
      `RollingWindow` of fused scores and returns a causal percentile
      `rank * (1 - w) + grade * w` with `w = percentileGradeWeight` (default
-     `0.5`) and `grade = 1 - exp(-score)`) through `updateWithPercentile`,
+     `0.6` since iteration 27; `0.5` at introduction) and
+     `grade = 1 - exp(-score)`) through `updateWithPercentile`,
      replacing the per-dimension maximum percentile; the window serialises as
      `percentileValues` and is restored defensively. The fused score is
      mean-centred over a trailing `percentileDetrendWindow=8192` ring
@@ -296,7 +297,9 @@ core/src/
      percentile of the candidate score via
      `RollingWindow.rankPercentileIncluding` (no mutation of either ring
      before the real push), so the pooled channel only promotes points the
-     baseline has not already ranked near the top; the fused score is what
+     baseline has not already ranked near the top; that gate uses a fixed
+     `0.5` grade weight so reweighting the reported percentile leaves the
+     continuous score bit-identical. The fused score is what
      the percentile window ranks. A causal
      sustained-evidence plateau envelope (`sustainWindow=512`,
      `sustainStrength=0.4`) then replaces the emitted score with
@@ -440,7 +443,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 657 tests across 3 packages (core 622, node 19, web 16),
+- **Unit**: 664 tests across 3 packages (core 629 across 53 files, node 19, web 16),
   no module mocking of the code under test (DI seams only); README examples
   and synthetic attribution are executable tests; `test/unit/perf.test.ts`
   pins throughput budgets and bounded state growth
@@ -450,9 +453,10 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   restore, and multivariate attribution)
   covering detect + calibrate + utils + TimesFM Web adapter; Vite
   `optimizeDeps.exclude` keeps the WASM path resolvable
-- **Coverage**: core 99.65% stmts / 98.75% branch / 100% funcs / 99.85% lines
-  (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `surge.ts` 100 / 100 /
-  100 / 100, `envelope.ts` 99.25 / 97.74 / 100 / 100); node 97.58 / 96.19 /
+- **Coverage**: core 99.74% stmts / 99.34% branch / 100% funcs / 99.91% lines
+  (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `dispersion.ts`
+  100 / 100 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100, `envelope.ts`
+  99.62 / 99.03 / 100 / 100); node 97.58 / 96.19 /
   100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per
   package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.25 / 78.39),
@@ -462,7 +466,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   two-dim opposite shift ordered 30/30 with top-2 set 27/30),
   rolling-origin forecast backtest in `benchmarks/forecast/` (MASE median
   0.7329, CRPS 2.0666, pooled coverage 0.9113),
-  performance/state-size contract in `benchmarks/perf/` (0.219 ms/point
+  performance/state-size contract in `benchmarks/perf/` (0.234 ms/point
   univariate, 0.148 ms/row for 3-dim fused pipeline, 1.82 MiB saturated
   state with exact restore) with Vitest micro-benchmarks in
   `packages/anomaly-detector-core/bench/`,
@@ -470,13 +474,14 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
   19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5568 / VUS-ROC
-  0.8820, causal percentile VUS-PR 0.5230 / VUS-ROC 0.8712; rank 1/32;
+  0.8820, causal percentile VUS-PR 0.5272 / VUS-ROC 0.8722; rank 1/32;
   per-dimension `RobustResidualDetector` weighted by causal
   `DimensionReliability`, fused by `0.75 * max + 0.25 * mean` plus
   `MultivariateSurgeChannel` evidence, then `MultivariateEnvelopeChannel`,
   with `updateWithPercentile` blending the trailing 65,536-sample centred
   rank (after 8,192-sample mean centring) with the saturating grade via
-  `percentileGradeWeight=0.5`, a causal sustained-evidence plateau envelope
+  `percentileGradeWeight=0.6` (pooled-evidence gate fixed at `0.5`), a causal
+  sustained-evidence plateau envelope
   `sustainWindow=512`, `sustainStrength=0.4`, and a causal pooled
   window-statistics kNN evidence channel `PooledWindowStatsKnnChannel`
   (`evidenceWeight=0.4`, six dyadic scales, 1024-row reservoir library,

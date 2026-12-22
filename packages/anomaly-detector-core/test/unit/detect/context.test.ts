@@ -30,6 +30,17 @@ describe('ContextChannels', () => {
     expect(normalizeContextConfig({ windowSize: 3 }).windowSize).toBe(3)
   })
 
+  it('enforces trend window minimums beyond the positive-integer check', () => {
+    expect(() => normalizeContextConfig({ trendWindow: 1 })).toThrow(RangeError)
+    expect(() => normalizeContextConfig({ trendScaleWindow: 1 })).toThrow(RangeError)
+    expect(() => normalizeContextConfig({ trendScaleWindow: 2 })).toThrow(RangeError)
+    expect(() => normalizeContextConfig({ trendScaleWindow: 3 })).toThrow(RangeError)
+    expect(normalizeContextConfig({ trendWindow: 2, trendScaleWindow: 4 })).toMatchObject({
+      trendWindow: 2,
+      trendScaleWindow: 4,
+    })
+  })
+
   it('exposes a copy of the resolved configuration', () => {
     const tracker = new ContextChannels({ windowSize: 4 })
     const config = tracker.getConfig()

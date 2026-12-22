@@ -381,6 +381,22 @@ describe('WindowStatsKnnChannel', () => {
     expect(single.update(3)).toBeGreaterThanOrEqual(0)
     channel.setState({ config: SMALL_CHANNEL, scales: ['bad' as never] } as never)
     expect(channel.getState().scales[0]!.lastZ).toBe(0)
+
+    const sanitized = new WindowStatsKnnChannel(SMALL_CHANNEL)
+    sanitized.setState({
+      config: SMALL_CHANNEL,
+      count: 2,
+      scales: [
+        {
+          ring: [1, 2, 3, 4, 5, 6, 7, 8],
+          head: 1.5,
+          library: [1, 2, 3, 4, 5, 6],
+          libraryCount: 1.5,
+        } as never,
+      ],
+    } as never)
+    expect(sanitized.getState().scales[0]!.head).toBe(0)
+    expect(sanitized.getState().scales[0]!.libraryCount).toBe(0)
   })
 })
 

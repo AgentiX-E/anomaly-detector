@@ -61,7 +61,7 @@ describe('detrended multivariate envelope percentiles', () => {
 
   it('blends the trailing-mean-centred rank with the saturating raw grade', () => {
     const channel = new MultivariateEnvelopeChannel(SMALL)
-    const w = 0.5
+    const w = channel.getConfig().percentileGradeWeight
     const grade = 1 - Math.exp(-1)
     const first = channel.updateWithPercentile([1], 1, 0)
     expect(first.score).toBe(1)
@@ -79,7 +79,7 @@ describe('detrended multivariate envelope percentiles', () => {
   })
 
   it('supports pure-rank and pure-grade percentile endpoints and validates the weight', () => {
-    expect(DEFAULT_ENVELOPE_CONFIG.percentileGradeWeight).toBe(0.5)
+    expect(DEFAULT_ENVELOPE_CONFIG.percentileGradeWeight).toBe(0.6)
     expect(normalizeEnvelopeConfig({ percentileGradeWeight: 0 }).percentileGradeWeight).toBe(0)
     expect(normalizeEnvelopeConfig({ percentileGradeWeight: 1 }).percentileGradeWeight).toBe(1)
     expect(() => normalizeEnvelopeConfig({ percentileGradeWeight: -0.01 })).toThrow(RangeError)
@@ -104,6 +104,42 @@ describe('detrended multivariate envelope percentiles', () => {
     const nextA = partial.updateWithPercentile([1], 3, 0)
     const nextB = restored.updateWithPercentile([1], 3, 0)
     expect(nextB.percentile).toBeCloseTo(nextA.percentile, 12)
+  })
+
+  it('keeps raw scores independent of percentileGradeWeight while the percentile varies', () => {
+    const weights = [0, 0.25, 0.6, 1]
+    const traces = weights.map((percentileGradeWeight) => {
+      const channel = new MultivariateEnvelopeChannel({ ...SMALL, percentileGradeWeight })
+      const out: Array<{ score: number; percentile: number }> = []
+      for (let i = 0; i < 40; i++) {
+        const row = [Math.sin(i / 2), 2 * Math.cos(i / 3)]
+        const base = 1 + (i % 5)
+        const surge = i % 3 === 0 ? 0.2 : 0
+        const pooled = i % 4 === 0 ? 0.7 : i % 4 === 2 ? -0.4 : 0
+        out.push(channel.updateWithPercentile(row, base, 0, surge, pooled))
+      }
+      return out
+    })
+    for (let step = 0; step < 40; step++) {
+      for (let k = 1; k < traces.length; k++) {
+        expect(traces[k]![step]!.score).toBe(traces[0]![step]!.score)
+      }
+    }
+    const pctSpread = traces[0]!.map((_, step) => {
+      const values = traces.map((trace) => trace[step]!.percentile)
+      return Math.max(...values) - Math.min(...values)
+    })
+    expect(Math.max(...pctSpread)).toBeGreaterThan(0.05)
+
+    // The pooled-evidence gate uses the fixed 0.5 grade weight regardless of
+    // the configured percentile blend weight.
+    const grade = 1 - Math.exp(-1)
+    const expectedGate = 1 - (0.5 + 0.5 * grade)
+    for (const percentileGradeWeight of [0, 0.6, 1]) {
+      const channel = new MultivariateEnvelopeChannel({ ...SMALL, percentileGradeWeight })
+      const first = channel.updateWithPercentile([1], 1, 0, 0, 1)
+      expect(first.score).toBeCloseTo(1 + expectedGate, 12)
+    }
   })
 
   it('adds finite surge evidence after envelope fusion and ignores non-finite values', () => {
@@ -174,6 +210,22 @@ describe('detrended multivariate envelope percentiles', () => {
     const withNegativeBase = negativeBase.updateWithPercentile([1], -2, 0, 0, 1)
     expect(withNegativeBase.score).toBeGreaterThan(-2)
     expect(Number.isFinite(withNegativeBase.percentile)).toBe(true)
+  })
+
+  it('freezes envelope quantiles when the quantile position is an integer', () => {
+    const channel = new MultivariateEnvelopeChannel({
+      ...SMALL,
+      warmupSize: 101,
+      calibrationSplit: 102,
+      calibrationSize: 103,
+    })
+    for (let i = 0; i < 102; i++) {
+      channel.updateWithPercentile([Math.sin(i / 5) + (i % 3)], (i % 5) + 1, 0)
+    }
+    const state = channel.getState()
+    expect(state.quantilesReady).toBe(true)
+    expect(state.qLo).toHaveLength(1)
+    expect(state.invSpan[0]).toBeGreaterThan(0)
   })
 
   it('round-trips the score centring ring and tolerates malformed snapshots', () => {
