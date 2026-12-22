@@ -8,7 +8,7 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 642 tests (core 607, node 19, web 16); core 99.63 / 98.57 / 100 / 99.85 (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `envelope.ts` 99.25 / 97.74 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 645 tests (core 610, node 19, web 16); core 99.63 / 98.57 / 100 / 99.85 (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `envelope.ts` 99.25 / 97.74 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 13 tests pass in headless Chromium | **PASS**: 9 core + 4 web (core adds end-to-end `createDetector()` WASM analyze + state restore and multivariate attribution; Vite optimizes `@sipemu/anofox-forecast` exclusion documented) |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.42 / 66.25 / 78.39 (Standard/Low FN tp 378 / fp 174 at 0.999641; Low FP tp 342 / fp 160 at 0.999719) |
@@ -18,6 +18,7 @@ when its automated test/benchmark passes with the numbers below.
 | Forecast backtest | `benchmarks/forecast/run.mjs` + `evaluate.py` (`docs/BENCHMARK.md` §4.29) | all 58 NAB series, zero failures, pooled 90% coverage in [0.90, 0.96], MASE median <= 1.0 | **PASS**: 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; MASE median 0.7329 (mean 1.9646), CRPS 2.0666, pinball 0.9170, interval score 26.4129, coverage pooled 0.9113 (causal dispersion guard caps model intervals) |
 | Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: the iteration-21 pooled window-statistics kNN evidence channel is scoped to the multivariate path; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and raw/calibrated self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path code-identical (all eight metrics bit-identical: raw 0.483446 / 0.872529 / 0.421789 / 0.827019, percentile 0.311446 / 0.847650 / 0.263811 / 0.799835); TSB-AD-M raw VUS-PR 0.551039 -> 0.556781, VUS-ROC 0.876541 -> 0.881976, AUC-PR 0.505617 -> 0.509203, AUC-ROC 0.842337 -> 0.846795; percentile VUS-PR 0.517736 -> 0.522964, VUS-ROC 0.865966 -> 0.871220, AUC-PR 0.485872 -> 0.488989, AUC-ROC 0.835469 -> 0.839416; iteration-23 changes only the forecast interval guard, and a fresh NAB run reproduces Standard 73.42 (raw 56.20, tp 378 / fp 174, threshold 0.999641) and calibrated self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 bit-identically; iteration-24 changes only the attribution path (dispersion-expansion evidence, BENCHMARK §4.30), and a fresh NAB run reproduces 73.42 / 66.25 / 78.39 (tp 378 / fp 174 at 0.999641, Low FP tp 342 / fp 160 at 0.999719) and the same self-metrics bit-identically while TSB-AD-M sample series score streams stay byte-identical and the variance attribution scenario rises 22/30 -> 30/30 |
 | Telemanom-style point report | `benchmarks/telemanom/evaluate.py` (`docs/BENCHMARK.md` §6.1) | all 62 SMAP/MSL/SMD/PSM/SWaT series, exact point best-F1 + point-adjusted F1 for raw score and calibrated percentile, strictly causal streams reused from TSB-AD-M | **PASS**: 62 series; raw best F1 0.5848 (precision 0.6376 / recall 0.6180), PA-F1 0.9528; percentile best F1 0.5790 (0.6205 / 0.6204), PA-F1 0.9531; per-family tables in §6.1 |
+| Performance & state | `pnpm perf` (`benchmarks/perf/`, `docs/BENCHMARK.md` §4.31) | univariate <= 1.0 ms/point; 3-dim multivariate <= 1.0 ms/row; persisted state <= 4 MiB with exact restore; `pnpm bench` exits 0 | **PASS**: 0.219 ms/point (4,559 points/s), 0.148 ms/row, 1,823,339-byte state, save/restore 11.8/44.5 ms, next-point score diff 4.4e-16; 3 perf unit tests; CI `performance` job enforces both commands |
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
 injected WASM `loadModule`, deterministic TimesFM `modelInstance`) exercise the
@@ -47,9 +48,11 @@ real production code paths; browser WASM loading is verified through a real
    (calibrated percentile AP 0.2127; trade-offs in BENCHMARK §4.7-4.21,
    current §4.21; the §4.20 high-tail threshold and view-clip variants were
    rejected because they regressed the calibrated TSB-AD-U split).
-6. Average detection latency on NAB scan <= 1 ms/point; current ~0.202 ms/point
-   through `createDetector()` (fresh full harness run, 73.8 s for 365,558
-   points) and ~0.073 ms/point CPU on the TSB-AD-U direct scan.
+6. Average detection latency on the univariate scan <= 1 ms/point, enforced
+   by `pnpm perf` and the CI `performance` job (Section 1.34); measured
+   0.219 ms/point on the 12,000-point fixed-seed contract stream, ~0.202
+   ms/point on the full NAB harness and ~0.073 ms/point CPU on the TSB-AD-U
+   direct scan.
 
 **Existing tests**: `test/unit/detect/robust.test.ts`,
 `test/unit/detect/trcf-detector.test.ts`, `test/unit/detect/trcf-extra.test.ts`,
@@ -2191,6 +2194,48 @@ multivariate attribution browser test.
 `test/unit/detect/attribution-synthetic.test.ts` (variance scenario), and
 `benchmarks/attribution/run.mjs`.
 
+## 1.34 Performance and state-size contract (iteration 25)
+
+**Scientific check**
+- `pnpm bench` previously exited 1 (`No test files found`) because
+  `packages/anomaly-detector-core/bench/` did not exist although the package
+  declared `"bench": "vitest bench"`, and the `< 1 ms/point` criterion had no
+  automated enforcement.
+- `benchmarks/perf/run.mjs` (`pnpm perf`) measures three deterministic
+  fixed-seed contracts on the built core package: univariate
+  `createDetector()` over 12,000 points (the `benchmarks/nab/run.mjs`
+  configuration) <= 1.0 ms/point; the 3-dimension multivariate fused pipeline
+  from `benchmarks/tsb-ad-m/run.mjs` over 6,000 rows <= 1.0 ms/row; and
+  persisted detector state <= 4 MiB with exact next-point restore
+  (`score`/`percentile` diff <= 1e-9).
+- `packages/anomaly-detector-core/bench/detect.bench.ts` uses the Vitest 5
+  test-context benchmark API (`test(..., async ({ bench }) => bench(...).run())`)
+  to measure `RobustResidualDetector.update`, `createDetector().detect` and
+  the multivariate fused pipeline in steady state.
+- `packages/anomaly-detector-core/test/unit/perf.test.ts` adds three
+  regression checks with looser budgets (8 ms/point, 8 ms/row) so parallel
+  test workers cannot make them flaky, plus state-size saturation (8192 ->
+  10240 points growth <= 15%, total <= 4 MiB) and exact restore.
+- `.github/workflows/_quality.yml` adds a `performance` job that builds,
+  runs `node benchmarks/perf/run.mjs` and
+  `pnpm --filter @agentix-e/anomaly-detector-core bench`.
+
+**Criteria**
+1. `pnpm bench` exits 0 and prints the three micro-benchmark tables.
+2. `pnpm perf` passes all gates: measured 0.219 ms/point (4,559 points/s),
+   0.148 ms/row for 3 dimensions, 1,823,339-byte state, `getState()` 11.8 ms
+   and `setState()` 44.5 ms, next-point score diff 4.4e-16 and percentile
+   diff 0.
+3. State size stays at or below 4 MiB after the calibration windows saturate
+   and restores exactly; no production source changes, so NAB and all TSB-AD
+   outputs remain unchanged.
+4. Workspace tests 645 (core 610 across 52 unit files, node 19, web 16), core
+   coverage unchanged at 99.63 / 98.57 / 100 / 99.85, 13 Chromium tests pass,
+   lint/typecheck/build/package check clean.
+
+**Existing tests**: `test/unit/perf.test.ts`, `bench/detect.bench.ts`,
+`benchmarks/perf/run.mjs` and `benchmarks/perf/README.md`.
+
 ## 2. Incremental / streaming semantics and state persistence
 
 
@@ -2445,6 +2490,10 @@ For any scoring or algorithm change:
    zero failures, MASE median <= 1.0, pooled coverage in [0.90, 0.96], and
    no regression in CRPS, pinball or interval score. Document any interval
    guard parameters and the sweep that selected them in `docs/BENCHMARK.md`.
+8. On performance, state or benchmark-tooling changes, run `pnpm perf` and
+   `pnpm --filter @agentix-e/anomaly-detector-core bench`; require
+   univariate <= 1.0 ms/point, 3-dim multivariate <= 1.0 ms/row, state
+   <= 4 MiB with exact restore, and `pnpm bench` exiting 0 (Section 1.34).
 
 ## 11. Product & repository hygiene
 
@@ -2464,6 +2513,9 @@ For any scoring or algorithm change:
    ranges (workspace dependencies are rewritten to concrete versions by
    `pnpm publish`, which the release workflow uses). Enforced in the quality
    job and before publish.
+7. Benchmark tooling stays functional: `pnpm bench` exits 0 with the core
+   micro-benchmarks and `pnpm perf` enforces the performance/state contract in
+   CI (`performance` job in `_quality.yml`).
 
 Each package carries its own `CHANGELOG.md`; the 1.0.0 entry mirrors the
 measured capability tables in this repository.

@@ -14,7 +14,8 @@
     "changeset": "changeset",
     "version": "changeset version",
     "release": "pnpm build && changeset publish",
-    "clean": "pnpm -r clean"
+    "clean": "pnpm -r clean",
+    "perf": "node benchmarks/perf/run.mjs"
   },
   "devDependencies": {
     "@changesets/cli": "^2.27.0",

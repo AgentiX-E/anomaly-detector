@@ -4,8 +4,9 @@ All numbers below were produced by the reproducible harnesses in
 [`benchmarks/nab/`](../benchmarks/nab/README.md),
 [`benchmarks/tsb-ad/`](../benchmarks/tsb-ad/README.md),
 [`benchmarks/tsb-ad-m/`](../benchmarks/tsb-ad-m/README.md),
-[`benchmarks/attribution/`](../benchmarks/attribution/README.md) and
-[`benchmarks/forecast/`](../benchmarks/forecast/README.md). NAB results use
+[`benchmarks/attribution/`](../benchmarks/attribution/README.md),
+[`benchmarks/forecast/`](../benchmarks/forecast/README.md) and
+[`benchmarks/perf/`](../benchmarks/perf/README.md). NAB results use
 the official Numenta repository (commit `ea702d75`) and unmodified `Sweeper` /
 `config/profiles.json`; TSB-AD-U and TSB-AD-M results use the official
 350-series univariate and 180-series multivariate evaluation lists, official
@@ -4349,3 +4350,68 @@ are clean.
   upper-triangle correlation vector over 128-sample windows (probed as L1
   change and as fixed correlation-vector distance) produced negligible or
   negative full-split deltas and was not wired.
+
+
+### 4.31 Performance contract and `pnpm bench` repair (iteration 25)
+
+**Problem.** The core package declared `"bench": "vitest bench"` but shipped
+no benchmark files, so `pnpm bench` exited 1 with `No test files found`. The
+acceptance criterion `<= 1 ms/point` on the univariate pipeline and any bound
+on persisted-state size existed only as prose; nothing prevented a future
+change from turning a channel into a quadratic loop or an unbounded buffer.
+
+**Change (no production source edits).**
+
+- `benchmarks/perf/run.mjs` (`pnpm perf`) measures three deterministic
+  fixed-seed contracts on the built core package:
+  1. univariate `createDetector({detector:{drift:{enabled:false},attribution:{enabled:false}}})`
+     over 12,000 points — the identical path used by `benchmarks/nab/run.mjs`;
+  2. the 3-dimension multivariate fused pipeline from
+     `benchmarks/tsb-ad-m/run.mjs` (per-dimension `RobustResidualDetector` +
+     `DimensionReliability`, `0.75*max + 0.25*mean` fusion,
+     `MultivariateEnvelopeChannel.updateWithPercentile`,
+     `MultivariateSurgeChannel`, `PooledWindowStatsKnnChannel`) over 6,000
+     rows;
+  3. `createDetector().getState()` size after the stream, save/restore time
+     and an exact next-point prediction check after restoring into a fresh
+     detector.
+- `packages/anomaly-detector-core/bench/detect.bench.ts` implements the
+  Vitest 5 benchmark context API (`test('...', async ({ bench }) => ...)`,
+  `bench(name, fn).run()`) for `RobustResidualDetector.update`,
+  `createDetector().detect` and the multivariate fused pipeline.
+- `packages/anomaly-detector-core/test/unit/perf.test.ts` adds three
+  regression tests with wider budgets than the dedicated harness (8 ms/point,
+  8 ms/row) so parallel test workers cannot cause flakiness while accidental
+  O(n^2) loops or unbounded buffers still fail; the third test pins state
+  saturation (8192 -> 10240 points growth <= 15%, total <= 4 MiB) and exact
+  restore.
+- `.github/workflows/_quality.yml` adds a `performance` job that builds, runs
+  `node benchmarks/perf/run.mjs` and then the micro-benchmarks; root
+  `package.json` exposes `pnpm perf`.
+
+**Measured** (built core package, same host, fixed-seed streams):
+
+| Contract | Result | Gate |
+|----------|-------:|-----:|
+| Univariate throughput (12,000 points) | 0.219 ms/point (4,559 points/s) | <= 1.0 ms/point |
+| Multivariate fused pipeline (6,000 rows x 3 dims) | 0.148 ms/row | <= 1.0 ms/row |
+| Binary `detectorState` after 12,000 points | 1,823,339 bytes (~1.74 MiB) | <= 4 MiB |
+| `getState()` / `setState()` | 11.8 ms / 44.5 ms | exact restore <= 1e-9 |
+| Next-point score / percentile diff after restore | 4.4e-16 / 0 | <= 1e-9 |
+
+Wall-clock values vary with host load (a concurrent-run sample measured
+0.259 ms/point univariate and 0.147 ms/row multivariate); the gates are fixed
+and only structural regressions fail them.
+
+Vitest micro-benchmarks (`pnpm bench`, 3 benchmarks across 2 tests):
+`RobustResidualDetector.update` 83.5 ops/s (256-point batch mean 12.89 ms,
+~50 us/point), `createDetector().detect` 38.6 ops/s (128-point batch mean
+26.22 ms, ~0.205 ms/point), multivariate fused pipeline 116.4 ops/s (64-row
+batch mean 9.92 ms, ~0.155 ms/row). The steady-state numbers agree with the
+end-to-end harness within measurement noise.
+
+No file under `packages/*/src` changed in this iteration, so all detection
+outputs (NAB 73.42 / 66.25 / 78.39, TSB-AD-U raw 0.4834 / 0.8725, TSB-AD-M
+raw 0.5568 / 0.8820 and percentile 0.5230 / 0.8712) are unchanged; workspace
+unit tests rise to 645 (core 610 across 52 unit files, node 19, web 16) and
+core coverage stays 99.63 / 98.57 / 100 / 99.85.

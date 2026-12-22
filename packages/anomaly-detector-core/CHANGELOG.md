@@ -49,3 +49,9 @@ First public release.
   interval score 26.4129, pooled 90% coverage 0.9113 under the causal
   interval dispersion guard).
   See the repository `docs/BENCHMARK.md` for full tables.
+- Performance contract: `pnpm perf` (`benchmarks/perf/run.mjs`) enforces
+  univariate <= 1.0 ms/point (measured 0.219 ms/point), 3-dimension
+  multivariate <= 1.0 ms/row (0.148 ms/row) and saturated persisted state
+  <= 4 MiB (1,823,339 bytes) with exact restore; `pnpm bench` runs the
+  Vitest benchmark suite in `bench/detect.bench.ts`; CI runs a dedicated
+  `performance` job.

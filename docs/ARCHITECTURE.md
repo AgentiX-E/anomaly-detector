@@ -436,9 +436,10 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 642 tests across 3 packages (core 607, node 19, web 16),
+- **Unit**: 645 tests across 3 packages (core 610, node 19, web 16),
   no module mocking of the code under test (DI seams only); README examples
-  and synthetic attribution are executable tests
+  and synthetic attribution are executable tests; `test/unit/perf.test.ts`
+  pins throughput budgets and bounded state growth
 - **Browser**: 13 tests in real headless Chromium (Playwright; 9 core + 4 web,
   including multivariate envelope/surge/pooled-evidence detection and state
   round-trip, end-to-end `createDetector()` browser WASM analysis + state
@@ -456,6 +457,10 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   30-sample variance 30/30),
   rolling-origin forecast backtest in `benchmarks/forecast/` (MASE median
   0.7329, CRPS 2.0666, pooled coverage 0.9113),
+  performance/state-size contract in `benchmarks/perf/` (0.219 ms/point
+  univariate, 0.148 ms/row for 3-dim fused pipeline, 1.82 MiB saturated
+  state with exact restore) with Vitest micro-benchmarks in
+  `packages/anomaly-detector-core/bench/`,
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,

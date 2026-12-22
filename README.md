@@ -206,18 +206,19 @@ returns synchronously:
 | Telemanom-style point report (SMAP/MSL/SMD/PSM/SWaT, 62 series from TSB-AD-M) | raw best F1 **0.5848** (P 0.6376 / R 0.6180), point-adjusted F1 **0.9528**; calibrated percentile best F1 **0.5790** (P 0.6205 / R 0.6204), PA-F1 **0.9531**; per-family percentile best F1 / PA-F1: SMAP 0.6826 / 0.9867, MSL 0.6040 / 0.9769, SMD 0.4760 / 0.9063, PSM 0.2876 / 0.9344, SWaT 0.2858 / 0.8442 |
 | Synthetic attribution (30 trials, context 256) | point spikes **30/30**, two-dimension order **30/30** (rho 1.000), 30/60-sample level shifts **29/30**, 30-sample variance **30/30** (dispersion-expansion evidence) |
 | Rolling-origin forecast backtest (58 NAB series, context 256, horizon 8) | 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; MASE median 0.7329 (mean 1.9646), normalized CRPS 2.0666, pinball 0.9170, interval score 26.4129, width 10.2678, pooled 90% coverage 0.9113 |
-| Unit tests | 642 tests across 3 packages (core 607, node 19, web 16), zero module mocks of SUT |
+| Unit tests | 645 tests across 3 packages (core 610, node 19, web 16), zero module mocks of SUT |
 | Coverage (core) | 99.63% stmts / 98.57% branch / 100% funcs / 99.85% lines |
 | Browser tests | 13 tests in real headless Chromium (9 core + 4 web, including multivariate envelope/surge/pooled-evidence detection and state round-trip, end-to-end `createDetector()` WASM analysis + state restore, and multivariate attribution) |
-| Performance | ~0.202 ms/point (NAB harness, 73.8 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m46s scan wall (slowest shard 466.0 s; `--verify 3` raw + percentile evaluations follow); TSB-AD-M 245.8M cell updates in 5 shards, 74.9 min wall (slowest shard 4,493.2 s; 512 KiB percentile ring + 64 KiB detrend ring + 4 KiB sustain ring + ~17.2 KiB/dimension surge rings + six 1024x5 pooled reservoir libraries (240 KiB); the iteration-21 verification reran TSB-AD-M, NAB and TSB-AD-U sequentially) |
+| Performance | CI-enforced `pnpm perf`: **0.219 ms/point** univariate (4,559 points/s), **0.148 ms/row** for the 3-dim fused pipeline, 1,823,339-byte saturated state with exact restore (gate: <= 1.0 ms/point, <= 1.0 ms/row, <= 4 MiB); `pnpm bench` micro-benchmarks pass; ~0.202 ms/point on the full NAB harness (73.8 s for 365,558 points); TSB-AD-U direct scan 4 concurrent shards, 7m46s scan wall (slowest shard 466.0 s); TSB-AD-M 245.8M cell updates in 5 shards, 74.9 min wall (slowest shard 4,493.2 s; 512 KiB percentile ring + 64 KiB detrend ring + 4 KiB sustain ring + ~17.2 KiB/dimension surge rings + six 1024x5 pooled reservoir libraries (240 KiB)) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md),
 [`benchmarks/tsb-ad/`](benchmarks/tsb-ad/README.md),
 [`benchmarks/tsb-ad-m/`](benchmarks/tsb-ad-m/README.md),
 [`benchmarks/telemanom/`](benchmarks/telemanom/README.md),
-[`benchmarks/attribution/`](benchmarks/attribution/README.md) and
-[`benchmarks/forecast/`](benchmarks/forecast/README.md) for exact
+[`benchmarks/attribution/`](benchmarks/attribution/README.md),
+[`benchmarks/forecast/`](benchmarks/forecast/README.md) and
+[`benchmarks/perf/`](benchmarks/perf/README.md) for exact
 reproduction steps.
 
 ## Philosophy
@@ -248,6 +249,7 @@ anomaly-detector/
 │   │   │   ├── utils/            # classifyByLevels + suppressFlapping
 │   │   │   ├── engine.ts         # createDetector() factory
 │   │   │   └── types.ts          # All DI interfaces
+│   │   ├── bench/               # Vitest 5 micro-benchmarks (pnpm bench)
 │   │   └── test/
 │   ├── anomaly-detector-node/    # TimesFM Node.js adapter
 │   └── anomaly-detector-web/     # TimesFM Browser adapter
@@ -257,14 +259,15 @@ anomaly-detector/
 │   ├── tsb-ad-m/                 # TSB-AD-M multivariate runner + evaluator
 │   ├── telemanom/                # Telemanom-style point P/R/F1 report (SMAP/MSL/SMD/PSM/SWaT)
 │   ├── attribution/              # Synthetic ground-truth attribution benchmark
-│   └── forecast/                 # Rolling-origin forecast backtest + evaluator
+│   ├── forecast/                 # Rolling-origin forecast backtest + evaluator
+│   └── perf/                     # Performance + state-size contract (pnpm perf)
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── ACCEPTANCE.md             # Per-feature scientific checks & gate criteria
 │   ├── BENCHMARK.md              # NAB results, leaderboard & experiments
 │   └── RESEARCH.md               # Literature, competitor analysis, SOTA roadmap
 └── .github/workflows/
-    ├── _quality.yml              # Reusable lint + typecheck + test + package check
+    ├── _quality.yml              # Reusable lint + typecheck + test + perf + package check
     ├── ci.yml                    # CI + GitHub Pages
     └── release.yml               # npm publish (OIDC)
 ```
@@ -288,6 +291,8 @@ pnpm -r lint          # ESLint across all packages
 pnpm -r typecheck     # TypeScript type checking
 pnpm -r test          # Run all tests
 pnpm -r test:coverage # Tests with coverage reports (>=95% per dimension)
+pnpm bench            # Micro-benchmarks (Vitest bench)
+pnpm perf             # Performance and state-size contract (after build)
 pnpm -r build         # Build all packages
 pnpm verify:packages  # Check packed tarballs (LICENSE/CHANGELOG, no workspace: specs)
 ```

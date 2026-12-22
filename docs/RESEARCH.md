@@ -1160,11 +1160,22 @@ channels are eligible for acceptance.
 | Telemanom-style point F1 (SMAP / MSL / SMD / PSM / SWaT, 62 series from TSB-AD-M) | **best F1 0.5848** (precision 0.6376 / recall 0.6180), **PA-F1 0.9528** raw; percentile best F1 **0.5790** (precision 0.6205 / recall 0.6204), PA-F1 **0.9531** | Hundman et al. (2018) telemanom protocol; PA-F1 is inflated (Kim et al., AAAI 2022; Liu & Paparrizos, NeurIPS 2024), VUS-PR remains primary | not ranked under a shared fixed-threshold protocol | telemanom, OmniAnomaly | **P1**: report best-F1 and PA-F1 for raw + percentile from strictly causal TSB-AD-M streams (done, `benchmarks/telemanom/`, BENCHMARK §6.1); per-series best threshold is an oracle-threshold macro-average by telemanom convention, so compare only under identical protocol; gate: recompute after every multivariate scoring change and keep SMAP/MSL best F1 >= 0.60 and aggregate PA-F1 within 0.01 of 0.9528 raw. |
 | Attribution | Leave-one-out Shapley over causal robust deviations (default context 256, configurable) | Kernel SHAP / Deep SHAP | not comparable across protocols | SHAP literature | **P2 (synthetic quality fixed)**: synthetic ground-truth attribution benchmark shipped (`benchmarks/attribution/`, BENCHMARK §4.28/§4.30, ACCEPTANCE §1.31/§1.33): 30 trials, point spikes 30/30 top-1 (share 0.871), two-dimension order 30/30 with rho 1.000 (share 0.761), 30/60-sample level shifts 29/30, 30-sample variance **30/30** (share 0.759, up from 22/30 via causal dispersion-expansion evidence `max(0, recentStd32 / robustScale - 1.5)` weighted by reliability and blended with leave-one-out delta shares); fixes trailing-point off-by-one and raises context 64 -> 256; context, evidence blending and malformed-state handling covered by tests. Remaining: real-dataset dimension labels are unavailable, so keep the synthetic protocol as regression gate (spikes 30/30, rho >= 0.9, variance 30/30); consider the same causal evidence route for other regime-type fault injections. |
 | Forecasting | Anofox auto-select + AutoARIMA/Theta/Naive fallback + TimesFM 2.x Node/Web | Chronos / MOMENT / TimesFM fine-tuned | baseline measured, competitor protocol not comparable | TimesFM 2.x, Chronos, MOMENT | **P2 (baseline + calibration guard)**: rolling-origin backtest shipped (`benchmarks/forecast/`, BENCHMARK §4.29, ACCEPTANCE §1.32) on all 58 NAB series (context 256, horizon 8): 464 windows, 455 valid, 0 failures; MASE median 0.7329 (mean 1.9646), normalized CRPS 2.0666, pinball 0.9170, interval score 26.4129, width 10.2678, pooled 90% coverage 0.9113. Iteration 23 added a causal dispersion-consistency guard in `forecast/intervals.ts` (`1.2 * sigma_context * (1 + 0.15 * (h - 1))` per interval side), lowering CRPS/pinball/interval score/width from the uncapped iteration-22 baseline (2.2143 / 1.0080 / 27.9261 / 12.3927) while keeping coverage above 0.91. Remaining: per-window p10 coverage 0.75, realKnownCause coverage 0.8683, near-constant artificial series width 40.0, and no same-protocol TimesFM comparison yet. Gate: zero failures, MASE median <= 1.0, pooled coverage in [0.90, 0.96], and no regression in CRPS/pinball/interval score. Next: compare zero-shot TimesFM under the same protocol and improve small-window interval calibration. |
-| Scale / performance | ~0.202 ms/point on NAB (createDetector, fresh 73.8 s full run); TSB-AD-U direct path 4 concurrent shards in 7m42s scan wall (9m09s including `--verify 3` evaluations) | embedded libraries ~sub-ms | on target | — | Keep gate: < 1 ms/point univariate on CI benchmark. |
+| Scale / performance | **0.219 ms/point** univariate (4,559 points/s) and **0.148 ms/row** for the 3-dim fused pipeline in the CI-enforced `pnpm perf` contract; 1,823,339-byte saturated binary state with exact restore (next-point score diff 4.4e-16); ~0.202 ms/point on the full NAB harness (73.8 s) and TSB-AD-U direct path 4 concurrent shards in 7m42s scan wall | embedded libraries ~sub-ms | on target | — | **P0 met**: `benchmarks/perf/run.mjs` (`pnpm perf`) gate univariate <= 1.0 ms/point, 3-dim <= 1.0 ms/row, state <= 4 MiB; CI `performance` job in `_quality.yml` enforces `pnpm perf` + `pnpm bench` (BENCHMARK §4.31, ACCEPTANCE §1.34). |
 
 ## 5. Next-step roadmap (ordered by leverage)
 
 1. **P0 — Signal quality and product readiness (next gate: NAB Standard >= 74, Low FP >= 67, Low FN >= 78 (now 78.39), TSB raw VUS-PR >= 0.4834 while percentile VUS-PR >= 0.3114; TSB-AD-M raw VUS-PR >= 0.5568 while percentile VUS-PR >= 0.5230, keeping NAB/TSB-AD-U).**
+   - Iteration 25 (performance contract, no scoring change): fixed the broken
+     `pnpm bench` script (Vitest 5 benchmark-context suite in
+     `packages/anomaly-detector-core/bench/detect.bench.ts`), added
+     `benchmarks/perf/run.mjs` (`pnpm perf`) enforcing univariate <= 1.0
+     ms/point (measured 0.219 ms/point, 4,559 points/s), 3-dim multivariate
+     <= 1.0 ms/row (0.148 ms/row) and persisted state <= 4 MiB (1,823,339
+     bytes) with exact restore (next-point score diff 4.4e-16), three unit
+     regression checks in `test/unit/perf.test.ts`, and a `performance` job
+     in `_quality.yml`; workspace 645 tests (core 610 across 52 unit files,
+     node 19, web 16), core coverage 99.63 / 98.57 / 100 / 99.85, no
+     production source changes.
    - Iteration 24 (attribution quality, no scoring change): fixed sustained
      variance attribution (22/30 -> 30/30) with causal dispersion-expansion
      evidence (`DispersionShiftChannel.recentStdDev()`,
@@ -1179,7 +1190,7 @@ channels are eligible for acceptance.
      (`span / 3.2897`) raised Genesis (0.0268 -> 0.036) but regressed full
      TSB-AD-M SMD -0.0055 / MSL -0.0009 (worst series -0.0425) and NAB Low FP
      to 66.20; cross-channel correlation-matrix features gave negligible or
-     negative deltas. Workspace 642 tests (core 607, node 19, web 16), core
+     negative deltas. Workspace 645 tests (core 610, node 19, web 16), core
      coverage 99.63 / 98.57 / 100 / 99.85, 9 core + 4 web Chromium tests,
      lint / typecheck / build / package check clean.
    - Iteration 23 (product maturity, no detection scoring change): added the
@@ -1540,8 +1551,8 @@ channels are eligible for acceptance.
      0.4642) is unverified after the clean-dist revalidation.
    - Product readiness (priority for release): keep the browser/runtime axis,
      state migration, CI gates and documentation green for every accepted
-     signal so the SOTA detector is releasable; current gate is 642 unit
-     tests (core 607 across 51 files, node 19, web 16), 13 real-Chromium
+     signal so the SOTA detector is releasable; current gate is 645 unit
+     tests (core 610 across 52 unit files, node 19, web 16), 13 real-Chromium
      browser tests (9 core + 4 web, including end-to-end `createDetector()`
      WASM analysis), >= 95% coverage per dimension per package (core 99.63 /
      98.57 / 100 / 99.85; node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 /
