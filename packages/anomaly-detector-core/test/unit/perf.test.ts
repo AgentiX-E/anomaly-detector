@@ -9,6 +9,7 @@
 import { describe, it, expect } from 'vitest'
 import { createDetector } from '../../src/engine.js'
 import {
+  AnchoredWindowStatsKnnChannel,
   DimensionReliability,
   MultivariateEnvelopeChannel,
   MultivariateSurgeChannel,
@@ -84,6 +85,7 @@ describe('performance and state contracts', () => {
     const envelope = new MultivariateEnvelopeChannel()
     const surge = new MultivariateSurgeChannel()
     const pooled = new PooledWindowStatsKnnChannel()
+    const anchored = new AnchoredWindowStatsKnnChannel()
     const row = new Array<number>(dims)
     let finite = true
     const ms = elapsedMs(() => {
@@ -102,12 +104,14 @@ describe('performance and state contracts', () => {
         const base = 0.75 * maxScore + 0.25 * (sumScore / dims)
         const surgeEvidence = surge.update(row).evidence
         const pooledEvidence = pooled.update(row)
+        const anchoredEvidence = anchored.update(row)
         const updated = envelope.updateWithPercentile(
           row,
           base,
           maxPercentile,
           surgeEvidence,
           pooledEvidence,
+          anchoredEvidence,
         )
         if (!Number.isFinite(updated.score) || !Number.isFinite(updated.percentile)) finite = false
       }

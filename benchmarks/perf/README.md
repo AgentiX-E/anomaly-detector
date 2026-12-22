@@ -24,7 +24,7 @@ state operations per second per hot path.
 | Workload | What runs | Gate |
 |----------|-----------|------|
 | `univariate` | 12,000 points through `createDetector({detector:{drift:{enabled:false},attribution:{enabled:false}}})` — the identical path used by `benchmarks/nab/run.mjs` | `<= 1.0 ms/point` |
-| `multivariate` | 6,000 rows x 3 dimensions through per-dimension `RobustResidualDetector` + `DimensionReliability`, max/mean fusion, `MultivariateEnvelopeChannel.updateWithPercentile`, `MultivariateSurgeChannel` and `PooledWindowStatsKnnChannel` — the pipeline used by `benchmarks/tsb-ad-m/run.mjs` | `<= 1.0 ms/row` |
+| `multivariate` | 6,000 rows x 3 dimensions through per-dimension `RobustResidualDetector` + `DimensionReliability`, max/mean fusion, `MultivariateEnvelopeChannel.updateWithPercentile`, `MultivariateSurgeChannel`, `PooledWindowStatsKnnChannel` and `AnchoredWindowStatsKnnChannel` — the pipeline used by `benchmarks/tsb-ad-m/run.mjs` | `<= 1.0 ms/row` |
 | `state` | `createDetector().getState()` after the univariate stream; size of the binary `detectorState` and exact post-restore prediction of the next point | `<= 4 MiB` state, next `score`/`percentile` diff `<= 1e-9` |
 
 The univariate gate matches the documented budget in `docs/ACCEPTANCE.md`
@@ -32,14 +32,14 @@ The univariate gate matches the documented budget in `docs/ACCEPTANCE.md`
 wide safety margin over the measured fused-pipeline cost and guards against
 accidental quadratic or per-row allocation regressions.
 
-## Measured (latest `pnpm perf`, iteration 27)
+## Measured (latest `pnpm perf`, iteration 29)
 
 | Metric | Value |
 |--------|------:|
-| Univariate | 0.234 ms/point (4,277 points/s) |
-| Multivariate (3 dims) | 0.148 ms/row |
-| Saturated binary detector state | 1,823,340 bytes (~1.74 MiB) |
-| `getState()` / `setState()` | 12.9 ms / 43.0 ms |
+| Univariate | 0.228 ms/point (4,384 points/s; earlier run this iteration 0.237) |
+| Multivariate (3 dims) | 0.152 ms/row (earlier run 0.155) |
+| Saturated binary detector state | 1,824,610 bytes (~1.74 MiB) |
+| `getState()` / `setState()` | 11.1 ms / 45.4 ms |
 | Post-restore prediction diff | exact restore (`exact true`) |
 
 State-size saturation is covered by

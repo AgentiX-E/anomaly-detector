@@ -452,6 +452,7 @@ export class MultivariateEnvelopeChannel {
     basePercentile: number,
     surgeEvidence = 0,
     pooledEvidence = 0,
+    anchoredEvidence = 0,
   ): EnvelopeUpdate {
     const fallbackPercentile = Number.isFinite(basePercentile)
       ? Math.min(1, Math.max(0, basePercentile))
@@ -460,6 +461,7 @@ export class MultivariateEnvelopeChannel {
       return { score: 0, percentile: fallbackPercentile }
     }
     const surge = Number.isFinite(surgeEvidence) ? surgeEvidence : 0
+    const anchored = Number.isFinite(anchoredEvidence) ? anchoredEvidence : 0
     const rawValues = values as unknown
     if (
       rawValues === null ||
@@ -485,7 +487,7 @@ export class MultivariateEnvelopeChannel {
       for (let j = 0; j < dims; j++) buffer[offset + j] = valuesList[j]!
       this.updateBase(baseScore)
       this.count = t + 1
-      return this.finishUpdate(baseScore + surge, pooledEvidence)
+      return this.finishUpdate(baseScore + surge, pooledEvidence, anchored)
     }
     const { calibrationSplit, calibrationSize, maxExcess, rateAlpha, rateScale } = this.config
     if (t < calibrationSize) {
@@ -524,7 +526,7 @@ export class MultivariateEnvelopeChannel {
       }
       this.updateBase(baseScore)
       this.count = t + 1
-      return this.finishUpdate(baseScore + surge, pooledEvidence)
+      return this.finishUpdate(baseScore + surge, pooledEvidence, anchored)
     }
     if (!this.finalized) this.finalizeCalibration()
     const invSpan = this.invSpan
@@ -566,7 +568,7 @@ export class MultivariateEnvelopeChannel {
     const fused = this.baseMean + this.baseScale * fusedZ
     this.count = t + 1
     const output = Number.isFinite(fused) ? fused : baseScore
-    return this.finishUpdate(output + surge, pooledEvidence)
+    return this.finishUpdate(output + surge, pooledEvidence, anchored)
   }
 
   /**
@@ -594,10 +596,17 @@ export class MultivariateEnvelopeChannel {
     return promoted > score ? promoted : score
   }
 
-  private finishUpdate(score: number, pooledEvidence = 0): EnvelopeUpdate {
+  private finishUpdate(
+    score: number,
+    pooledEvidence = 0,
+    anchoredEvidence = 0,
+  ): EnvelopeUpdate {
     score = this.applySustain(score)
     if (Number.isFinite(pooledEvidence) && pooledEvidence !== 0) {
       score += pooledEvidence * this.pooledGate(score)
+    }
+    if (Number.isFinite(anchoredEvidence) && anchoredEvidence !== 0) {
+      score += anchoredEvidence
     }
     const detrendLen = this.config.percentileDetrendWindow
     let evicted = 0

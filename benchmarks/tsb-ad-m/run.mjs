@@ -20,6 +20,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
+  AnchoredWindowStatsKnnChannel,
   DimensionReliability,
   MultivariateEnvelopeChannel,
   MultivariateSurgeChannel,
@@ -108,6 +109,7 @@ function scoreSeries(columns) {
   const envelope = new MultivariateEnvelopeChannel()
   const surge = new MultivariateSurgeChannel()
   const pooledStatsKnn = new PooledWindowStatsKnnChannel()
+  const anchoredStatsKnn = new AnchoredWindowStatsKnnChannel()
   const row = new Array(dims)
   for (let i = 0; i < n; i++) {
     const count = counts[i]
@@ -116,12 +118,14 @@ function scoreSeries(columns) {
     const baseCombined = 0.75 * maxScore[i] + 0.25 * (sumScore[i] / count)
     const surgeEvidence = surge.update(row).evidence
     const pooledEvidence = pooledStatsKnn.update(row)
+    const anchoredEvidence = anchoredStatsKnn.update(row)
     const updated = envelope.updateWithPercentile(
       row,
       baseCombined,
       maxPercentile[i],
       surgeEvidence,
       pooledEvidence,
+      anchoredEvidence,
     )
     output[i * 2] = updated.score
     output[i * 2 + 1] = updated.percentile

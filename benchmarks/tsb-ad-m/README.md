@@ -37,8 +37,14 @@ The dataset and the reference repository are **not** vendored here.
   `MultivariateSurgeChannel` (`DEFAULT_SURGE_CONFIG`), which adds its
   volatility-CUSUM, slow-excess and continuous-dimension dispersion-expansion
   evidence (`0.1 * log1p(max CUSUM) + 0.1 * excess + 0.25 * log1p(max
-  expansion)`) as an additive `surgeEvidence` term, and the combined score is
-  passed through the causal `MultivariateEnvelopeChannel`
+  expansion)`) as an additive `surgeEvidence` term. The same raw row feeds
+  the causal `PooledWindowStatsKnnChannel` (`DEFAULT_POOLED_WINDOW_STATS_KNN_CONFIG`)
+  and the causal `AnchoredWindowStatsKnnChannel`
+  (`DEFAULT_ANCHORED_WINDOW_STATS_KNN_CONFIG`, frozen 1024-sample reference
+  library, `evidenceWeight=0.05`), whose bounded non-negative evidence is
+  added inside `MultivariateEnvelopeChannel.updateWithPercentile` after the
+  sustained-evidence plateau envelope and the pooled-evidence gate. The
+  combined score is passed through the causal `MultivariateEnvelopeChannel`
   (`DEFAULT_ENVELOPE_CONFIG`: per-dimension 1% tails + IQR span learned on
   the first 4,096 rows, 16,384-row calibration with 8,192-row provisional
   split, exceedance-rate EWMA suppression, 16-row evidence smoothing and
@@ -56,8 +62,9 @@ The dataset and the reference repository are **not** vendored here.
   uncentred score; the pooled-evidence importance gate uses a fixed `0.5`
   blend weight, so the continuous score is independent of `w`;
   `max(percentile_i)` remains only as the fallback for invalid observations.
-  `run.mjs` computes this directly by importing `MultivariateSurgeChannel`
-  and `MultivariateEnvelopeChannel` from the built package (dimension streams
+  `run.mjs` computes this directly by importing `MultivariateSurgeChannel`,
+  `PooledWindowStatsKnnChannel`, `AnchoredWindowStatsKnnChannel` and
+  `MultivariateEnvelopeChannel` from the built package (dimension streams
   are independent, so it is mathematically identical to the public detector
   path and avoids orthogonal RRCF/attribution work). `TSB_VERIFY_ENGINE=1`
   checks the first 200 points of the first assigned series against
@@ -100,17 +107,17 @@ All 180 series, official `TSB-AD-M-Eva.csv`, `--verify 3`:
 
 | Metric | Raw `score` | Causal `percentile` |
 |--------|------------:|--------------------:|
-| VUS-PR | **0.556781** | **0.527193** |
-| VUS-ROC | **0.881976** | **0.872188** |
-| AUC-PR | **0.509203** | **0.492763** |
-| AUC-ROC | **0.846795** | **0.840416** |
+| VUS-PR | **0.560771** | **0.530666** |
+| VUS-ROC | **0.883136** | **0.872768** |
+| AUC-PR | **0.511532** | **0.496511** |
+| AUC-ROC | **0.847892** | **0.840735** |
 
 The raw score places **1st among 32 published entries** (23 pinned baseline
 columns plus 9 newer leaderboard submissions): ahead of CHARM_kNN 0.5394
-(+0.0173; 87/180 pair wins), AxonAD 0.4954 (+0.0614; 96/180), CHARM_ZS 0.4589
-(+0.0979; 96/180), StreamVAE 0.4353 (+0.1215; 102/180), xLSTMAD 0.3923
-(+0.1645; 136/180), TSPulse FT 0.3866 (+0.1702; 139/180) and all 23 pinned
-baseline columns (best CNN 0.3130, lead +0.2438; at least 141/180 pair wins
+(+0.0213; 89/180 pair wins), AxonAD 0.4954 (+0.0654; 100/180), CHARM_ZS 0.4589
+(+0.1019; 96/180), StreamVAE 0.4353 (+0.1254; 103/180), xLSTMAD 0.3923
+(+0.1685; 139/180), TSPulse FT 0.3866 (+0.1742; 140/180) and all 23 pinned
+baseline columns (best CNN 0.3130, lead +0.2478; at least 141/180 pair wins
 (PCA)). The causal multivariate surge channel and detrended percentile
 calibration lift raw VUS-PR from 0.504155 to 0.541808 (+0.037652, +7.5%
 relative), the iteration-20 sustained-evidence plateau envelope lifts it
@@ -129,14 +136,25 @@ reported-percentile default to `percentileGradeWeight=0.6`, leaving raw
 bit-identical while moving percentile to **0.527193** (+0.004229; VUS-ROC
 0.872188, AUC-PR 0.492763, AUC-ROC 0.840416; 136 series up / 44 down, 52 up
 >0.005 / 6 down >0.005, 27 up >0.01 / 2 down >0.01; gap to raw 0.0338 ->
-0.0296); the calibrated percentile exceeds every published raw entry except
-CHARM_kNN. Details, ablations, per-family gaps and validity caveats are in
-`docs/BENCHMARK.md` §4.23/§4.25/§4.26/§4.27/§4.33/§6/§8.
+0.0296). Iteration 29 adds the causal anchored window-statistics kNN
+evidence channel (`AnchoredWindowStatsKnnChannel`, frozen 1024-row reference
+library sampled from the first 1024 samples, 3-NN mean Euclidean distance on
+`log1p`, expanding post-anchor Welford standardisation, `+/-12` z clip,
+`[0, 8]` evidence clip, `evidenceWeight=0.05`): raw VUS-PR 0.556781 ->
+**0.560771** (+0.003990, +0.72% relative; VUS-ROC 0.883136, AUC-PR 0.511532,
+AUC-ROC 0.847892; 107 up / 70 down / 3 unchanged) and percentile VUS-PR
+0.527193 -> **0.530666** (+0.003473; VUS-ROC 0.872768, AUC-PR 0.496511,
+AUC-ROC 0.840735); MSL 0.6867 -> 0.7072, SMAP 0.6451 -> 0.6613, MITDB
+0.1767 -> 0.1894, Genesis 0.0268 -> 0.0392, SWaT 0.1776 -> 0.1842, with
+declines TAO -0.0074, GECCO -0.0071, SMD -0.0047, OPPORTUNITY -0.0034. The
+calibrated percentile exceeds every published raw entry except CHARM_kNN.
+Details, ablations, per-family gaps and validity caveats are in
+`docs/BENCHMARK.md` §4.23/§4.25/§4.26/§4.27/§4.33/§4.35/§6/§8.
 ## Companion reports
 
 - Telemanom-style point-level precision/recall/F1 and point-adjusted F1 for
   the SMAP, MSL, SMD, PSM and SWaT families (62 series) are produced by
   [`benchmarks/telemanom/evaluate.py`](../telemanom/README.md) from the same
   score streams; see `docs/BENCHMARK.md` §6.1 for the current tables. The
-  calibrated percentile scores best F1 0.5790 / PA-F1 0.9531 against raw
-  0.5848 / 0.9528.
+  calibrated percentile scores best F1 0.5921 / PA-F1 0.9548 against raw
+  0.5966 / 0.9566 (iteration 29 checkpoint; `docs/BENCHMARK.md` §6.1).

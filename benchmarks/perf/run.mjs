@@ -9,8 +9,8 @@
  *      `createDetector()` configuration used by `benchmarks/nab/run.mjs`
  *      (drift and attribution disabled): <= 1.0 ms/point.
  *   2. Multivariate fused pipeline throughput for 3 dimensions through the
- *      same per-dimension detectors, reliability weighting, envelope, surge
- *      and pooled window-statistics kNN channel used by
+ *      same per-dimension detectors, reliability weighting, envelope, surge,
+ *      pooled and anchored window-statistics kNN channels used by
  *      `benchmarks/tsb-ad-m/run.mjs`: <= 1.0 ms/row.
  *   3. Persisted detector-state size once the calibration windows saturate
  *      (<= 4 MiB binary state), plus state save/restore timing and an exact
@@ -22,6 +22,7 @@ import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createDetector } from '../../packages/anomaly-detector-core/dist/index.js'
 import {
+  AnchoredWindowStatsKnnChannel,
   DimensionReliability,
   MultivariateEnvelopeChannel,
   MultivariateSurgeChannel,
@@ -110,6 +111,7 @@ function measureMultivariate() {
   const envelope = new MultivariateEnvelopeChannel()
   const surge = new MultivariateSurgeChannel()
   const pooled = new PooledWindowStatsKnnChannel()
+  const anchored = new AnchoredWindowStatsKnnChannel()
   const maxScore = new Float64Array(n)
   const sumScore = new Float64Array(n)
   const maxPercentile = new Float64Array(n)
@@ -133,12 +135,14 @@ function measureMultivariate() {
       const base = 0.75 * maxScore[i] + 0.25 * (sumScore[i] / counts[i])
       const surgeEvidence = surge.update(row).evidence
       const pooledEvidence = pooled.update(row)
+      const anchoredEvidence = anchored.update(row)
       const updated = envelope.updateWithPercentile(
         row,
         base,
         maxPercentile[i],
         surgeEvidence,
         pooledEvidence,
+        anchoredEvidence,
       )
       if (!Number.isFinite(updated.score) || !Number.isFinite(updated.percentile)) {
         allFinite = false

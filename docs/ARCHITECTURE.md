@@ -60,6 +60,7 @@ core/src/
 │   ├── envelope.ts        MultivariateEnvelopeChannel (causal warmup envelope, activity-gated fusion + detrended fused-score percentile rank)
 │   ├── surge.ts           MultivariateSurgeChannel (causal multivariate dispersion/CUSUM surge evidence)
 │   ├── pooled-window-stats-knn.ts PooledWindowStatsKnnChannel (causal pooled-window-statistics kNN novelty evidence)
+│   ├── anchored-window-stats-knn.ts AnchoredWindowStatsKnnChannel (causal anchored-window-statistics kNN novelty evidence)
 │   ├── reliability.ts     DimensionReliability (causal per-dimension binary-chatter weighting)
 │   ├── period.ts          AutoPeriodEstimator (causal ACF period inference)
 │   ├── novelty.ts         PrototypeNoveltyEnsemble (multi-scale causal fuzzy-ART)
@@ -305,7 +306,11 @@ core/src/
      before the real push), so the pooled channel only promotes points the
      baseline has not already ranked near the top; that gate uses a fixed
      `0.5` grade weight so reweighting the reported percentile leaves the
-     continuous score bit-identical. The fused score is what
+     continuous score bit-identical. An optional `anchoredEvidence` argument
+     is added after the sustained plateau envelope and the pooled-evidence
+     gate, before the detrending/percentile ring, so the anchored channel
+     shifts both the score and the calibrated percentile deterministically.
+     The fused score is what
      the percentile window ranks. A causal
      sustained-evidence plateau envelope (`sustainWindow=512`,
      `sustainStrength=0.4`) then replaces the emitted score with
@@ -333,6 +338,22 @@ core/src/
      inserted into the reservoir, so no future observation influences a
      score. State (ring/buffers/library/moments per scale) is bounded and
      fully serialisable;
+   - **causal anchored window-statistics kNN channel**
+     (`AnchoredWindowStatsKnnChannel`, multivariate path only): six dyadic
+     windows `{16,32,64,128,256,512}` with strides `{1,2,4,8,16,32}` compute
+     the same pooled `[std, range, max, min, mean]` summary from four
+     incremental ring statistics. The first `anchorWindow=1024` samples fill
+     a frozen per-scale reference library of at most `librarySize=1024`
+     evenly spaced summaries (`minLibrary=8`). After the anchor, the first
+     query freezes reference column mean/inverse sd (floor `1e-8`) and
+     pre-normalises the library; every query's mean Euclidean distance to the
+     `neighbors=3` closest reference rows is `log1p`-transformed and
+     causally standardised by expanding post-anchor Welford moments (sd floor
+     `1e-4`), clipped to `+/-clipZ=12`, clipped to
+     `[evidenceClipLow=0, evidenceClipHigh=8]`, averaged over scales and
+     scaled by `evidenceWeight=0.05`. The scalar is added to the fused score
+     after the sustained plateau envelope and pooled-evidence gate and before
+     the detrending/percentile ring. State is bounded and serialisable;
    - **multivariate surge channel** (`MultivariateSurgeChannel`, multivariate
      path only): a strictly causal, training-free fast channel summed into the
      fused score (`DEFAULT_SURGE_CONFIG`: `dispersionWindow=64`,
@@ -449,7 +470,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 664 tests across 3 packages (core 629 across 53 files, node 19, web 16),
+- **Unit**: 682 tests across 3 packages (core 647 across 54 files, node 19, web 16),
   no module mocking of the code under test (DI seams only); README examples
   and synthetic attribution are executable tests; `test/unit/perf.test.ts`
   pins throughput budgets and bounded state growth
@@ -461,10 +482,11 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   rejection)
   covering detect + calibrate + utils + TimesFM Web adapter; Vite
   `optimizeDeps.exclude` keeps the WASM path resolvable
-- **Coverage**: core 99.69% stmts / 99.31% branch / 100% funcs / 99.87% lines
-  (`pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `dispersion.ts`
+- **Coverage**: core 99.71% stmts / 99.35% branch / 100% funcs / 99.88% lines
+  (`anchored-window-stats-knn.ts` 100 / 100 / 100 / 100,
+  `pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `dispersion.ts`
   100 / 100 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100, `envelope.ts`
-  99.62 / 99.03 / 100 / 100); node 97.58 / 96.19 /
+  99.63 / 99.05 / 100 / 100); node 97.58 / 96.19 /
   100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per
   package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (73.42 / 66.25 / 78.39),
@@ -474,15 +496,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   two-dim opposite shift ordered 30/30 with top-2 set 27/30),
   rolling-origin forecast backtest in `benchmarks/forecast/` (MASE median
   0.7329, CRPS 2.0666, pooled coverage 0.9113),
-  performance/state-size contract in `benchmarks/perf/` (0.227-0.234 ms/point
-  univariate, 0.145-0.148 ms/row for 3-dim fused pipeline, 1.82 MiB saturated
+  performance/state-size contract in `benchmarks/perf/` (0.228-0.237 ms/point
+  univariate, 0.152-0.155 ms/row for 3-dim fused pipeline, 1.82 MB saturated
   state with exact restore) with Vitest micro-benchmarks in
   `packages/anomaly-detector-core/bench/`,
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
-  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5568 / VUS-ROC
-  0.8820, causal percentile VUS-PR 0.5272 / VUS-ROC 0.8722; rank 1/32;
+  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5608 / VUS-ROC
+  0.8831, causal percentile VUS-PR 0.5307 / VUS-ROC 0.8728; rank 1/32;
   per-dimension `RobustResidualDetector` weighted by causal
   `DimensionReliability`, fused by `0.75 * max + 0.25 * mean` plus
   `MultivariateSurgeChannel` evidence, then `MultivariateEnvelopeChannel`,
@@ -493,7 +515,11 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   `sustainWindow=512`, `sustainStrength=0.4`, and a causal pooled
   window-statistics kNN evidence channel `PooledWindowStatsKnnChannel`
   (`evidenceWeight=0.4`, six dyadic scales, 1024-row reservoir library,
-  gated by `1 - baseline percentile`))
+  gated by `1 - baseline percentile`) plus a causal anchored
+  window-statistics kNN evidence channel `AnchoredWindowStatsKnnChannel`
+  (`evidenceWeight=0.05`, six dyadic scales, frozen 1024-row reference
+  library from the first 1024 samples, expanding post-anchor
+  standardisation, ungated non-negative evidence))
 
 See `docs/ACCEPTANCE.md` for per-feature scientific checks and gates, and
 `docs/RESEARCH.md` for the competitive analysis and SOTA roadmap.

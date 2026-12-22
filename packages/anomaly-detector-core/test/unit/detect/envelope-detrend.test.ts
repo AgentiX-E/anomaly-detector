@@ -169,6 +169,23 @@ describe('detrended multivariate envelope percentiles', () => {
     )
   })
 
+  it('adds finite anchored evidence after pooled gating and ignores non-finite values', () => {
+    const plain = new MultivariateEnvelopeChannel(SMALL)
+    const anchored = new MultivariateEnvelopeChannel(SMALL)
+    const a = plain.updateWithPercentile([1], 1, 0.2, 0.3, 1)
+    const b = anchored.updateWithPercentile([1], 1, 0.2, 0.3, 1, 0.5)
+    expect(b.score - a.score).toBeCloseTo(0.5, 12)
+    expect(b.percentile).toBeGreaterThanOrEqual(0)
+    expect(b.percentile).toBeLessThanOrEqual(1)
+    for (const invalid of [Number.NaN, Number.POSITIVE_INFINITY, 0]) {
+      const c = new MultivariateEnvelopeChannel(SMALL)
+      const d = new MultivariateEnvelopeChannel(SMALL)
+      expect(c.updateWithPercentile([1], 2, 0.3, 0, 0, invalid)).toEqual(
+        d.updateWithPercentile([1], 2, 0.3),
+      )
+    }
+  })
+
   it('gates pooled window-statistics evidence by baseline percentile', () => {
     const plain = new MultivariateEnvelopeChannel(SMALL)
     const positive = new MultivariateEnvelopeChannel(SMALL)
@@ -281,6 +298,17 @@ describe('detrended multivariate envelope percentiles', () => {
         minLibrary: 2,
         standardizeMinHistory: 4,
       },
+      anchoredStatsKnn: {
+        scales: [{ windowLength: 4, stride: 1 }],
+        anchorWindow: 8,
+        librarySize: 8,
+        neighbors: 2,
+        minLibrary: 2,
+        clipZ: 3,
+        evidenceClipLow: -2,
+        evidenceClipHigh: 4,
+        evidenceWeight: 1,
+      },
       attributionEnabled: false,
       driftEnabled: false,
       numberOfTrees: 1,
@@ -305,6 +333,7 @@ describe('detrended multivariate envelope percentiles', () => {
     const state = JSON.parse(new TextDecoder().decode(detector.getState())) as Record<string, unknown>
     expect(state.surgeState).toBeDefined()
     expect(state.pooledStatsKnnState).toBeDefined()
+    expect(state.anchoredStatsKnnState).toBeDefined()
     const restored = new TrcfDetector(config)
     restored.setState(detector.getState())
     const next = pointAt(24)
@@ -321,9 +350,17 @@ describe('detrended multivariate envelope percentiles', () => {
     expect(() =>
       createDetector({ detector: { trcf: { pooledStatsKnn: { scales: [] } } } }),
     ).toThrow(RangeError)
+    expect(() =>
+      createDetector({ detector: { trcf: { anchoredStatsKnn: { scales: [] } } } }),
+    ).toThrow(RangeError)
     const engine = createDetector({
       detector: {
-        trcf: { envelope: SMALL, surge: SURGE, pooledStatsKnn: config.pooledStatsKnn },
+        trcf: {
+          envelope: SMALL,
+          surge: SURGE,
+          pooledStatsKnn: config.pooledStatsKnn,
+          anchoredStatsKnn: config.anchoredStatsKnn,
+        },
         drift: { enabled: false },
         attribution: { enabled: false },
       },

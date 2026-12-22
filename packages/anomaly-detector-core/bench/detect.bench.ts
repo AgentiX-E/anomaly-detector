@@ -8,6 +8,7 @@
 import { test } from 'vitest'
 import { createDetector } from '../src/engine.js'
 import {
+  AnchoredWindowStatsKnnChannel,
   DimensionReliability,
   MultivariateEnvelopeChannel,
   MultivariateSurgeChannel,
@@ -80,9 +81,10 @@ test('multivariate fused pipeline (3 dims)', async ({ bench }) => {
   const envelope = new MultivariateEnvelopeChannel()
   const surge = new MultivariateSurgeChannel()
   const pooled = new PooledWindowStatsKnnChannel()
+  const anchored = new AnchoredWindowStatsKnnChannel()
   const row = new Array<number>(dims)
   let cursor = 0
-  await bench('RobustResidualDetector + envelope + surge + pooled kNN', () => {
+  await bench('RobustResidualDetector + envelope + surge + pooled + anchored kNN', () => {
     for (let k = 0; k < 64; k++) {
       const i = cursor % rows
       cursor++
@@ -100,7 +102,15 @@ test('multivariate fused pipeline (3 dims)', async ({ bench }) => {
       const base = 0.75 * maxScore + 0.25 * (sumScore / dims)
       const surgeEvidence = surge.update(row).evidence
       const pooledEvidence = pooled.update(row)
-      envelope.updateWithPercentile(row, base, maxPercentile, surgeEvidence, pooledEvidence)
+      const anchoredEvidence = anchored.update(row)
+      envelope.updateWithPercentile(
+        row,
+        base,
+        maxPercentile,
+        surgeEvidence,
+        pooledEvidence,
+        anchoredEvidence,
+      )
     }
   }).run()
 })

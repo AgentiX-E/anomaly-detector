@@ -420,6 +420,18 @@ export interface DetectorConfig {
         evidenceClipHigh?: number
         evidenceWeight?: number
       }
+      /** Causal anchored window-statistics kNN evidence for multivariate points. */
+      anchoredStatsKnn?: {
+        scales?: Array<{ windowLength: number; stride: number }>
+        anchorWindow?: number
+        librarySize?: number
+        neighbors?: number
+        minLibrary?: number
+        clipZ?: number
+        evidenceClipLow?: number
+        evidenceClipHigh?: number
+        evidenceWeight?: number
+      }
     }
     attribution?: {
       enabled?: boolean

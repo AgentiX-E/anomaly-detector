@@ -162,6 +162,18 @@ export type {
   WindowStatsKnnState,
 } from './window-stats-knn.js'
 export {
+  AnchoredWindowStatsKnnChannel,
+  normalizeAnchoredWindowStatsKnnConfig,
+  DEFAULT_ANCHORED_WINDOW_STATS_KNN_CONFIG,
+} from './anchored-window-stats-knn.js'
+export type {
+  AnchoredWindowStatsKnnConfig,
+  AnchoredWindowStatsKnnConfigInput,
+  AnchoredWindowStatsKnnScaleConfig,
+  AnchoredWindowStatsKnnScaleState,
+  AnchoredWindowStatsKnnState,
+} from './anchored-window-stats-knn.js'
+export {
   PooledWindowStatsKnnChannel,
   normalizePooledWindowStatsKnnConfig,
   DEFAULT_POOLED_WINDOW_STATS_KNN_CONFIG,

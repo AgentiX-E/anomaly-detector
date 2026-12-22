@@ -47,6 +47,11 @@ import {
   type PooledWindowStatsKnnConfigInput,
   type PooledWindowStatsKnnState,
 } from './pooled-window-stats-knn.js'
+import {
+  AnchoredWindowStatsKnnChannel,
+  type AnchoredWindowStatsKnnConfigInput,
+  type AnchoredWindowStatsKnnState,
+} from './anchored-window-stats-knn.js'
 
 export interface TrcfDetectorConfig {
   windowSize: number
@@ -72,6 +77,8 @@ export interface TrcfDetectorConfig {
   surge?: MultivariateSurgeConfigInput
   /** Causal pooled window-statistics kNN evidence for multivariate points. */
   pooledStatsKnn?: PooledWindowStatsKnnConfigInput
+  /** Causal anchored window-statistics kNN evidence for multivariate points. */
+  anchoredStatsKnn?: AnchoredWindowStatsKnnConfigInput
 }
 
 const DEFAULT_CONFIG: TrcfDetectorConfig = {
@@ -99,6 +106,7 @@ interface SerializedState {
   envelopeState?: Partial<EnvelopeState> | null
   surgeState?: Partial<MultivariateSurgeState> | null
   pooledStatsKnnState?: Partial<PooledWindowStatsKnnState> | null
+  anchoredStatsKnnState?: Partial<AnchoredWindowStatsKnnState> | null
   scoreHistory?: number[]
   lastProcessedTimestamp?: number | null
   /** Bounded multivariate attribution context (most recent points last). */
@@ -136,6 +144,7 @@ export class TrcfDetector implements IDetector {
   private envelopeFusion: MultivariateEnvelopeChannel
   private surgeFusion: MultivariateSurgeChannel
   private pooledStatsKnn: PooledWindowStatsKnnChannel
+  private anchoredStatsKnn: AnchoredWindowStatsKnnChannel
   private scoreHistory = new RollingWindow(512)
   private lastProcessedTimestamp: number | null = null
   private recentDimensionPoints: DataPoint[] = []
@@ -152,6 +161,7 @@ export class TrcfDetector implements IDetector {
     this.envelopeFusion = new MultivariateEnvelopeChannel(this.config.envelope)
     this.surgeFusion = new MultivariateSurgeChannel(this.config.surge)
     this.pooledStatsKnn = new PooledWindowStatsKnnChannel(this.config.pooledStatsKnn)
+    this.anchoredStatsKnn = new AnchoredWindowStatsKnnChannel(this.config.anchoredStatsKnn)
   }
 
   detect(point: DataPoint, context: DataPoint[] = []): DetectionResult {
@@ -179,6 +189,7 @@ export class TrcfDetector implements IDetector {
       envelopeState: this.envelopeFusion.getState(),
       surgeState: this.surgeFusion.getState(),
       pooledStatsKnnState: this.pooledStatsKnn.getState(),
+      anchoredStatsKnnState: this.anchoredStatsKnn.getState(),
       scoreHistory: this.scoreHistory.values(),
       lastProcessedTimestamp: this.lastProcessedTimestamp,
       recentDimensionPoints: this.recentDimensionPoints.map((point) => ({
@@ -247,6 +258,10 @@ export class TrcfDetector implements IDetector {
     if (parsed.pooledStatsKnnState) {
       this.pooledStatsKnn.setState(parsed.pooledStatsKnnState)
     }
+    this.anchoredStatsKnn = new AnchoredWindowStatsKnnChannel(this.config.anchoredStatsKnn)
+    if (parsed.anchoredStatsKnnState) {
+      this.anchoredStatsKnn.setState(parsed.anchoredStatsKnnState)
+    }
     this.scoreHistory.reset()
     for (const score of parsed.scoreHistory ?? []) this.scoreHistory.push(score)
     this.lastProcessedTimestamp = parsed.lastProcessedTimestamp ?? null
@@ -278,6 +293,7 @@ export class TrcfDetector implements IDetector {
     this.envelopeFusion = new MultivariateEnvelopeChannel(this.config.envelope)
     this.surgeFusion = new MultivariateSurgeChannel(this.config.surge)
     this.pooledStatsKnn = new PooledWindowStatsKnnChannel(this.config.pooledStatsKnn)
+    this.anchoredStatsKnn = new AnchoredWindowStatsKnnChannel(this.config.anchoredStatsKnn)
     this.scoreHistory.reset()
     this.lastProcessedTimestamp = null
     this.recentDimensionPoints = []
@@ -338,6 +354,7 @@ export class TrcfDetector implements IDetector {
       this.envelopeFusion = new MultivariateEnvelopeChannel(this.config.envelope)
       this.surgeFusion = new MultivariateSurgeChannel(this.config.surge)
       this.pooledStatsKnn = new PooledWindowStatsKnnChannel(this.config.pooledStatsKnn)
+      this.anchoredStatsKnn = new AnchoredWindowStatsKnnChannel(this.config.anchoredStatsKnn)
       for (const name of this.dimensionNames) {
         this.robustByDimension.set(name, new RobustResidualDetector(this.config.robustConfig))
       }
@@ -516,12 +533,14 @@ export class TrcfDetector implements IDetector {
     const baseCombined = 0.75 * maxScore + 0.25 * meanScore
     const surge = this.surgeFusion.update(dimensionValues)
     const pooledEvidence = this.pooledStatsKnn.update(dimensionValues)
+    const anchoredEvidence = this.anchoredStatsKnn.update(dimensionValues)
     const updated = this.envelopeFusion.updateWithPercentile(
       dimensionValues,
       baseCombined,
       maxPercentile,
       surge.evidence,
       pooledEvidence,
+      anchoredEvidence,
     )
     return {
       score: updated.score,

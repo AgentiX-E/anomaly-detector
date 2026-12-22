@@ -143,6 +143,14 @@ const result = await detector.analyze(point, history)
 // context window used for the leave-one-out baseline medians.
 ```
 
+The multivariate path additionally fuses causal `MultivariateSurgeChannel`
+evidence, gated `PooledWindowStatsKnnChannel` evidence and ungated
+`AnchoredWindowStatsKnnChannel` evidence (six dyadic scales, frozen
+1024-sample reference library, 3-NN log-distance novelty standardised by
+expanding post-anchor Welford moments) before `MultivariateEnvelopeChannel`
+computes the score and calibrated percentile; all are configured through
+`detector.trcf` (`surge`, `pooledStatsKnn`, `anchoredStatsKnn`, `envelope`).
+
 ### Visualization Output
 
 ```ts
@@ -188,6 +196,7 @@ their subpath entry points (or are re-exported by the platform packages):
 | `MultivariateEnvelopeChannel` | `detect` | class | Causal multivariate envelope + percentile channel |
 | `MultivariateSurgeChannel` | `detect` | class | Causal multivariate surge-evidence channel |
 | `PooledWindowStatsKnnChannel` | `detect` | class | Causal pooled window-statistics kNN channel |
+| `AnchoredWindowStatsKnnChannel` | `detect` | class | Causal anchored window-statistics kNN channel |
 | `AnofoxForecaster` | `forecast` | class | Node.js forecasting adapter (anofox-forecast WASM) |
 | `BrowserAnofoxForecaster` | `forecast` | class | Browser forecasting adapter |
 | `AutoModelSelector` | `forecast` | class | Selects the forecasting model from data characteristics |

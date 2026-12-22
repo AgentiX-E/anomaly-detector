@@ -25,7 +25,10 @@ First public release.
   `sustainStrength=0.4`), volatility-CUSUM / slow-baseline excess /
   dispersion-expansion surge channel, a causal pooled window-statistics
   kNN evidence channel (`PooledWindowStatsKnnChannel`, gated by the baseline
-  percentile), and leave-one-out Shapley attribution over a bounded causal
+  percentile), a causal anchored window-statistics kNN evidence channel
+  (`AnchoredWindowStatsKnnChannel`, frozen 1024-sample reference library,
+  3-NN log-distance novelty standardised by post-anchor expanding Welford
+  moments, `evidenceWeight=0.05`), and leave-one-out Shapley attribution over a bounded causal
   context (`detector.attribution.contextSize`, default 256, persisted in
   state) with context-median masking and reliability-weighted additive direct
   evidence: causal dispersion expansion (`DispersionShiftChannel.recentStdDev`,
@@ -52,16 +55,17 @@ First public release.
   `pnpm verify:packages` runtime-imports every ESM and CJS entry point, and
   real-Chromium tests cover 12 core tests including 3 built-ESM `dist/` tests.
 - Benchmarks: NAB Standard 73.42, TSB-AD-U raw VUS-PR 0.4834 (1st of 33
-  published entries), TSB-AD-M raw VUS-PR 0.5568 (1st of 32 published
-  entries; causal percentile 0.5272), synthetic attribution benchmark
+  published entries), TSB-AD-M raw VUS-PR 0.5608 (1st of 32 published
+  entries; causal percentile 0.5307; raw lead over CHARM_kNN +0.0213 with
+  89/180 pair wins, telemanom raw best F1 0.5966 / PA-F1 0.9566), synthetic attribution benchmark
   (`benchmarks/attribution/`) and rolling-origin forecast backtest
   (`benchmarks/forecast/`: MASE median 0.7329, normalized CRPS 2.0666,
   interval score 26.4129, pooled 90% coverage 0.9113 under the causal
   interval dispersion guard).
   See the repository `docs/BENCHMARK.md` for full tables.
 - Performance contract: `pnpm perf` (`benchmarks/perf/run.mjs`) enforces
-  univariate <= 1.0 ms/point (measured 0.234 ms/point), 3-dimension
-  multivariate <= 1.0 ms/row (0.148 ms/row) and saturated persisted state
-  <= 4 MiB (1,823,340 bytes) with exact restore; `pnpm bench` runs the
+  univariate <= 1.0 ms/point (measured 0.228 ms/point), 3-dimension
+  multivariate <= 1.0 ms/row (0.152 ms/row) and saturated persisted state
+  <= 4 MiB (1,824,610 bytes) with exact restore; `pnpm bench` runs the
   Vitest benchmark suite in `bench/detect.bench.ts`; CI runs a dedicated
   `performance` job.
