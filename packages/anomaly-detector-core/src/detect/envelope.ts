@@ -48,7 +48,7 @@
  * (`percentileWindow`) of these centred scores produces a local causal rank
  * in `[0, 1]`. That rank is blended with the global saturating grade
  * `1 - exp(-score)` of the uncentred score using `percentileGradeWeight`
- * (default 0.6): the local rank adapts to drift and preserves uniform local
+ * (default 0.65): the local rank adapts to drift and preserves uniform local
  * calibration, while the monotone grade preserves the cross-time ordering of
  * the fused score (pure local rank ranks a moderate excursion in a quiet
  * regime above a stronger one in an active regime). Setting the weight to 0
@@ -107,7 +107,7 @@ export interface EnvelopeConfig {
   percentileDetrendWindow: number
   /**
    * Weight of the global saturating grade `1 - exp(-score)` in the causal
-   * percentile blend in `[0, 1]` (default 0.6). The complementary weight
+   * percentile blend in `[0, 1]` (default 0.65). The complementary weight
    * `1 - percentileGradeWeight` is applied to the trailing centred rank.
    * This weight only affects the reported percentile; the continuous score
    * is independent of it (the pooled evidence gate uses the fixed
@@ -150,7 +150,7 @@ export const DEFAULT_ENVELOPE_CONFIG: EnvelopeConfig = {
   minIqrRatio: 1e-9,
   percentileWindow: 65536,
   percentileDetrendWindow: 8192,
-  percentileGradeWeight: 0.6,
+  percentileGradeWeight: 0.65,
   sustainWindow: 512,
   sustainStrength: 0.4,
 }

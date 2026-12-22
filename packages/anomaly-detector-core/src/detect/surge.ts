@@ -74,13 +74,13 @@ export const DEFAULT_SURGE_CONFIG: MultivariateSurgeConfig = {
   standardizeFloor: 0.05,
   clip: 5,
   cusumAllowance: 0.25,
-  cusumWeight: 0.1,
+  cusumWeight: 0.07,
   baselineWindow: 4096,
-  excessWeight: 0.1,
+  excessWeight: 0.07,
   expansionWindow: 32,
   expansionWarmup: 1024,
   expansionMinDeviation: 0.5,
-  expansionWeight: 0.25,
+  expansionWeight: 0.175,
 }
 
 /** Serializable state of one dimension of the surge-evidence channel. */

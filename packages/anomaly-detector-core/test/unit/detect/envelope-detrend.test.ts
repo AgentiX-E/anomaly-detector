@@ -79,7 +79,7 @@ describe('detrended multivariate envelope percentiles', () => {
   })
 
   it('supports pure-rank and pure-grade percentile endpoints and validates the weight', () => {
-    expect(DEFAULT_ENVELOPE_CONFIG.percentileGradeWeight).toBe(0.6)
+    expect(DEFAULT_ENVELOPE_CONFIG.percentileGradeWeight).toBe(0.65)
     expect(normalizeEnvelopeConfig({ percentileGradeWeight: 0 }).percentileGradeWeight).toBe(0)
     expect(normalizeEnvelopeConfig({ percentileGradeWeight: 1 }).percentileGradeWeight).toBe(1)
     expect(() => normalizeEnvelopeConfig({ percentileGradeWeight: -0.01 })).toThrow(RangeError)

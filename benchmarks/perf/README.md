@@ -32,14 +32,14 @@ The univariate gate matches the documented budget in `docs/ACCEPTANCE.md`
 wide safety margin over the measured fused-pipeline cost and guards against
 accidental quadratic or per-row allocation regressions.
 
-## Measured (latest `pnpm perf`, iteration 30)
+## Measured (latest `pnpm perf`, iteration 31)
 
 | Metric | Value |
 |--------|------:|
-| Univariate | 0.218 ms/point (4,586 points/s; prior iterations 0.219-0.237) |
-| Multivariate (3 dims) | 0.153 ms/row (prior iterations 0.152-0.155) |
-| Saturated binary detector state | 1,824,609 bytes (~1.74 MiB) |
-| `getState()` / `setState()` | 11.0 ms / 40.6 ms |
+| Univariate | 0.223 ms/point (4,484 points/s; runs 0.207-0.243 this iteration) |
+| Multivariate (3 dims) | 0.150 ms/row (prior iterations 0.149-0.155) |
+| Saturated binary detector state | 1,824,613 bytes (~1.74 MiB; +4 bytes from the updated default weights in the serialized config) |
+| `getState()` / `setState()` | 11.7 ms / 40.2 ms |
 | Post-restore prediction diff | exact restore (`exact true`) |
 
 State-size saturation is covered by

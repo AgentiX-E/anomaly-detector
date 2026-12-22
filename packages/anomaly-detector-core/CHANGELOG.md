@@ -23,11 +23,12 @@ First public release.
   `detector.trcf.fusion`), warmup
   envelope channel with activity-gated fusion, percentile blending (trailing
   local rank of the de-trended fused score with the saturating grade via
-  `percentileGradeWeight=0.6`, with the pooled-evidence importance gate fixed
+  `percentileGradeWeight=0.65`, with the pooled-evidence importance gate fixed
   at `0.5` so the weight only affects the reported percentile), a
   causal sustained-evidence plateau envelope (`sustainWindow=512`,
   `sustainStrength=0.4`), volatility-CUSUM / slow-baseline excess /
-  dispersion-expansion surge channel, a causal pooled window-statistics
+  dispersion-expansion surge channel (evidence weights `cusumWeight=0.07`,
+  `excessWeight=0.07`, `expansionWeight=0.175`), a causal pooled window-statistics
   kNN evidence channel (`PooledWindowStatsKnnChannel`, gated by the baseline
   percentile), a causal anchored window-statistics kNN evidence channel
   (`AnchoredWindowStatsKnnChannel`, frozen 1024-sample reference library,
@@ -59,18 +60,18 @@ First public release.
   `pnpm verify:packages` runtime-imports every ESM and CJS entry point, and
   real-Chromium tests cover 12 core tests including 3 built-ESM `dist/` tests.
 - Benchmarks: NAB Standard 73.42, TSB-AD-U raw VUS-PR 0.4834 (1st of 33
-  published entries), TSB-AD-M raw VUS-PR 0.5661 (1st of 32 published
-  entries; causal percentile 0.5536; raw lead over CHARM_kNN +0.0266 with
-  98/180 pair wins, telemanom raw best F1 0.5987 / PA-F1 0.9432 and
-  percentile best F1 0.6074), synthetic attribution benchmark
+  published entries), TSB-AD-M raw VUS-PR 0.5674 (1st of 32 published
+  entries; causal percentile 0.5599; raw lead over CHARM_kNN +0.0280 with
+  99/180 pair wins, telemanom raw best F1 0.6062 / PA-F1 0.9505 and
+  percentile best F1 0.6135), synthetic attribution benchmark
   (`benchmarks/attribution/`) and rolling-origin forecast backtest
   (`benchmarks/forecast/`: MASE median 0.7329, normalized CRPS 2.0666,
   interval score 26.4129, pooled 90% coverage 0.9113 under the causal
   interval dispersion guard).
   See the repository `docs/BENCHMARK.md` for full tables.
 - Performance contract: `pnpm perf` (`benchmarks/perf/run.mjs`) enforces
-  univariate <= 1.0 ms/point (measured 0.218 ms/point), 3-dimension
-  multivariate <= 1.0 ms/row (0.153 ms/row) and saturated persisted state
-  <= 4 MiB (1,824,609 bytes) with exact restore; `pnpm bench` runs the
+  univariate <= 1.0 ms/point (measured 0.223 ms/point), 3-dimension
+  multivariate <= 1.0 ms/row (0.150 ms/row) and saturated persisted state
+  <= 4 MiB (1,824,613 bytes) with exact restore; `pnpm bench` runs the
   Vitest benchmark suite in `bench/detect.bench.ts`; CI runs a dedicated
   `performance` job.

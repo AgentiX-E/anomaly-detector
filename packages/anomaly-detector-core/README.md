@@ -150,8 +150,10 @@ evidence, gated `PooledWindowStatsKnnChannel` evidence and ungated
 expanding post-anchor Welford moments) before `MultivariateEnvelopeChannel`
 computes the score and calibrated percentile; per-dimension weighted scores are
 combined as `0.35 * max + 0.65 * mean` (`fusion.maxWeight`, default `0.35`).
-All are configured through `detector.trcf` (`fusion`, `surge`,
-`pooledStatsKnn`, `anchoredStatsKnn`, `envelope`).
+Surge evidence weights default to `cusumWeight=0.07`, `excessWeight=0.07`,
+`expansionWeight=0.175`, and the percentile blend defaults to
+`percentileGradeWeight=0.65`. All are configured through `detector.trcf`
+(`fusion`, `surge`, `pooledStatsKnn`, `anchoredStatsKnn`, `envelope`).
 
 ### Visualization Output
 

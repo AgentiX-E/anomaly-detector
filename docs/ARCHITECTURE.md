@@ -293,7 +293,7 @@ core/src/
      channel also keeps a bounded `percentileWindow=65536` trailing
      `RollingWindow` of fused scores and returns a causal percentile
      `rank * (1 - w) + grade * w` with `w = percentileGradeWeight` (default
-     `0.6` since iteration 27; `0.5` at introduction) and
+     `0.65` since iteration 31; `0.6` in iterations 27-30; `0.5` at introduction) and
      `grade = 1 - exp(-score)`) through `updateWithPercentile`,
      replacing the per-dimension maximum percentile; the window serialises as
      `percentileValues` and is restored defensively. The fused score is
@@ -363,7 +363,8 @@ core/src/
      `standardizeWindow=2048`, `standardizeFloor=0.05`, `clip=5`,
      `cusumAllowance=0.25`, `baselineWindow=4096`, `expansionWindow=32`,
      `expansionWarmup=1024`, `expansionMinDeviation=0.5`, weights
-     `cusumWeight=0.1`, `excessWeight=0.1`, `expansionWeight=0.25`). Per
+     `cusumWeight=0.07`, `excessWeight=0.07`, `expansionWeight=0.175`
+     (0.70 of the iteration-22 calibration, iteration 31)). Per
      dimension it keeps four bounded rings and computes numerically stable
      `centeredVariance` relative to the oldest ring value (avoiding
      catastrophic cancellation on flat windows); the 64-window `logStd` is
@@ -502,15 +503,15 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   0.7329, CRPS 2.0666, pooled coverage 0.9113; same-protocol zero-shot
   TimesFM 2.5 comparison MASE median 0.5772 / CRPS 1.5055 / width 2.9165
   but pooled coverage 0.8297, so Anofox remains default and TimesFM opt-in),
-  performance/state-size contract in `benchmarks/perf/` (0.218-0.237 ms/point
+  performance/state-size contract in `benchmarks/perf/` (0.207-0.243 ms/point
   univariate, 0.152-0.155 ms/row for 3-dim fused pipeline, 1.82 MB saturated
   state with exact restore) with Vitest micro-benchmarks in
   `packages/anomaly-detector-core/bench/`,
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
   0.8725, rank 1/33; calibrated percentile VUS-PR 0.3114) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
-  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5661 / VUS-ROC
-  0.8851, causal percentile VUS-PR 0.5536 / VUS-ROC 0.8769; rank 1/32;
+  19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5674 / VUS-ROC
+  0.8882, causal percentile VUS-PR 0.5599 / VUS-ROC 0.8800; rank 1/32;
   per-dimension `RobustResidualDetector` weighted by causal
   `DimensionReliability`, fused by `0.35 * max + 0.65 * mean`
   (`MultivariateFusionConfig.maxWeight = 0.35`; configurable through
@@ -518,7 +519,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   `MultivariateSurgeChannel` evidence, then `MultivariateEnvelopeChannel`,
   with `updateWithPercentile` blending the trailing 65,536-sample centred
   rank (after 8,192-sample mean centring) with the saturating grade via
-  `percentileGradeWeight=0.6` (pooled-evidence gate fixed at `0.5`), a causal
+  `percentileGradeWeight=0.65` (pooled-evidence gate fixed at `0.5`), a causal
   sustained-evidence plateau envelope
   `sustainWindow=512`, `sustainStrength=0.4`, and a causal pooled
   window-statistics kNN evidence channel `PooledWindowStatsKnnChannel`
