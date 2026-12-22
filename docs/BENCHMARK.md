@@ -4259,3 +4259,15 @@ including several SMAP and TAO series (worst -0.4001; mean delta -0.0697);
 -0.0419). The default was left unchanged and the fixed-window limitation is
 documented as a remaining architectural follow-up.
 
+**Rejected detection probe: causal lagged cross-channel VAR residual.** A
+causal EWMA-standardised (span 1024, min periods 32, clip 8) lag-2 ridge
+predictor (8192-sample training window, block 1024, ridge 30) was fitted on
+past rows to predict each dimension from two lags of all dimensions; the
+per-row standardised residual energy and max residual were mapped through
+`log1p` and causal EWMA z-scores (span 2048, history 64, clip 12), gated by
+`1 - pct` and added to the cached iteration-21 scores. On Genesis, Daphnet,
+two SMD series and PSM, weights 0.1/0.2/0.4 gave mean VUS-PR deltas
+-0.00018 / -0.00052 / -0.00161 (mean energy) and -0.00034 / -0.00071 /
+-0.00218 (max residual); only Genesis improved slightly (+0.0003 to +0.0010).
+The probe was rejected and not wired into production.
+
