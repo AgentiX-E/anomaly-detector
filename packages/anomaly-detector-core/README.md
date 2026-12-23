@@ -12,7 +12,7 @@
 `@agentix-e/anomaly-detector-core` is the engine powering the anomaly-detector
 ecosystem. It provides:
 
-- **Streaming anomaly detection** via RRCF (`TrcfDetector`) and the causal robust residual detector with point/seasonal/diff/context/window-mean/shape/trend/neighbor/prototype-novelty/window-subspace/multi-scale-subsequence-kNN/local-polynomial-residual/anchored-regime-shift channels plus a causal window-statistics kNN channel (`WindowStatsKnnChannel`: six dyadic raw-window scales with five summary statistics, causal Welford feature normalisation and a bounded 128-summary library), a causal RLS AR residual channel (`ArResidualChannel`: order-8 first-difference predictor with robust residual z-score and a past-only predictability ratio), and an anchored dispersion-collapse channel (`DispersionShiftChannel`: trailing log-standard-deviation over 32 samples standardised one-sided against a frozen 1024-sample warmup anchor with a provisional half-warmup anchor), gated capped-collective, kNN-novelty, polynomial-residual, regime-shift, predictability-gated AR residual and calibrated-percentile promotion views (`statsKnnView` promotes only the causal percentile under extreme-tail or sustained-collective corroboration; `score` is never modified; `arView` releases AR evidence scaled by the causal predictability ratio; `DispersionShiftChannel` enters both linear and capped-collective scoring at `weights.dispersion=0.2`, `minDeviation=1.7`; the reported univariate percentile blends a small configurable `percentileGradeWeight` (default `0.0055`) of the saturating grade into the causal rank calibration) — sub-millisecond per point; autocorrelation-inferred seasonal periods are down-weighted by `autoPeriod.trustWeight` (default `0.3`) while explicit/timestamp cycles keep full weight
+- **Streaming anomaly detection** via RRCF (`TrcfDetector`) and the causal robust residual detector with point/seasonal/diff/context/window-mean/shape/trend/neighbor/prototype-novelty/window-subspace/multi-scale-subsequence-kNN/local-polynomial-residual/anchored-regime-shift channels plus a causal window-statistics kNN channel (`WindowStatsKnnChannel`: six dyadic raw-window scales with five summary statistics, causal Welford feature normalisation and a bounded 128-summary library), a causal RLS AR residual channel (`ArResidualChannel`: order-8 first-difference predictor with robust residual z-score and a past-only predictability ratio), and an anchored dispersion-collapse channel (`DispersionShiftChannel`: trailing log-standard-deviation over 32 samples standardised one-sided against a frozen 1024-sample warmup anchor with a provisional half-warmup anchor), gated capped-collective, kNN-novelty, polynomial-residual, regime-shift, predictability-gated AR residual and calibrated-percentile promotion views (`statsKnnView` promotes only the causal percentile under extreme-tail or sustained-collective corroboration; `score` is never modified; `arView` releases AR evidence scaled by the causal predictability ratio; `DispersionShiftChannel` enters both linear and capped-collective scoring at `weights.dispersion=0.2`, `minDeviation=1.7`; the reported univariate percentile blends a configurable concave grade power `pow(grade, percentileGradeExponent)` (default exponent `0.25`) into the causal rank calibration with `percentileGradeWeight` (default `0.02`)) — sub-millisecond per point; autocorrelation-inferred seasonal periods are down-weighted by `autoPeriod.trustWeight` (default `0.3`) while explicit/timestamp cycles keep full weight
 - **Multi-model forecasting** via anofox-forecast (40+ models: ARIMA, ETS, Theta, TBATS, GARCH, VAR) with a
   deterministic fallback chain and a causal dispersion-consistency guard on
   10/90% intervals (model intervals wider than `1.2 * sigma_context * (1 + 0.15 * (h - 1))`
@@ -159,9 +159,12 @@ score remains independent of `percentileGradeWeight`; setting the gain to 0
 recovers the pre-gain score). All are configured through `detector.trcf`
 (`fusion`, `surge`, `pooledStatsKnn`, `anchoredStatsKnn`, `envelope`). On the
 univariate path, `detector.trcf.robustConfig.percentileGradeWeight` (default
-`0.0055`, validated in `[0, 1]`) blends the saturating grade into the reported
-percentile (`percentile = (1 - w) * percentile + w * grade`); `0` recovers
-pure rank calibration and `1` reports the grade without changing `score`.
+`0.02`, validated in `[0, 1]`) and `percentileGradeExponent` (default `0.25`,
+validated finite and `> 0`) blend a concave power of the saturating grade into
+the reported percentile
+(`percentile = (1 - w) * percentile + w * pow(grade, exponent)`); `0` weight
+recovers pure rank calibration, exponent `1` recovers the linear blend and the
+weight does not change `score` or `grade`.
 
 ### Visualization Output
 

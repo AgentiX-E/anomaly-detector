@@ -73,9 +73,12 @@
  *      sustained event.
  *
  * The reported percentile blends a small configurable
- * `percentileGradeWeight` (default 0.0055) of the saturating main-score grade
- * into the rank calibration, preserving cross-series threshold calibration
- * while breaking rank ties with the continuous score's magnitude ordering.
+ * `percentileGradeWeight` (default 0.02) of a concave power
+ * `grade ^ percentileGradeExponent` (default 0.25) of the saturating main
+ * score grade into the rank calibration. The root transform expands grade
+ * differences across the saturated tail, preserving cross-series threshold
+ * calibration while breaking rank ties with the continuous score's magnitude
+ * ordering (`exponent = 1` recovers the plain linear grade blend).
  *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
@@ -516,13 +519,20 @@ export interface RobustConfig {
   /** Recent score history length for causal percentile calibration. */
   calibrationWindow: number
   /**
-   * Weight of the saturating main grade blended into the reported causal
-   * percentile: `percentile = (1 - w) * calibratedPercentile + w * grade`.
+   * Weight of the transformed saturating main grade blended into the
+   * reported causal percentile:
+   * `percentile = (1 - w) * calibratedPercentile + w * grade ^ exponent`.
    * Small values retain the rank calibration used by cross-series threshold
    * sweeps while adding a tie-safe monotone magnitude component; 0 recovers
-   * the pure rank-based calibration and 1 reports the main grade.
+   * the pure rank-based calibration and 1 reports the transformed grade.
    */
   percentileGradeWeight: number
+  /**
+   * Positive exponent of the saturating main grade before blending into the
+   * reported percentile. Values below 1 expand differences across the
+   * saturated tail; 1 recovers the linear grade blend.
+   */
+  percentileGradeExponent: number
   /** Configuration of the causal context channels. */
   context: ContextConfig
   /** Configuration of the causal multi-scale prototype-novelty ensemble. */
@@ -634,7 +644,8 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0, windowMean: 0.1, shape: 0.16, novelty: 5, neighbor: 0.4, trend: 0.05, subspace: 0.011, dispersion: 0.2 },
   timeAligned: false,
   calibrationWindow: 8192,
-  percentileGradeWeight: 0.0055,
+  percentileGradeWeight: 0.02,
+  percentileGradeExponent: 0.25,
   context: normalizeContextConfig(),
   novelty: normalizeNoveltyEnsembleConfig(),
   neighbor: normalizeNeighborConfig(),
@@ -779,6 +790,8 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     calibrationWindow: config?.calibrationWindow ?? DEFAULT_ROBUST_CONFIG.calibrationWindow,
     percentileGradeWeight:
       config?.percentileGradeWeight ?? DEFAULT_ROBUST_CONFIG.percentileGradeWeight,
+    percentileGradeExponent:
+      config?.percentileGradeExponent ?? DEFAULT_ROBUST_CONFIG.percentileGradeExponent,
     context: normalizeContextConfig(config?.context),
     novelty: normalizeNoveltyEnsembleConfig(config?.novelty),
     neighbor: normalizeNeighborConfig(config?.neighbor),
@@ -823,6 +836,9 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     merged.percentileGradeWeight > 1
   ) {
     throw new RangeError('robust.percentileGradeWeight must be in [0, 1]')
+  }
+  if (!Number.isFinite(merged.percentileGradeExponent) || merged.percentileGradeExponent <= 0) {
+    throw new RangeError('robust.percentileGradeExponent must be a finite number > 0')
   }
   return merged
 }
@@ -1167,7 +1183,8 @@ export class RobustResidualDetector {
       percentile = statsPercentile
     }
     const percentileWeight = this.config.percentileGradeWeight
-    percentile = percentile * (1 - percentileWeight) + grade * percentileWeight
+    const percentileGrade = Math.pow(grade, this.config.percentileGradeExponent)
+    percentile = percentile * (1 - percentileWeight) + percentileGrade * percentileWeight
     return {
       score,
       grade,

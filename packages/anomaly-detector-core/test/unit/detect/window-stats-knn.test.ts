@@ -490,8 +490,10 @@ describe('detector statsKnn percentile promotion view', () => {
       expect(s.score).toBeCloseTo(base.score, 12)
       if (s.percentile > base.percentile + 1e-15) {
         statsGatePromotions += 1
-        const weight = highStatsGate.getState().config.percentileGradeWeight
-        expect(s.percentile).toBeCloseTo(1 - weight + weight * s.grade, 12)
+        const gateConfig = highStatsGate.getState().config
+        const weight = gateConfig.percentileGradeWeight
+        const poweredGrade = Math.pow(s.grade, gateConfig.percentileGradeExponent)
+        expect(s.percentile).toBeCloseTo(1 - weight + weight * poweredGrade, 12)
       } else {
         expect(s.percentile).toBeCloseTo(base.percentile, 12)
       }

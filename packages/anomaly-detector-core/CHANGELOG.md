@@ -16,10 +16,12 @@ First public release.
   prototype-novelty ensemble, five-scale causal subsequence kNN, causal local
   polynomial residual, anchored regime-shift detection, window-statistics kNN,
   RLS AR residual and anchored dispersion-collapse channels. The reported
-  univariate causal percentile blends a small configurable
-  `RobustConfig.percentileGradeWeight` (default `0.0055`, validated in
-  `[0, 1]`; `0` recovers pure rank calibration) of the saturating grade into
-  the rank calibration without changing `score` or `grade`.
+  univariate causal percentile blends a concave power of the saturating grade
+  into the rank calibration: `RobustConfig.percentileGradeExponent` (default
+  `0.25`, validated finite and `> 0`) and `RobustConfig.percentileGradeWeight`
+  (default `0.02`, validated in `[0, 1]`; `0` recovers pure rank calibration,
+  exponent `1` recovers the linear blend) without changing `score` or
+  `grade`.
 - Causal multivariate path: per-dimension reliability weighting, configurable
   dimension-score fusion (`MultivariateFusionConfig.maxWeight`, default 0.35,
   i.e. `0.35 * max + 0.65 * mean`; validated by
@@ -67,8 +69,8 @@ First public release.
   `BrowserAnofoxForecaster`; CJS output uses tsup shims for `import.meta.url`;
   `pnpm verify:packages` runtime-imports every ESM and CJS entry point, and
   real-Chromium tests cover 12 core tests including 3 built-ESM `dist/` tests.
-- Benchmarks: NAB Standard 73.69 (Low FP 67.05, Low FN 78.29), TSB-AD-U raw VUS-PR 0.4834 (1st of 33
-  published entries; calibrated percentile VUS-PR 0.3127), TSB-AD-M raw VUS-PR 0.5689 (1st of 32 published
+- Benchmarks: NAB Standard 73.82 (Low FP 67.32, Low FN 78.38), TSB-AD-U raw VUS-PR 0.4834 (1st of 33
+  published entries; calibrated percentile VUS-PR 0.3139), TSB-AD-M raw VUS-PR 0.5689 (1st of 32 published
   entries; causal percentile 0.5749 (above raw by +0.0061); raw lead over CHARM_kNN +0.0294 with
   100/180 pair wins, telemanom raw best F1 0.6087 / PA-F1 0.9513 and
   percentile best F1 0.6083), synthetic attribution benchmark
@@ -78,8 +80,8 @@ First public release.
   interval dispersion guard).
   See the repository `docs/BENCHMARK.md` for full tables.
 - Performance contract: `pnpm perf` (`benchmarks/perf/run.mjs`) enforces
-  univariate <= 1.0 ms/point (measured 0.238 ms/point), 3-dimension
-  multivariate <= 1.0 ms/row (0.155 ms/row) and saturated persisted state
-  <= 4 MiB (1,824,670 bytes) with exact restore; `pnpm bench` runs the
+  univariate <= 1.0 ms/point (measured 0.239 ms/point), 3-dimension
+  multivariate <= 1.0 ms/row (0.158 ms/row) and saturated persisted state
+  <= 4 MiB (1,824,699 bytes) with exact restore; `pnpm bench` runs the
   Vitest benchmark suite in `bench/detect.bench.ts`; CI runs a dedicated
   `performance` job.

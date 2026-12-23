@@ -406,11 +406,13 @@ core/src/
      to the causal sparse-novelty percentile under the corroborated
      `noveltyView` gate above, and then to the causal window-statistics
      percentile under the `statsKnnView` gate. After those gates the reported
-     percentile is blended once with the saturating main grade:
-     `percentile = (1 - w) * percentile + w * grade` with
-     `w = RobustConfig.percentileGradeWeight` (default `0.0055`, validated in
-     `[0, 1]`; `0` recovers pure rank calibration and `1` reports `grade`);
-     `score` and `grade` are unchanged.
+     percentile is blended once with a power of the saturating main grade:
+     `percentile = (1 - w) * percentile + w * pow(grade, exponent)` with
+     `w = RobustConfig.percentileGradeWeight` (default `0.02`, validated in
+     `[0, 1]`) and `exponent = RobustConfig.percentileGradeExponent` (default
+     `0.25`, validated finite and `> 0`); `0` recovers pure rank calibration,
+     `exponent = 1` with `w = 1` reports `grade`, and `score` / `grade` are
+     unchanged.
 3. **Adaptive threshold** on `grade`: `max(0.5, quantile(1 - anomalyRate))`
    of recent grade history (0.8 during cold start).
 
@@ -507,7 +509,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   99.63 / 99.08 / 100 / 100); node 97.58 / 96.19 /
   100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per
   package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (73.69 / 67.05 / 78.29),
+- **Benchmark**: NAB harness in `benchmarks/nab/` (73.82 / 67.32 / 78.38),
   synthetic attribution harness in `benchmarks/attribution/` (21 scenarios,
   30 trials: 17 single-causal/ordered scenarios 30/30 with shares
   0.751-0.919, equal-magnitude simultaneous top-2 sets 30/30,
@@ -516,13 +518,13 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   0.7329, CRPS 2.0666, pooled coverage 0.9113; same-protocol zero-shot
   TimesFM 2.5 comparison MASE median 0.5772 / CRPS 1.5055 / width 2.9165
   but pooled coverage 0.8297, so Anofox remains default and TimesFM opt-in),
-  performance/state-size contract in `benchmarks/perf/` (0.238 ms/point
-  univariate idle, 0.155 ms/row for the 3-dim fused
-  pipeline, 1,824,670-byte saturated
+  performance/state-size contract in `benchmarks/perf/` (0.239 ms/point
+  univariate idle, 0.158 ms/row for the 3-dim fused
+  pipeline, 1,824,699-byte saturated
   state with exact restore) with Vitest micro-benchmarks in
   `packages/anomaly-detector-core/bench/`,
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
-  0.8725, rank 1/33; calibrated percentile VUS-PR 0.3127) and TSB-AD-M
+  0.8725, rank 1/33; calibrated percentile VUS-PR 0.3139) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
   19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5689 / VUS-ROC
   0.8904, causal percentile VUS-PR 0.5749 / VUS-ROC 0.8919; rank 1/32;

@@ -310,8 +310,10 @@ export interface DetectorConfig {
         minHistory?: number
         timeAligned?: boolean
         calibrationWindow?: number
-        /** Weight of the saturating grade blended into the reported percentile in [0, 1] (default 0.0055). */
+        /** Weight of the transformed saturating grade blended into the reported percentile in [0, 1] (default 0.02). */
         percentileGradeWeight?: number
+        /** Positive exponent applied to the saturating grade before blending into the percentile (default 0.25). */
+        percentileGradeExponent?: number
         weights?: {
           point?: number
           seasonal?: number

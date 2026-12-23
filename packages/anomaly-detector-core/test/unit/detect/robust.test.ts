@@ -431,46 +431,65 @@ describe('RobustResidualDetector — additional branches', () => {
     expect(plateau.percentile).toBeLessThanOrEqual(1)
   })
 
-  it('blends the reported percentile with the main grade using a configurable small weight', () => {
+  it('blends the reported percentile with a powered main grade using a configurable weight', () => {
     const base = { windowSize: 64, minHistory: 8, seasonalPeriod: 0, calibrationWindow: 64 }
     const pureRank = new RobustResidualDetector({ ...base, percentileGradeWeight: 0 })
-    const pureGrade = new RobustResidualDetector({ ...base, percentileGradeWeight: 1 })
+    const pureGrade = new RobustResidualDetector({
+      ...base,
+      percentileGradeWeight: 1,
+      percentileGradeExponent: 1,
+    })
+    const purePow = new RobustResidualDetector({ ...base, percentileGradeWeight: 1 })
     const blended = new RobustResidualDetector(base)
-    const weight = blended.getState().config.percentileGradeWeight
-    expect(weight).toBe(0.0055)
+    const config = blended.getState().config
+    const weight = config.percentileGradeWeight
+    const exponent = config.percentileGradeExponent
+    expect(weight).toBe(0.02)
+    expect(exponent).toBe(0.25)
     for (let i = 0; i < 60; i++) {
       const value = i % 7 === 0 ? 40 + i : 10 + (i % 3)
       const rankResult = pureRank.update(value, i)
       const gradeResult = pureGrade.update(value, i)
+      const powResult = purePow.update(value, i)
       const blendResult = blended.update(value, i)
       expect(blendResult.score).toBe(rankResult.score)
       expect(blendResult.score).toBe(gradeResult.score)
       expect(gradeResult.percentile).toBeCloseTo(gradeResult.grade, 12)
+      expect(powResult.percentile).toBeCloseTo(Math.pow(powResult.grade, exponent), 12)
       expect(blendResult.percentile).toBeCloseTo(
-        (1 - weight) * rankResult.percentile + weight * blendResult.grade,
+        (1 - weight) * rankResult.percentile + weight * Math.pow(blendResult.grade, exponent),
         12,
       )
     }
   })
 
-  it('validates the univariate percentile grade weight and persists non-default weights', () => {
+  it('validates the univariate percentile grade weight and exponent and persists non-default values', () => {
     expect(() => new RobustResidualDetector({ percentileGradeWeight: -0.01 })).toThrow(RangeError)
     expect(() => new RobustResidualDetector({ percentileGradeWeight: 1.01 })).toThrow(RangeError)
     expect(() => new RobustResidualDetector({ percentileGradeWeight: Number.NaN })).toThrow(RangeError)
     expect(() => new RobustResidualDetector({ percentileGradeWeight: Number.POSITIVE_INFINITY })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ percentileGradeExponent: 0 })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ percentileGradeExponent: -0.5 })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ percentileGradeExponent: Number.NaN })).toThrow(RangeError)
+    expect(() => new RobustResidualDetector({ percentileGradeExponent: Number.POSITIVE_INFINITY })).toThrow(
+      RangeError,
+    )
     expect(new RobustResidualDetector({ percentileGradeWeight: 0 }).getState().config.percentileGradeWeight).toBe(0)
     expect(new RobustResidualDetector({ percentileGradeWeight: 1 }).getState().config.percentileGradeWeight).toBe(1)
+    expect(new RobustResidualDetector({ percentileGradeExponent: 1 }).getState().config.percentileGradeExponent).toBe(1)
     const det = new RobustResidualDetector({
       windowSize: 48,
       minHistory: 8,
       seasonalPeriod: 0,
       calibrationWindow: 48,
       percentileGradeWeight: 0.25,
+      percentileGradeExponent: 0.5,
     })
     for (let i = 0; i < 30; i++) det.update(i % 5 === 0 ? 30 : 2, i)
     const restored = new RobustResidualDetector({ windowSize: 48, minHistory: 8, calibrationWindow: 48 })
     restored.setState(det.getState())
     expect(restored.getState().config.percentileGradeWeight).toBe(0.25)
+    expect(restored.getState().config.percentileGradeExponent).toBe(0.5)
     for (let i = 30; i < 45; i++) {
       const a = det.update(i % 6 === 0 ? 25 : 3, i)
       const b = restored.update(i % 6 === 0 ? 25 : 3, i)
