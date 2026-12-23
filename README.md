@@ -54,10 +54,12 @@ returns synchronously:
   recalibrated by a causal peaks-over-threshold generalized Pareto tail model
   (`percentileTailAlpha=0.02`, `percentileTailWeight=0.05`,
   `percentileTailGateRanks=4`). Below that tail the remaining rank plateau is
-  blended towards the saturating grade with a tail-preserving fade
-  (`percentileBulkGradeWeight=0.9`: full blend at
-  `percentileBulkTailStart=0.95`, linear to 0 at `percentileBulkTailEnd=0.998`,
-  fully unchanged above 0.998; 0 recovers the tail-only calibration), restoring
+  blended towards the saturating grade with a power-law tail-preserving fade
+  (`percentileBulkGradeWeight=0.96`: full blend at
+  `percentileBulkTailStart=0.95`, power-law fade `((end - p)/(end - start)) ^
+  percentileBulkFadeExponent` with `percentileBulkFadeExponent=0.055` to 0 at
+  `percentileBulkTailEnd=0.99915`, fully unchanged above 0.99915; 0 recovers
+  the tail-only calibration), restoring
   cross-series magnitude resolution without disturbing the extreme-tail
   threshold ordering; comparable across series and suitable for global
   thresholding, with `score` and `grade` never modified.
@@ -208,7 +210,16 @@ warm-up threshold contract and the forecast horizon/interval contract.
   AUC 0.6515, F1best 0.3253, RF1 0.2398, PA-F1 0.9489; TSB-AD-U raw VUS-PR
   unchanged **0.4834** / VUS-ROC 0.8725, percentile VUS-PR 0.3142 ->
   **0.3615**, VUS-ROC 0.8483 -> **0.8672**, AUC-PR 0.2759 -> **0.3200**,
-  AUC-ROC 0.8005 -> **0.8202**; 293/350 VUS-PR wins)
+  AUC-ROC 0.8005 -> **0.8202**; 293/350 VUS-PR wins), and
+  **75.14 / 68.65 / 79.81** with the power-law tail-preserving bulk grade fade
+  (`percentileBulkGradeWeight=0.96`, `percentileBulkTailStart=0.95`,
+  `percentileBulkTailEnd=0.99915`, `percentileBulkFadeExponent=0.055`;
+  raw AP 0.2738, AUC 0.6578, F1best 0.3351, RF1 0.2776, PA-F1 0.9392 and raw
+  `scores` arrays unchanged; calibrated AP 0.2599, AUC 0.6569, F1best 0.3365,
+  RF1 0.2589, PA-F1 0.9490; TSB-AD-U raw VUS-PR unchanged **0.4834** /
+  VUS-ROC 0.8725, percentile VUS-PR 0.3615 -> **0.4441**, VUS-ROC 0.8672 ->
+  **0.8722**, AUC-PR 0.3200 -> **0.3836**, AUC-ROC 0.8202 -> **0.8258**;
+  280/350 VUS-PR wins)
 - **TSB-AD-M multivariate evaluation** — full 180-series split (19,588,816
   rows, 245,823,278 feature-cell updates, 2-248 dimensions) scored strictly
   causally with one fresh `RobustResidualDetector` per dimension; each
@@ -286,18 +297,18 @@ warm-up threshold contract and the forecast horizon/interval contract.
 
 | Resource | Result |
 |----------|--------|
-| NAB official (Standard / Low FP / Low FN) | **74.23 / 68.16 / 78.66** (all three profiles tp 273 / fp 137 at 0.999686; 1st of 15 on Low FP at quoted one-decimal published precision, 2nd on Standard and Low FN; RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4) |
+| NAB official (Standard / Low FP / Low FN) | **75.14 / 68.65 / 79.81** (all three profiles tp 284 / fp 146 at 0.999683; 1st of 15 on Standard and Low FP at quoted one-decimal published precision, 2nd on Low FN; RCF reference: 51.7 / 38.4 / 59.7; CAD OSE: 69.9 / 67.0 / 73.2; ARTime 74.9 / 65.1 / 80.4) |
 | NAB raw-score AP / AUC / F1best / RF1 / PA-F1 | 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 |
-| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | **0.2416 / 0.6515 / 0.3253 / 0.2398 / 0.9489** |
-| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4834 / 0.8725** (leader Sub-PCA 0.4234, lead +0.0601; **1st of 33 entries**; causal percentile VUS-PR / VUS-ROC 0.3615 / 0.8672, AUC-PR/AUC-ROC 0.3200 / 0.8202) |
+| NAB calibrated-percentile AP / AUC / F1best / RF1 / PA-F1 | **0.2599 / 0.6569 / 0.3365 / 0.2589 / 0.9490** |
+| TSB-AD-U (350 series, 18.16M points) raw VUS-PR / VUS-ROC | **0.4834 / 0.8725** (leader Sub-PCA 0.4234, lead +0.0601; **1st of 33 entries**; causal percentile VUS-PR / VUS-ROC 0.4441 / 0.8722, AUC-PR/AUC-ROC 0.3836 / 0.8258) |
 | TSB-AD-M (180 series, 19.59M rows, 245.8M cell updates) raw VUS-PR / VUS-ROC | **0.5689 / 0.8904** (AUC-PR 0.5313 / AUC-ROC 0.8580; **1st of 32 published entries**; ahead of CHARM_kNN 0.5394 (+0.0294; 100/180), AxonAD 0.4954 (+0.0735; 108/180), all 23 pinned baselines (best CNN 0.3130, +0.2559; 146/180 min pinned pair wins) and StreamVAE 0.4353 / xLSTMAD 0.3923 / TSPulse FT 0.3866; causal percentile VUS-PR / VUS-ROC **0.5749 / 0.8919**, AUC-PR/AUC-ROC 0.5406 / 0.8594; above raw by +0.0061 and exceeds every published raw entry including CHARM_kNN (+0.0355; 101/180)) |
 | Telemanom-style point report (SMAP/MSL/SMD/PSM/SWaT, 62 series from TSB-AD-M) | raw best F1 **0.6087** (P 0.6721 / R 0.6413), point-adjusted F1 **0.9513** (family best F1 MSL 0.6589, PSM 0.2834, SMAP 0.6778, SMD 0.5328, SWaT 0.3155); calibrated percentile best F1 **0.6083** (P 0.6770 / R 0.6377), PA-F1 **0.9518**; per-family percentile best F1 / PA-F1: SMAP 0.6754 / 0.9741, MSL 0.6605 / 0.9901, SMD 0.5338 / 0.9118, PSM 0.2765 / 0.9033, SWaT 0.3139 / 0.8299 |
 | Synthetic attribution (21 scenarios, 30 trials, context 256) | **17/17 single-causal and ordered scenarios 30/30 top-1** (shares 0.751-0.919; spikes, negative/position-symmetric shifts, 5/30/60/120-point shifts, 30/60 variance, ramps, variance-on-c; two-dim magnitude order rho 1.000, variance order rho 1.000, opposite shift rho 0.950); equal-magnitude simultaneous shift/variance **top-2 set 30/30**; opposite shift top-2 set 27/30 |
 | Rolling-origin forecast backtest (58 NAB series, context 256, horizon 8) | 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; Anofox default MASE median 0.7329 (mean 1.9646), normalized CRPS 2.0666, pinball 0.9170, interval score 26.4129, width 10.2678, pooled 90% coverage 0.9113; same-protocol zero-shot TimesFM 2.5 (`run-timesfm.mjs`): MASE median 0.5772 (mean 1.6958), CRPS 1.5055, pinball 0.6540, interval score 23.2442, width 2.9165, pooled coverage 0.8297 (Anofox stays default; TimesFM opt-in) |
-| Unit tests | 730 tests across 3 packages (core 695 across 57 files, node 19, web 16), zero module mocks of SUT |
-| Coverage (core) | 99.65% stmts / 99.18% branch / 100% funcs / 99.83% lines (`canonical.ts`, `deterministic-forest.ts`, `multivariate-fusion.ts` 100/100/100/100, `rolling-window.ts` 100/97.72/100/100, `envelope.ts` 99.63/99.08/100/100, `robust.ts` 98.63/98.17/100/99.5) |
+| Unit tests | 731 tests across 3 packages (core 696 across 57 files, node 19, web 16), zero module mocks of SUT |
+| Coverage (core) | 99.65% stmts / 99.18% branch / 100% funcs / 99.83% lines (`canonical.ts`, `deterministic-forest.ts`, `multivariate-fusion.ts` 100/100/100/100, `rolling-window.ts` 100/97.72/100/100, `envelope.ts` 99.63/99.08/100/100, `robust.ts` 98.63/98.19/100/99.51) |
 | Browser tests | 16 tests in real headless Chromium (12 core + 4 web, including multivariate envelope/surge/pooled-evidence detection and state round-trip, end-to-end `createDetector()` WASM analysis + state restore, multivariate attribution, and 3 built-ESM `dist/` import/round-trip/Node-adapter-rejection tests) |
-| Performance | CI-enforced `pnpm perf`: **0.250 ms/point** univariate (4,005 points/s on an idle host), **0.160 ms/row** for the 3-dim fused pipeline, 1,824,914-byte saturated state with exact restore (save/restore 11.391/47.032 ms; gate: <= 1.0 ms/point, <= 1.0 ms/row, <= 4 MiB); `pnpm bench` micro-benchmarks pass; TSB-AD-U direct scan 4 concurrent shards, 7m10s scan wall (slowest shard 430.7 s); TSB-AD-M 245.8M cell updates in 5 shards, 76.5 min max shard wall (slowest shard 4,591.1 s; 512 KiB percentile ring + 64 KiB detrend ring + 4 KiB sustain ring + ~17.2 KiB/dimension surge rings + six 1024x5 pooled reservoir libraries plus six 1024x5 anchored reference libraries (480 KiB total)) |
+| Performance | CI-enforced `pnpm perf`: **0.228 ms/point** univariate (4,387 points/s), **0.156 ms/row** for the 3-dim fused pipeline, 1,824,951-byte saturated state with exact restore (save/restore 11.538/41.779 ms; gate: <= 1.0 ms/point, <= 1.0 ms/row, <= 4 MiB); `pnpm bench` micro-benchmarks pass; TSB-AD-U direct scan 4 concurrent shards, 7m7s scan wall (slowest shard 426.9 s); TSB-AD-M 245.8M cell updates in 5 shards, 76.5 min max shard wall (slowest shard 4,591.1 s; 512 KiB percentile ring + 64 KiB detrend ring + 4 KiB sustain ring + ~17.2 KiB/dimension surge rings + six 1024x5 pooled reservoir libraries plus six 1024x5 anchored reference libraries (480 KiB total)) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md),

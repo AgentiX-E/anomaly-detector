@@ -78,10 +78,10 @@ detector avoids the multivariate RRCF cost on 18M+ points.
 
 | Metric | Baseline raw score | Previous commit raw (1e-3 floor) | Current raw score (dispersion) | Current percentile |
 |--------|-------------------:|---------------------------------:|-------------------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.3615** |
-| VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8672** |
-| AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.3200** |
-| AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.8202** |
+| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.4441** |
+| VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8722** |
+| AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.3836** |
+| AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.8258** |
 
 `fast_vus` matched official `get_metrics` to floating-point tolerance on all
 verified series (`--verify 3` on both fields). The current raw score ranks
@@ -190,7 +190,21 @@ outputs improve to VUS-PR **0.36150765200939816**, VUS-ROC
 **0.8672186863970924**, AUC-PR **0.3199653571424428**, AUC-ROC
 **0.8201680461699896** (293/350 VUS-PR wins; 18,083,668 of 18,160,361 points
 changed, max absolute delta 0.871963, 15,705,599 up / 2,378,069 down); NAB
-stays at 74.23 / 68.16 / 78.66 (tp 273 / fp 137 at 0.999686).
+stays at 74.23 / 68.16 / 78.66 (tp 273 / fp 137 at 0.999686). The
+iteration-39 power-law tail-preserving bulk grade fade
+(`percentileBulkGradeWeight=0.96`, `percentileBulkTailStart=0.95`,
+`percentileBulkTailEnd=0.99915`, `percentileBulkFadeExponent=0.055`, Section
+4.44 of `docs/BENCHMARK.md`, `fade = ((0.99915 - p) / 0.04915) ^ 0.055` inside
+the fade band) was verified on the full split (`--verify 3`, both fields; shard
+times 426.9 / 393.3 / 304.1 / 355.2 s): all 350 raw score streams remain
+byte-identical (raw VUS-PR **0.4834458786446651**, VUS-ROC
+**0.8725293336001761**, AUC-PR **0.4217886419763232**, AUC-ROC
+**0.8270193176587015**) while percentile outputs improve to VUS-PR
+**0.4441357174039966**, VUS-ROC **0.8721640343253749**, AUC-PR
+**0.383578835972198**, AUC-ROC **0.8257965908945614** (280/350 VUS-PR wins,
+57 down, 13 ties; 18,127,198 of 18,160,361 points changed, max absolute delta
+0.673772, 15,705,858 up / 2,421,340 down); NAB moves to **75.14 / 68.65 /
+79.81** (tp 284 / fp 146 at 0.999683).
 Earlier checkpoints: the shape 0.16 + subspace 0.011 weight recalibration
 (Section 4.13) had lifted raw VUS-PR by +0.00264 (+0.57%) from 0.4622 to
 0.4648, VUS-ROC 0.8644 -> 0.8653, AUC-PR 0.3941 -> 0.3968, AUC-ROC 0.8131

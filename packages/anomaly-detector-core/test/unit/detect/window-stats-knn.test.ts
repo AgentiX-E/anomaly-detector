@@ -406,6 +406,7 @@ describe('detector statsKnn percentile promotion view', () => {
       windowSize: 32,
       minHistory: 1,
       seasonalPeriod: 0,
+      percentileBulkGradeWeight: 0,
       statsKnn: SMALL_CHANNEL,
       statsKnnView: statsKnnView as never,
     })

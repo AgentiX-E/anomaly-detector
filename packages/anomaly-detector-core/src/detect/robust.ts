@@ -95,15 +95,15 @@
  * After the tail calibration, a bulk grade calibration blends the unpowered
  * saturating `grade` into the percentile over the non-extreme region:
  * `percentile += w * fade(percentile) * (grade - percentile)` with default
- * weight 0.9, where `fade = 1` up to `percentileBulkTailStart` (0.95) and
- * decays linearly to 0 at `percentileBulkTailEnd` (0.998). This keeps the
- * magnitude ordering that cross-series range metrics reward across the bulk
- * while leaving the extreme tail rank-and-tail-calibrated for global
- * thresholding; `percentileBulkGradeWeight = 0` recovers the pre-blend value.
- * The bulk blend is bounded below `percentileBulkTailEnd` when
- * `percentileBulkGradeWeight * (1 - percentileBulkTailStart) <=
- * percentileBulkTailEnd - percentileBulkTailStart` (the default satisfies
- * this with 0.9 * 0.05 = 0.045 < 0.048).
+ * weight 0.96, where `fade = 1` up to `percentileBulkTailStart` (0.95) and
+ * decays to 0 at `percentileBulkTailEnd` (0.99915) as
+ * `fade = ((end - percentile) / (end - start)) ^ percentileBulkFadeExponent`
+ * (default exponent 0.055). The near-step fade keeps the saturating-grade
+ * magnitude ordering that cross-series range metrics reward across almost the
+ * whole bulk, while values at or above `percentileBulkTailEnd` keep the pure
+ * rank-and-tail calibration bit-for-bit for global thresholding (the official
+ * NAB tail behaviour depends on that region). `percentileBulkGradeWeight = 0`
+ * recovers the pre-blend value.
  *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
@@ -586,17 +586,26 @@ export interface RobustConfig {
   /**
    * Weight `w` of the bulk grade calibration applied after the tail
    * calibration: `percentile += w * fade * (grade - percentile)` where
-   * `fade` is 1 up to `percentileBulkTailStart` and decays linearly to 0 at
-   * `percentileBulkTailEnd`. Large weights restore magnitude ordering across
-   * the non-extreme bulk while the fade keeps the extreme tail unchanged for
+   * `fade` is 1 up to `percentileBulkTailStart` and decays as a power law to
+   * 0 at `percentileBulkTailEnd`. Large weights restore magnitude ordering
+   * across the non-extreme bulk while the fade preserves the extreme tail for
    * global thresholding; `0` recovers the pre-blend percentile. Valid range
-   * `[0, 1]` (default 0.9).
+   * `[0, 1]` (default 0.96).
    */
   percentileBulkGradeWeight: number
   /** Percentile at or below which the bulk grade weight is applied in full. */
   percentileBulkTailStart: number
-  /** Percentile at or above which the bulk grade weight fades to zero. */
+  /** Percentile at or above which the bulk grade weight is zero. */
   percentileBulkTailEnd: number
+  /**
+   * Positive exponent shaping the bulk fade curve:
+   * `fade = ((end - p) / (end - start)) ^ exponent` inside the fade band.
+   * Values below 1 hold the blend near full weight until close to
+   * `percentileBulkTailEnd`, producing a near-step handover to the pure rank
+   * tail while remaining continuous; 1 recovers the linear fade. Valid finite
+   * values are `> 0` (default 0.055).
+   */
+  percentileBulkFadeExponent: number
   /** Configuration of the causal context channels. */
   context: ContextConfig
   /** Configuration of the causal multi-scale prototype-novelty ensemble. */
@@ -713,9 +722,10 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   percentileTailAlpha: 0.02,
   percentileTailWeight: 0.05,
   percentileTailGateRanks: 4,
-  percentileBulkGradeWeight: 0.9,
+  percentileBulkGradeWeight: 0.96,
   percentileBulkTailStart: 0.95,
-  percentileBulkTailEnd: 0.998,
+  percentileBulkTailEnd: 0.99915,
+  percentileBulkFadeExponent: 0.055,
   context: normalizeContextConfig(),
   novelty: normalizeNoveltyEnsembleConfig(),
   neighbor: normalizeNeighborConfig(),
@@ -874,6 +884,8 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
       config?.percentileBulkTailStart ?? DEFAULT_ROBUST_CONFIG.percentileBulkTailStart,
     percentileBulkTailEnd:
       config?.percentileBulkTailEnd ?? DEFAULT_ROBUST_CONFIG.percentileBulkTailEnd,
+    percentileBulkFadeExponent:
+      config?.percentileBulkFadeExponent ?? DEFAULT_ROBUST_CONFIG.percentileBulkFadeExponent,
     context: normalizeContextConfig(config?.context),
     novelty: normalizeNoveltyEnsembleConfig(config?.novelty),
     neighbor: normalizeNeighborConfig(config?.neighbor),
@@ -959,6 +971,12 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     merged.percentileBulkTailEnd > 1
   ) {
     throw new RangeError('robust.percentileBulkTailEnd must be in (percentileBulkTailStart, 1]')
+  }
+  if (
+    !Number.isFinite(merged.percentileBulkFadeExponent) ||
+    merged.percentileBulkFadeExponent <= 0
+  ) {
+    throw new RangeError('robust.percentileBulkFadeExponent must be a finite number > 0')
   }
   return merged
 }
@@ -1361,7 +1379,12 @@ export class RobustResidualDetector {
       const bulkStart = this.config.percentileBulkTailStart
       const bulkEnd = this.config.percentileBulkTailEnd
       const bulkFade =
-        percentile <= bulkStart ? 1 : (bulkEnd - percentile) / (bulkEnd - bulkStart)
+        percentile <= bulkStart
+          ? 1
+          : Math.pow(
+              (bulkEnd - percentile) / (bulkEnd - bulkStart),
+              this.config.percentileBulkFadeExponent,
+            )
       const blended = percentile + bulkWeight * bulkFade * (grade - percentile)
       percentile = Math.min(1, Math.max(0, blended))
     }

@@ -424,17 +424,21 @@ core/src/
      `|xi| < 1e-9` exponential limit) comes from at least 8 excesses;
      `percentileTailGateRanks` is a non-negative integer (default `4`, `0`
      disables the gate). Below that tail the rank plateau is then blended
-     towards the saturating grade with a tail-preserving fade:
+     towards the saturating grade with a power-law tail-preserving fade:
      `percentile = percentile + w_bulk * fade * (grade - percentile)` where
-     `w_bulk = percentileBulkGradeWeight` (default `0.9`, validated in
+     `w_bulk = percentileBulkGradeWeight` (default `0.96`, validated in
      `[0, 1]`; `0` recovers the tail-only calibration), `fade = 1` for
      `percentile <= percentileBulkTailStart` (default `0.95`, validated in
-     `[0, 1)`) and linearly decays to `0` at `percentileBulkTailEnd` (default
-     `0.998`, validated in `(percentileBulkTailStart, 1]`), with the result
-     clamped to `[0, 1]`. At the defaults the plateau tops out at
-     `0.95 + 0.9 * 0.05 = 0.995 < 0.998`, so the extreme-tail threshold ordering
-     above `0.998` stays bit-identical while cross-series magnitude resolution
-     is restored in the bulk. `score` and `grade` are never modified.
+     `[0, 1)`) and `fade = ((percentileBulkTailEnd - percentile) /
+     (percentileBulkTailEnd - percentileBulkTailStart)) ^
+     percentileBulkFadeExponent` for larger percentiles
+     (`percentileBulkFadeExponent`: default `0.055`, validated finite `> 0`),
+     decaying to `0` at `percentileBulkTailEnd` (default `0.99915`, validated in
+     `(percentileBulkTailStart, 1]`), with the result clamped to `[0, 1]`.
+     The extreme-tail threshold ordering at or above `percentileBulkTailEnd`
+     stays bit-identical while cross-series magnitude resolution is restored
+     in the bulk; `percentileBulkFadeExponent = 1` recovers the earlier linear
+     fade. `score` and `grade` are never modified.
 3. **Adaptive threshold** on `grade`: `max(0.5, quantile(1 - anomalyRate))`
    of recent grade history (0.8 during cold start).
 
@@ -536,7 +540,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 730 tests across 3 packages (core 695 across 57 files, node 19, web 16),
+- **Unit**: 731 tests across 3 packages (core 696 across 57 files, node 19, web 16),
   no module mocking of the code under test (DI seams only); README examples
   and synthetic attribution are executable tests; `test/unit/perf.test.ts`
   pins throughput budgets and bounded state growth
@@ -552,10 +556,10 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   (`canonical.ts`, `deterministic-forest.ts`, `rolling-window.ts`,
   `anchored-window-stats-knn.ts`, `pooled-window-stats-knn.ts`,
   `dispersion.ts`, `surge.ts`, `multivariate-fusion.ts` all 100 / 100 / 100 /
-  100; `envelope.ts` 99.63 / 99.08 / 100 / 100, `robust.ts` 98.63 / 98.17 /
-  100 / 99.5); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 /
+  100; `envelope.ts` 99.63 / 99.08 / 100 / 100, `robust.ts` 98.63 / 98.19 /
+  100 / 99.51); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 /
   100 (gate: >=95% per dimension per package)
-- **Benchmark**: NAB harness in `benchmarks/nab/` (74.23 / 68.16 / 78.66),
+- **Benchmark**: NAB harness in `benchmarks/nab/` (75.14 / 68.65 / 79.81),
   synthetic attribution harness in `benchmarks/attribution/` (21 scenarios,
   30 trials: 17 single-causal/ordered scenarios 30/30 with shares
   0.751-0.919, equal-magnitude simultaneous top-2 sets 30/30,
@@ -564,14 +568,14 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   0.7329, CRPS 2.0666, pooled coverage 0.9113; same-protocol zero-shot
   TimesFM 2.5 comparison MASE median 0.5772 / CRPS 1.5055 / width 2.9165
   but pooled coverage 0.8297, so Anofox remains default and TimesFM opt-in),
-  performance/state-size contract in `benchmarks/perf/` (0.250 ms/point
-  univariate idle, 0.160 ms/row for the 3-dim fused
-  pipeline, 1,824,914-byte saturated
+  performance/state-size contract in `benchmarks/perf/` (0.228 ms/point
+  univariate, 0.156 ms/row for the 3-dim fused
+  pipeline, 1,824,951-byte saturated
   state with exact restore) with Vitest micro-benchmarks in
   `packages/anomaly-detector-core/bench/`,
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
-  0.8725, rank 1/33; calibrated percentile VUS-PR 0.3615 / VUS-ROC 0.8672,
-  AUC-PR 0.3200, AUC-ROC 0.8202) and TSB-AD-M
+  0.8725, rank 1/33; calibrated percentile VUS-PR 0.4441 / VUS-ROC 0.8722,
+  AUC-PR 0.3836, AUC-ROC 0.8258) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
   19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5689 / VUS-ROC
   0.8904, causal percentile VUS-PR 0.5749 / VUS-ROC 0.8919; rank 1/32;

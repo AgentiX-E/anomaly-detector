@@ -28,13 +28,15 @@ First public release.
   (`percentileTailAlpha` default `0.02` in `(0, 0.5)`,
   `percentileTailWeight` default `0.05` in `[0, 1]`, `0` disables; method of
   moments on strictly past window excesses). Below the tail the rank plateau
-  is blended towards the saturating grade with a tail-preserving fade:
-  `RobustConfig.percentileBulkGradeWeight` (default `0.9`, validated in
+  is blended towards the saturating grade with a power-law tail-preserving
+  fade: `RobustConfig.percentileBulkGradeWeight` (default `0.96`, validated in
   `[0, 1]`; `0` disables), `percentileBulkTailStart` (default `0.95`, validated
-  in `[0, 1)`) and `percentileBulkTailEnd` (default `0.998`, validated in
-  `(start, 1]`), full strength up to `start` and linearly fading to zero at
-  `end` so the extreme tail is unchanged. None of these calibrations change
-  `score` or `grade`.
+  in `[0, 1)`), `percentileBulkTailEnd` (default `0.99915`, validated in
+  `(start, 1]`) and `percentileBulkFadeExponent` (default `0.055`, validated
+  finite and `> 0`), full strength up to `start` and
+  `((end - p) / (end - start)) ^ exponent` fading to zero at `end` so the
+  extreme tail is unchanged. None of these calibrations change `score` or
+  `grade`.
 - Causal multivariate path: per-dimension reliability weighting, configurable
   dimension-score fusion (`MultivariateFusionConfig.maxWeight`, default 0.35,
   i.e. `0.35 * max + 0.65 * mean`; validated by
@@ -103,10 +105,10 @@ First public release.
   `BrowserAnofoxForecaster`; CJS output uses tsup shims for `import.meta.url`;
   `pnpm verify:packages` runtime-imports every ESM and CJS entry point, and
   real-Chromium tests cover 12 core tests including 3 built-ESM `dist/` tests.
-- Benchmarks: NAB Standard 74.23 (Low FP 68.16, Low FN 78.66; calibrated
-  self-metrics AP 0.2416, AUC 0.6515, F1best 0.3253, RF1 0.2398, PA-F1
-  0.9489), TSB-AD-U raw VUS-PR 0.4834 (1st of 33 published entries; calibrated
-  percentile VUS-PR 0.3615, VUS-ROC 0.8672, AUC-PR 0.3200, AUC-ROC 0.8202),
+- Benchmarks: NAB Standard 75.14 (Low FP 68.65, Low FN 79.81; calibrated
+  self-metrics AP 0.2599, AUC 0.6569, F1best 0.3365, RF1 0.2589, PA-F1
+  0.9490), TSB-AD-U raw VUS-PR 0.4834 (1st of 33 published entries; calibrated
+  percentile VUS-PR 0.4441, VUS-ROC 0.8722, AUC-PR 0.3836, AUC-ROC 0.8258),
   TSB-AD-M raw VUS-PR 0.5689 (1st of 32 published
   entries; causal percentile 0.5749 (above raw by +0.0061); raw lead over CHARM_kNN +0.0294 with
   100/180 pair wins, telemanom raw best F1 0.6087 / PA-F1 0.9513 and
@@ -117,8 +119,8 @@ First public release.
   interval dispersion guard).
   See the repository `docs/BENCHMARK.md` for full tables.
 - Performance contract: `pnpm perf` (`benchmarks/perf/run.mjs`) enforces
-  univariate <= 1.0 ms/point (measured 0.250 ms/point), 3-dimension
-  multivariate <= 1.0 ms/row (0.160 ms/row) and saturated persisted state
-  <= 4 MiB (1,824,914 bytes) with exact restore; `pnpm bench` runs the
+  univariate <= 1.0 ms/point (measured 0.228 ms/point), 3-dimension
+  multivariate <= 1.0 ms/row (0.156 ms/row) and saturated persisted state
+  <= 4 MiB (1,824,951 bytes) with exact restore; `pnpm bench` runs the
   Vitest benchmark suite in `bench/detect.bench.ts`; CI runs a dedicated
   `performance` job.
