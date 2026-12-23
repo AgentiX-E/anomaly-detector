@@ -367,6 +367,12 @@ export interface DetectorConfig {
         percentileGradeWeight?: number
         /** Positive exponent applied to the saturating grade before blending into the percentile (default 0.25). */
         percentileGradeExponent?: number
+        /** Upper-tail fraction for the causal peaks-over-threshold calibration of the percentile, in (0, 0.5) (default 0.02). */
+        percentileTailAlpha?: number
+        /** Blend weight of the causal tail-calibrated percentile in [0, 1] (default 0.05; 0 disables). */
+        percentileTailWeight?: number
+        /** Top calibration-window order statistics eligible for tail recalibration (non-negative integer, default 4; 0 disables the gate). */
+        percentileTailGateRanks?: number
         weights?: {
           point?: number
           seasonal?: number

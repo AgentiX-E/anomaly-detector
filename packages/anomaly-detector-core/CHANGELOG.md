@@ -21,6 +21,13 @@ First public release.
   `0.25`, validated finite and `> 0`) and `RobustConfig.percentileGradeWeight`
   (default `0.02`, validated in `[0, 1]`; `0` recovers pure rank calibration,
   exponent `1` recovers the linear blend) without changing `score` or
+  `grade`. In the extreme rank tail (top `percentileTailGateRanks`, default
+  `4`, order statistics of the calibration window; validated non-negative
+  integer, `0` disables the gate) the percentile is further recalibrated by a
+  causal peaks-over-threshold generalized Pareto tail model
+  (`percentileTailAlpha` default `0.02` in `(0, 0.5)`,
+  `percentileTailWeight` default `0.05` in `[0, 1]`, `0` disables; method of
+  moments on strictly past window excesses), also without changing `score` or
   `grade`.
 - Causal multivariate path: per-dimension reliability weighting, configurable
   dimension-score fusion (`MultivariateFusionConfig.maxWeight`, default 0.35,
@@ -90,8 +97,8 @@ First public release.
   `BrowserAnofoxForecaster`; CJS output uses tsup shims for `import.meta.url`;
   `pnpm verify:packages` runtime-imports every ESM and CJS entry point, and
   real-Chromium tests cover 12 core tests including 3 built-ESM `dist/` tests.
-- Benchmarks: NAB Standard 73.82 (Low FP 67.32, Low FN 78.38), TSB-AD-U raw VUS-PR 0.4834 (1st of 33
-  published entries; calibrated percentile VUS-PR 0.3139), TSB-AD-M raw VUS-PR 0.5689 (1st of 32 published
+- Benchmarks: NAB Standard 74.23 (Low FP 68.16, Low FN 78.66), TSB-AD-U raw VUS-PR 0.4834 (1st of 33
+  published entries; calibrated percentile VUS-PR 0.3142), TSB-AD-M raw VUS-PR 0.5689 (1st of 32 published
   entries; causal percentile 0.5749 (above raw by +0.0061); raw lead over CHARM_kNN +0.0294 with
   100/180 pair wins, telemanom raw best F1 0.6087 / PA-F1 0.9513 and
   percentile best F1 0.6083), synthetic attribution benchmark
@@ -101,8 +108,8 @@ First public release.
   interval dispersion guard).
   See the repository `docs/BENCHMARK.md` for full tables.
 - Performance contract: `pnpm perf` (`benchmarks/perf/run.mjs`) enforces
-  univariate <= 1.0 ms/point (measured 0.223 ms/point), 3-dimension
-  multivariate <= 1.0 ms/row (0.155 ms/row) and saturated persisted state
-  <= 4 MiB (1,824,736 bytes) with exact restore; `pnpm bench` runs the
+  univariate <= 1.0 ms/point (measured 0.228 ms/point), 3-dimension
+  multivariate <= 1.0 ms/row (0.153 ms/row) and saturated persisted state
+  <= 4 MiB (1,824,821 bytes) with exact restore; `pnpm bench` runs the
   Vitest benchmark suite in `bench/detect.bench.ts`; CI runs a dedicated
   `performance` job.

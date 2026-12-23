@@ -120,6 +120,27 @@ export class RollingWindow {
     return Math.max(scale, ROBUST_SCALE_FLOOR_RATIO * Math.max(1, center))
   }
 
+  /**
+   * Moments of the values strictly above `threshold` in the window, using the
+   * population variance (divisor = count). Used by the causal peaks-over-
+   * threshold tail calibration of the reported percentile. Returns zeros for
+   * an empty excess set.
+   */
+  excessMomentsAbove(threshold: number): { count: number; mean: number; variance: number } {
+    const start = this.upperBound(threshold)
+    const count = this.count - start
+    if (count <= 0) return { count: 0, mean: 0, variance: 0 }
+    let sum = 0
+    for (let i = start; i < this.count; i++) sum += this.sorted[i]! - threshold
+    const mean = sum / count
+    let squared = 0
+    for (let i = start; i < this.count; i++) {
+      const delta = this.sorted[i]! - threshold - mean
+      squared += delta * delta
+    }
+    return { count, mean, variance: squared / count }
+  }
+
   values(): number[] {
     const out: number[] = []
     for (let i = 0; i < this.count; i++) {

@@ -238,7 +238,14 @@ validated finite and `> 0`) blend a concave power of the saturating grade into
 the reported percentile
 (`percentile = (1 - w) * percentile + w * pow(grade, exponent)`); `0` weight
 recovers pure rank calibration, exponent `1` recovers the linear blend and the
-weight does not change `score` or `grade`.
+weight does not change `score` or `grade`. In the extreme rank tail (top
+`percentileTailGateRanks` calibration-window order statistics, default `4`;
+validated non-negative integer, `0` disables the gate) the percentile is
+further recalibrated by a causal peaks-over-threshold generalized Pareto fit
+of strictly past window excesses above the `1 - percentileTailAlpha` quantile
+(`percentileTailAlpha` default `0.02`, validated in `(0, 0.5)`) blended with
+`percentileTailWeight` (default `0.05`, validated in `[0, 1]`; `0` disables);
+this tail calibration also leaves `score` and `grade` unchanged.
 
 ### Visualization Output
 

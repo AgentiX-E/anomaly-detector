@@ -80,6 +80,18 @@
  * calibration while breaking rank ties with the continuous score's magnitude
  * ordering (`exponent = 1` recovers the plain linear grade blend).
  *
+ * In the extreme rank tail the percentile is further recalibrated by a causal
+ * peaks-over-threshold model: above the `1 - percentileTailAlpha` quantile of
+ * the strictly past calibration window, excesses `score - threshold` are fit
+ * with a method-of-moments generalized Pareto distribution (shape clipped to
+ * `[-0.5, 0.45]`) to produce a smooth tail percentile that is blended with
+ * weight `percentileTailWeight` (default 0.05). The blend is gated to the top
+ * `percentileTailGateRanks` (default 4) order statistics of the calibration
+ * window, where empirical rank calibration saturates; outside that extreme
+ * tail the rank percentile and all other ranking evidence are untouched.
+ * `percentileTailWeight = 0` recovers the pre-calibration percentile and the
+ * continuous `score` and `grade` are never modified.
+ *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
  * and eviction are O(W) memory moves with W bounded by windowSize.
@@ -533,6 +545,31 @@ export interface RobustConfig {
    * saturated tail; 1 recovers the linear grade blend.
    */
   percentileGradeExponent: number
+  /**
+   * Upper-tail fraction (POT threshold quantile `1 - alpha`) of the causal
+   * calibration window used to fit the magnitude-aware tail calibration that
+   * is blended into the reported percentile. Valid range `(0, 0.5)`.
+   */
+  percentileTailAlpha: number
+  /**
+   * Blend weight of the causal peaks-over-threshold tail percentile in
+   * `[0, 1]` (default 0.05). For points strictly above the `1 - alpha`
+   * quantile of the past calibration window, the reported percentile becomes
+   * `(1 - w) * percentile + w * tailPercentile` where the tail percentile
+   * comes from a generalized Pareto fit (method of moments, clipped shape) of
+   * prior-window excesses. `0` recovers the pre-calibration percentile.
+   */
+  percentileTailWeight: number
+  /**
+   * Number of top calibration-window order statistics in which the
+   * peaks-over-threshold tail calibration is allowed to override the rank
+   * percentile. The gate `percentile >= 1 - ranks / calibrationWindow`
+   * restricts
+   * recalibration to the extreme rank tail where the empirical percentile
+   * saturates and its ordering is least reliable; values `<= 0` disable the
+   * gate. Valid values are non-negative integers (default 4).
+   */
+  percentileTailGateRanks: number
   /** Configuration of the causal context channels. */
   context: ContextConfig
   /** Configuration of the causal multi-scale prototype-novelty ensemble. */
@@ -646,6 +683,9 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   calibrationWindow: 8192,
   percentileGradeWeight: 0.02,
   percentileGradeExponent: 0.25,
+  percentileTailAlpha: 0.02,
+  percentileTailWeight: 0.05,
+  percentileTailGateRanks: 4,
   context: normalizeContextConfig(),
   novelty: normalizeNoveltyEnsembleConfig(),
   neighbor: normalizeNeighborConfig(),
@@ -792,6 +832,12 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
       config?.percentileGradeWeight ?? DEFAULT_ROBUST_CONFIG.percentileGradeWeight,
     percentileGradeExponent:
       config?.percentileGradeExponent ?? DEFAULT_ROBUST_CONFIG.percentileGradeExponent,
+    percentileTailAlpha:
+      config?.percentileTailAlpha ?? DEFAULT_ROBUST_CONFIG.percentileTailAlpha,
+    percentileTailWeight:
+      config?.percentileTailWeight ?? DEFAULT_ROBUST_CONFIG.percentileTailWeight,
+    percentileTailGateRanks:
+      config?.percentileTailGateRanks ?? DEFAULT_ROBUST_CONFIG.percentileTailGateRanks,
     context: normalizeContextConfig(config?.context),
     novelty: normalizeNoveltyEnsembleConfig(config?.novelty),
     neighbor: normalizeNeighborConfig(config?.neighbor),
@@ -839,6 +885,23 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
   }
   if (!Number.isFinite(merged.percentileGradeExponent) || merged.percentileGradeExponent <= 0) {
     throw new RangeError('robust.percentileGradeExponent must be a finite number > 0')
+  }
+  if (
+    !Number.isFinite(merged.percentileTailAlpha) ||
+    merged.percentileTailAlpha <= 0 ||
+    merged.percentileTailAlpha >= 0.5
+  ) {
+    throw new RangeError('robust.percentileTailAlpha must be in (0, 0.5)')
+  }
+  if (
+    !Number.isFinite(merged.percentileTailWeight) ||
+    merged.percentileTailWeight < 0 ||
+    merged.percentileTailWeight > 1
+  ) {
+    throw new RangeError('robust.percentileTailWeight must be in [0, 1]')
+  }
+  if (!Number.isInteger(merged.percentileTailGateRanks) || merged.percentileTailGateRanks < 0) {
+    throw new RangeError('robust.percentileTailGateRanks must be a non-negative integer')
   }
   return merged
 }
@@ -1138,6 +1201,19 @@ export class RobustResidualDetector {
       (1 - arView.margin * quality) * sustained + arView.scale * quality * arLog,
     )
     const grade = gradeFromScore(score)
+    // Peaks-over-threshold tail model fitted on strictly past scores (the
+    // calibration window before pushing the current score). Only computed
+    // when the current score exceeds the causal `1 - alpha` quantile.
+    const tailAlpha = this.config.percentileTailAlpha
+    const tailWeight = this.config.percentileTailWeight
+    let tailThreshold = 0
+    let tailExcess: { count: number; mean: number; variance: number } | null = null
+    if (tailWeight > 0 && this.calibrationWindow.size >= 256) {
+      tailThreshold = this.calibrationWindow.quantile(1 - tailAlpha)
+      if (score > tailThreshold) {
+        tailExcess = this.calibrationWindow.excessMomentsAbove(tailThreshold)
+      }
+    }
     this.calibrationWindow.push(score)
     const rank = this.calibrationWindow.rankPercentile(score)
     // Break ties inside the same percentile bucket (e.g. consecutive new
@@ -1185,6 +1261,40 @@ export class RobustResidualDetector {
     const percentileWeight = this.config.percentileGradeWeight
     const percentileGrade = Math.pow(grade, this.config.percentileGradeExponent)
     percentile = percentile * (1 - percentileWeight) + percentileGrade * percentileWeight
+    // Magnitude-aware tail calibration: a generalized Pareto fit (method of
+    // moments, clipped shape) of prior-window excesses above the causal
+    // `1 - alpha` quantile resolves the saturated top of the rank scale with
+    // a smooth tail probability that is comparable across series lengths.
+    const tailGateRanks = this.config.percentileTailGateRanks
+    const tailGate =
+      tailGateRanks > 0
+        ? 1 - tailGateRanks / Math.max(1, this.config.calibrationWindow)
+        : 0
+    if (tailExcess !== null && tailExcess.count >= 8 && percentile >= tailGate) {
+      const excessMean = tailExcess.mean
+      const excessVariance = tailExcess.variance
+      let xi =
+        Number.isFinite(excessVariance) && excessVariance > 0
+          ? (1 - (excessMean * excessMean) / excessVariance) / 2
+          : 0
+      if (!Number.isFinite(xi)) xi = 0
+      xi = Math.min(0.45, Math.max(-0.5, xi))
+      let sigma = xi !== 0 ? excessMean * (1 - xi) : excessMean
+      if (!(sigma > 0) || !Number.isFinite(sigma)) {
+        sigma = Math.max(excessMean, 1e-12)
+      }
+      const z = (score - tailThreshold) / sigma
+      let tailProbability: number
+      if (Math.abs(xi) < 1e-9) {
+        tailProbability = tailAlpha * Math.exp(-z)
+      } else {
+        const base = 1 + xi * z
+        tailProbability =
+          base <= 1e-12 ? 1e-12 : tailAlpha * Math.pow(base, -1 / xi)
+      }
+      const tailPercentile = Math.min(1, Math.max(0, 1 - tailProbability))
+      percentile = percentile * (1 - tailWeight) + tailPercentile * tailWeight
+    }
     return {
       score,
       grade,

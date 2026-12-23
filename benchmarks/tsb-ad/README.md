@@ -78,7 +78,7 @@ detector avoids the multivariate RRCF cost on 18M+ points.
 
 | Metric | Baseline raw score | Previous commit raw (1e-3 floor) | Current raw score (dispersion) | Current percentile |
 |--------|-------------------:|---------------------------------:|-------------------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.3139** |
+| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.3142** |
 | VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8483** |
 | AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.2759** |
 | AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.8005** |
@@ -166,6 +166,18 @@ was then verified on the full split (`--verify 3`, both fields; shard times
 outputs improve to VUS-PR **0.31390004946382344**, VUS-ROC
 **0.8482591404838861**, AUC-PR **0.27585029733907623**, AUC-ROC
 **0.8004786753729124**; NAB moves to 73.82 / 67.32 / 78.38 (tp 296 / fp 148 at
+0.999686). The iteration-37 causal peaks-over-threshold tail calibration
+(`percentileTailAlpha=0.02`, `percentileTailWeight=0.05`,
+`percentileTailGateRanks=4`, Section 4.42 of `docs/BENCHMARK.md`, gated to
+the top 4 calibration-window order statistics) was verified on the full split
+(`--verify 3`, both fields; shard times 435.2 / 356.2 / 318.0 / 368.6 s): all
+350 raw score streams remain byte-identical (raw VUS-PR
+**0.4834458786446651**, VUS-ROC **0.8725293336001761**, AUC-PR
+**0.4217886419763232**, AUC-ROC **0.8270193176587015**) while percentile
+outputs improve to VUS-PR **0.31415153068026985**, VUS-ROC
+**0.8482621595473535**, AUC-PR **0.2758705626892179**, AUC-ROC
+**0.8004804495124354** (16,682 of 18,160,361 points changed, max absolute
+delta 0.000989733); NAB moves to 74.23 / 68.16 / 78.66 (tp 273 / fp 137 at
 0.999686).
 Earlier checkpoints: the shape 0.16 + subspace 0.011 weight recalibration
 (Section 4.13) had lifted raw VUS-PR by +0.00264 (+0.57%) from 0.4622 to

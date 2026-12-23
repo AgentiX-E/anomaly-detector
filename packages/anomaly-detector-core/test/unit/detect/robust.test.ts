@@ -539,3 +539,188 @@ describe('RobustResidualDetector — additional branches', () => {
     expect(minimal.getState().period).toBe(0)
   })
 })
+
+describe('RollingWindow.excessMomentsAbove', () => {
+  it('returns zero moments for empty windows and empty excess sets', () => {
+    const empty = new RollingWindow(8)
+    expect(empty.excessMomentsAbove(1)).toEqual({ count: 0, mean: 0, variance: 0 })
+    const window = new RollingWindow(8)
+    for (const value of [1, 2, 2, 4, 10]) window.push(value)
+    expect(window.excessMomentsAbove(10)).toEqual({ count: 0, mean: 0, variance: 0 })
+    expect(window.excessMomentsAbove(100)).toEqual({ count: 0, mean: 0, variance: 0 })
+  })
+
+  it('computes population moments of values strictly above the threshold', () => {
+    const window = new RollingWindow(8)
+    for (const value of [1, 2, 2, 4, 10]) window.push(value)
+    const moments = window.excessMomentsAbove(2)
+    expect(moments.count).toBe(2)
+    expect(moments.mean).toBeCloseTo(5, 12)
+    expect(moments.variance).toBeCloseTo(9, 12)
+    // Ties equal to the threshold produce no excess; eviction updates moments.
+    window.push(6)
+    window.push(8)
+    window.push(12)
+    const shrunk = window.excessMomentsAbove(2)
+    expect(shrunk.count).toBe(5)
+    expect(shrunk.mean).toBeCloseTo(6, 12)
+    expect(shrunk.variance).toBeCloseTo(8, 12)
+  })
+
+  it('matches brute-force excess moments across random windows', () => {
+    let seed = 123456789
+    const random = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648
+      return seed / 2147483648
+    }
+    const window = new RollingWindow(32)
+    const values: number[] = []
+    for (let i = 0; i < 200; i++) {
+      const value = Math.round(random() * 50) / 2
+      window.push(value)
+      values.push(value)
+      if (values.length > 32) values.shift()
+      const threshold = Math.round(random() * 40) / 2
+      const excesses = values.filter((v) => v > threshold).map((v) => v - threshold)
+      const moments = window.excessMomentsAbove(threshold)
+      expect(moments.count).toBe(excesses.length)
+      if (excesses.length > 0) {
+        const mean = excesses.reduce((a, b) => a + b, 0) / excesses.length
+        const variance =
+          excesses.reduce((a, v) => a + (v - mean) * (v - mean), 0) / excesses.length
+        expect(moments.mean).toBeCloseTo(mean, 10)
+        expect(moments.variance).toBeCloseTo(variance, 10)
+      }
+    }
+  })
+})
+
+describe('RobustResidualDetector tail calibration of the reported percentile', () => {
+  const base = {
+    windowSize: 32,
+    minHistory: 4,
+    seasonalPeriod: 0,
+    calibrationWindow: 512,
+  }
+  const stream = (count: number) =>
+    Array.from({ length: count }, (_, i) => (i % 37 === 0 ? 80 + (i % 13) : 10 + (i % 3)))
+
+  it('exposes defaults and validates the tail calibration parameters', () => {
+    const config = new RobustResidualDetector(base).getState().config
+    expect(config.percentileTailAlpha).toBe(0.02)
+    expect(config.percentileTailWeight).toBe(0.05)
+    expect(config.percentileTailGateRanks).toBe(4)
+    for (const weight of [-0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new RobustResidualDetector({ percentileTailWeight: weight })).toThrow(
+        'robust.percentileTailWeight must be in [0, 1]',
+      )
+    }
+    for (const alpha of [0, -0.1, 0.5, 0.75, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new RobustResidualDetector({ percentileTailAlpha: alpha })).toThrow(
+        'robust.percentileTailAlpha must be in (0, 0.5)',
+      )
+    }
+    for (const ranks of [-1, 0.5, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new RobustResidualDetector({ percentileTailGateRanks: ranks })).toThrow(
+        'robust.percentileTailGateRanks must be a non-negative integer',
+      )
+    }
+  })
+
+  it('mixes the tail percentile linearly in the weight without changing score or grade', () => {
+    const off = new RobustResidualDetector({ ...base, percentileTailWeight: 0 })
+    const half = new RobustResidualDetector({ ...base, percentileTailWeight: 0.5 })
+    const full = new RobustResidualDetector({ ...base, percentileTailWeight: 1 })
+    let changed = 0
+    for (const [index, value] of stream(700).entries()) {
+      const a = off.update(value, index)
+      const b = half.update(value, index)
+      const c = full.update(value, index)
+      expect(b.score).toBe(a.score)
+      expect(c.score).toBe(a.score)
+      expect(b.grade).toBe(a.grade)
+      expect(c.grade).toBe(a.grade)
+      expect(b.percentile).toBeCloseTo(0.5 * a.percentile + 0.5 * c.percentile, 12)
+      expect(c.percentile).toBeGreaterThanOrEqual(0)
+      expect(c.percentile).toBeLessThanOrEqual(1)
+      if (Math.abs(c.percentile - a.percentile) > 1e-12) changed += 1
+    }
+    expect(changed).toBeGreaterThan(0)
+  })
+
+  it('leaves the percentile untouched until enough past history exists', () => {
+    const off = new RobustResidualDetector({ ...base, percentileTailWeight: 0 })
+    const on = new RobustResidualDetector({ ...base, percentileTailWeight: 1 })
+    const values = stream(700)
+    for (let i = 0; i < 255; i++) {
+      const a = off.update(values[i]!, i)
+      const b = on.update(values[i]!, i)
+      expect(b.percentile).toBe(a.percentile)
+    }
+    let differs = false
+    for (let i = 255; i < values.length; i++) {
+      const a = off.update(values[i]!, i)
+      const b = on.update(values[i]!, i)
+      if (Math.abs(a.percentile - b.percentile) > 1e-12) differs = true
+    }
+    expect(differs).toBe(true)
+  })
+
+  it('gates tail recalibration to the top calibration-window order statistics', () => {
+    const off = new RobustResidualDetector({ ...base, percentileTailWeight: 0 })
+    const gated = new RobustResidualDetector({ ...base, percentileTailWeight: 1 })
+    const ungated = new RobustResidualDetector({
+      ...base,
+      percentileTailWeight: 1,
+      percentileTailGateRanks: 0,
+    })
+    let gatedChanges = 0
+    let ungatedChanges = 0
+    for (const [index, value] of stream(900).entries()) {
+      const a = off.update(value, index)
+      const b = gated.update(value, index)
+      const c = ungated.update(value, index)
+      const gate = 1 - 4 / base.calibrationWindow
+      if (Math.abs(b.percentile - a.percentile) > 1e-12) {
+        gatedChanges += 1
+        expect(a.percentile).toBeGreaterThanOrEqual(gate)
+      }
+      if (Math.abs(c.percentile - a.percentile) > 1e-12) ungatedChanges += 1
+      if (a.percentile < gate) expect(b.percentile).toBe(a.percentile)
+    }
+    expect(gatedChanges).toBeGreaterThan(0)
+    expect(ungatedChanges).toBeGreaterThan(gatedChanges)
+  })
+
+  it('persists and restores the tail calibration configuration and outputs', () => {
+    const config = { ...base, percentileTailAlpha: 0.05, percentileTailWeight: 0.1, percentileTailGateRanks: 2 }
+    const original = new RobustResidualDetector(config)
+    const values = stream(640)
+    for (let i = 0; i < 500; i++) original.update(values[i]!, i)
+    const state = original.getState()
+    expect(state.config.percentileTailAlpha).toBe(0.05)
+    expect(state.config.percentileTailWeight).toBe(0.1)
+    expect(state.config.percentileTailGateRanks).toBe(2)
+    const restored = new RobustResidualDetector(base)
+    restored.setState(state)
+    expect(restored.getState().config.percentileTailAlpha).toBe(0.05)
+    expect(restored.getState().config.percentileTailWeight).toBe(0.1)
+    expect(restored.getState().config.percentileTailGateRanks).toBe(2)
+    for (let i = 500; i < values.length; i++) {
+      const a = original.update(values[i]!, i)
+      const b = restored.update(values[i]!, i)
+      expect(b.score).toBe(a.score)
+      expect(b.percentile).toBeCloseTo(a.percentile, 12)
+    }
+    // Legacy snapshots normalize the new fields to their defaults.
+    const legacyState = JSON.parse(JSON.stringify(state)) as Record<string, never>
+    delete legacyState.config.percentileTailAlpha
+    delete legacyState.config.percentileTailWeight
+    delete legacyState.config.percentileTailGateRanks
+    const legacy = new RobustResidualDetector(base)
+    legacy.setState(legacyState as never)
+    expect(legacy.getState().config.percentileTailAlpha).toBe(0.02)
+    expect(legacy.getState().config.percentileTailWeight).toBe(0.05)
+    expect(legacy.getState().config.percentileTailGateRanks).toBe(4)
+  })
+})
