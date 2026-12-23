@@ -38,8 +38,12 @@ First public release.
   percentile 0 along `percentileBulkRampExponent` (default `4`, validated
   finite and `> 0`) to the bulk weight at the start, and
   `((end - p) / (end - start)) ^ exponent` fading to zero at `end` so the
-  extreme tail is unchanged. None of these calibrations change `score` or
-  `grade`.
+  extreme tail is unchanged. Between `end` and the POT tail gate
+  `1 - percentileTailGateRanks / calibrationWindow` a one-sided handover
+  bridge (`percentileBulkBridgeWeight`, default `0.55`, validated in
+  `[0, 1]`; `0` disables) pulls rank-inflated percentiles toward the grade
+  ordering only when `grade < percentile`, without ever lifting a value into
+  the gate. None of these calibrations change `score` or `grade`.
 - Causal multivariate path: per-dimension reliability weighting, configurable
   dimension-score fusion (`MultivariateFusionConfig.maxWeight`, default 0.35,
   i.e. `0.35 * max + 0.65 * mean`; validated by

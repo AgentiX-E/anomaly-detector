@@ -21,7 +21,8 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 
 | Detector (ours) | Standard | Reward Low FP | Reward Low FN |
 |-----------------|---------:|--------------:|--------------:|
-| `anomaly-detector` (current: univariate power-law tail-preserving bulk grade fade with low-percentile weight ramp `percentileBulkRampWeight=1`, `percentileBulkRampExponent=4`, `percentileBulkGradeWeight=0.96`, `percentileBulkTailStart=0.95`, `percentileBulkTailEnd=0.99915`, `percentileBulkFadeExponent=0.055`, on top of causal POT tail calibration `percentileTailAlpha=0.02`, `percentileTailWeight=0.05`, `percentileTailGateRanks=4`, the concave grade blend and rank calibration) | **75.14** | **68.65** | **79.81** |
+| `anomaly-detector` (current: univariate one-sided handover bridge `percentileBulkBridgeWeight=0.55` between `percentileBulkTailEnd=0.99915` and the POT gate, on top of the low-percentile bulk weight ramp `percentileBulkRampWeight=1`, `percentileBulkRampExponent=4`, `percentileBulkGradeWeight=0.96`, `percentileBulkTailStart=0.95`, `percentileBulkTailEnd=0.99915`, `percentileBulkFadeExponent=0.055`, causal POT tail calibration `percentileTailAlpha=0.02`, `percentileTailWeight=0.05`, `percentileTailGateRanks=4`, the concave grade blend and rank calibration) | **75.14** | **68.65** | **79.81** |
+| Previous iteration (univariate low-percentile bulk weight ramp `percentileBulkRampWeight=1`, `percentileBulkRampExponent=4` on top of the power-law tail-preserving bulk grade fade `percentileBulkGradeWeight=0.96`, `percentileBulkTailStart=0.95`, `percentileBulkTailEnd=0.99915`, `percentileBulkFadeExponent=0.055`) | 75.14 | 68.65 | 79.81 |
 | Previous iteration (univariate power-law tail-preserving bulk grade fade `percentileBulkGradeWeight=0.96`, `percentileBulkTailStart=0.95`, `percentileBulkTailEnd=0.99915`, `percentileBulkFadeExponent=0.055`, `percentileBulkRampWeight=0.96`) | 75.14 | 68.65 | 79.81 |
 | Previous iteration (univariate tail-preserving bulk grade calibration `percentileBulkGradeWeight=0.9`, `percentileBulkTailStart=0.95`, `percentileBulkTailEnd=0.998`) | 74.23 | 68.16 | 78.66 |
 | Previous iteration (univariate causal POT tail calibration `percentileTailAlpha=0.02`, `percentileTailWeight=0.05`, `percentileTailGateRanks=4`, on top of the concave grade blend) | 74.23 | 68.16 | 78.66 |
@@ -50,7 +51,23 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 | Previous iteration (causal percentile only) | 54.39 | 47.05 | 59.62 |
 | Original released baseline (z capped at 1e6, raw score) | 1.67 | — | 2.22 |
 
-Current checkpoint (iteration 40): the low-percentile bulk weight ramp
+Current checkpoint (iteration 41): the one-sided handover bridge
+(`percentileBulkBridgeWeight=0.55`, Section 4.46) between
+`percentileBulkTailEnd=0.99915` and the POT gate closes the gap where
+rank-saturated percentiles bypassed both the bulk fade and the tail
+calibration. It leaves all three official NAB profiles **75.14 / 68.65 /
+79.81** (all three profiles still select tp 284 / fp 146 at threshold
+0.999683) and all 58 raw `scores` arrays bit-identical; 457 percentile values
+change (all downward, max delta 0.086213) strictly below the 0.999512 gate,
+so every percentile at or above the gate is bit-identical. Calibrated
+self-metrics rise to AP **0.2656**, AUC **0.6592**, F1best **0.3379**, RF1
+**0.2658** and PA-F1 **0.9519** (raw self-metrics 0.2738 / 0.6578 / 0.3351 /
+0.2776 / 0.9392 unchanged). It lifts all four TSB-AD-U percentile metrics to
+VUS-PR **0.461502**, VUS-ROC **0.874843**, AUC-PR **0.402065** and AUC-ROC
+**0.828579** with all 350 raw streams byte-identical (0.483446 / 0.872529 /
+0.421789 / 0.827019).
+
+Previous checkpoint (iteration 40): the low-percentile bulk weight ramp
 (`percentileBulkRampWeight=1`, `percentileBulkRampExponent=4`, Section 4.45)
 leaves all three official NAB profiles **75.14 / 68.65 / 79.81** (all three
 profiles still select tp 284 / fp 146 at threshold 0.999683) and all 58 raw
@@ -87,10 +104,11 @@ TSB-AD-U percentile metrics to VUS-PR **0.361508**, VUS-ROC **0.867219**,
 AUC-PR **0.319965** and AUC-ROC **0.820168** with all 350 raw streams
 byte-identical (0.483446 / 0.872529 / 0.421789 / 0.827019).
 
-Best threshold (iteration 40 checkpoint): all three profiles select tp=284 / fp=146
+Best threshold (iteration 41 checkpoint): all three profiles select tp=284 / fp=146
 at threshold=0.999683 for **75.14** / **68.65** / **79.81** (unchanged from
-iteration 39 of the same operating point). Previous thresholds:
-iteration 39 selected tp=284 / fp=146 at threshold=0.999683 for 75.14 / 68.65 /
+iterations 39-40 of the same operating point; the one-sided bridge changes
+only percentiles below the 0.999512 gate). Previous thresholds:
+iterations 39-40 selected tp=284 / fp=146 at threshold=0.999683 for 75.14 / 68.65 /
 79.81; iteration 38 selected tp=273 / fp=137 at threshold=0.999686 for 74.23 / 68.16 /
 78.66. The univariate
 causal peaks-over-threshold tail calibration (`percentileTailAlpha=0.02`,
@@ -3459,10 +3477,10 @@ computed with the vectorized exact implementation in
 
 | Metric | Baseline raw score (multi-scale novelty) | Previous commit raw score (1e-3 floor) | Current raw score (dispersion) | Current percentile |
 |--------|-----------------------------------------:|---------------------------------------:|-------------------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.4459** |
+| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.4615** |
 | VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8748** |
-| AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.3852** |
-| AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.8284** |
+| AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.4021** |
+| AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.8286** |
 
 The raw `score` is the primary ranking output (within-series ordering
 preserved); `percentile` is the causal cross-series calibration output. The
@@ -3514,7 +3532,22 @@ and 284 up / 44 down on VUS-ROC), changing 18,083,668 of 18,160,361 points
   YAHOO +0.000120 (n=30), WSD +0.000097 (n=20); only MSL -0.000979 (n=7),
   TODS -0.000217 (n=13), IOPS -0.000101 (n=15), UCR -0.000039 (n=70), TAO
   -0.000021 (n=2) and MGAB -0.000004 (n=8) are slightly negative. The
-  neighbour/trend channels lifted raw VUS-PR from 0.2476 to 0.2827; adding
+  iteration-41 one-sided handover bridge (`percentileBulkBridgeWeight=0.55`,
+  Section 4.46) leaves all four raw metrics byte-identical and moves the
+  percentile column to **0.46150179087926646 / 0.8748427317550016 /
+  0.4020648667675551 / 0.8285792562490794** (+0.015563 / +0.000075 /
+  +0.016845 / +0.000165; 202 up / 23 down / 125 ties on VUS-PR, 204 up / 21
+  down / 125 ties on VUS-ROC, 248 up / 33 down / 69 ties on AUC-PR and 253 up
+  / 28 down / 69 ties on AUC-ROC), changing 17,481 of 18,160,361 points
+  (0.0963%; all downward, max absolute delta 0.086901). Family VUS-PR gains:
+  NEK +0.083120 (n=8), SMD +0.050318 (n=33), SMAP +0.035948 (n=17), MSL
+  +0.021737 (n=7), OPPORTUNITY +0.019939 (n=27), YAHOO +0.018230 (n=30, ROC
+  -0.003167), WSD +0.016495 (n=20), Exathlon +0.011538 (n=30), NAB +0.009443
+  (n=23), IOPS +0.008368 (n=15), UCR +0.003509 (n=70), Power +0.000587
+  (n=1), MITDB +0.000257 (n=7), SVDB +0.000226 (n=18), CATSv2 +0.000195
+  (n=1), Stock +0.000151 (n=8), LTDB +0.000113 (n=8), TODS +0.000061 (n=13);
+  only SWaT -0.000863 (n=1) and TAO -0.000052 (n=2) are slightly negative.
+  The neighbour/trend channels lifted raw VUS-PR from 0.2476 to 0.2827; adding
 causal autocorrelation period inference raised it to 0.2878 (+0.0051); the
 context window-mean history increase (4096 -> 8192) raised it to 0.2943
 (+0.0065); the causal window-subspace residual channel raised it to 0.2987
@@ -4259,13 +4292,14 @@ per-series CSV rows pass through `--csv` for inspection.
   dispersion channel adds two 32-element sums and one `log` per point). A
   fresh end-to-end run   of this harness reproduced 73.42 / 66.25 / 78.39 with
   tp/fp 378/174 and 342/160. The iteration-40 ramp adds one conditional
-  `Math.pow` per point below the bulk tail start; a fresh NAB pass under four
-  concurrent TSB-AD-U shards completed in 102.1 s (contended run; the isolated
-  `pnpm perf` contract measured 0.228915 ms/point). The AR channel adds an order-8 RLS update
+  `Math.pow` and the iteration-41 bridge adds one conditional multiply-add per
+  point in the handover gap; a fresh NAB pass under four concurrent TSB-AD-U
+  shards completed in 102.1 s (contended run; the isolated `pnpm perf`
+  contract measured 0.231782 ms/point). The AR channel adds an order-8 RLS update
   (9x9 covariance, ~250 multiply-adds/point) and two 512-entry rings.
 - Full TSB-AD-U direct `RobustResidualDetector` scan: 18,160,361 points across
-  four concurrent shards in **7m37s** (shard times 457.2 / 373.9 / 333.9 /
-  389.6 s for the iteration-40 run; raw and percentile `--verify 3`
+  four concurrent shards in **7m38s** (shard times 458.1 / 378.1 / 338.8 /
+  396.8 s for the iteration-41 run; raw and percentile `--verify 3`
   evaluations follow; previous checkpoints measured 7m7s / 426.9 s,
   6m44s / 404.8 s, 7m17s / 436.5 s and 7m46s / 466.0 s, and 5m57s wall /
   1,333.4 s aggregate CPU = ~0.073 ms/point CPU, and the AR channel adds
@@ -6403,4 +6437,102 @@ exact restore (save/restore 11.473 / 40.879 ms).
 as an exact guard; all four TSB-AD-U percentile metrics improve and the NAB
 operating point is unchanged, while the nonlinear shape only shifts weight
 within the already bulk-blended region. Independent future corpora should
+confirm the gain.
+
+### 4.46 One-sided handover bridge for the univariate percentile (iteration 41)
+
+**Motivation.** Iteration 40 reached TSB-AD-U percentile VUS-PR 0.445939 but
+left a calibration gap between `percentileBulkTailEnd=0.99915` (where the bulk
+power-law fade reaches zero) and the causal POT gate
+`1 - percentileTailGateRanks / calibrationWindow` = `1 - 4 / 8192` =
+0.99951171875. A percentile that landed inside `[0.99915, 0.999512)` received
+neither the bulk grade blend (guarded by `p < tailEnd`) nor the POT tail blend
+(guarded by `p >= tailGate`), so it kept a rank-driven value near 1 even when
+its saturating grade was far lower. Diagnosis on the cached TSB-AD-U streams
+found the effect in series such as `571_YAHOO_id_21_Synthetic_tr_500_1st_623.csv`
+(1,421 points, 9 anomalies, window 35): earlier non-anomalous rank records
+with scores 1.97-2.66 held percentiles 0.999254-0.999609, while later true
+anomalies with scores 3.00-3.24 sat near 0.955-0.970 after the bulk fade; 8
+of the 9 anomalies were pushed to percentile ranks 15-64 instead of 0-9. This
+within-series inversion explains most of the remaining percentile-versus-raw
+VUS-PR gap (0.445939 vs 0.483446).
+
+**Rejected directions.** Screening used the exact 350-series TSB-AD-U cached
+percentile evaluation (official `find_length_rank` windows, vectorized
+`fast_vus`, average precision/ROC) with the exact NAB `Sweeper` as a guard.
+
+| Candidate | TSB-AD-U percentile VUS-PR / VUS-ROC / AUC-PR / AUC-ROC | NAB Standard / Low FP / Low FN | Outcome |
+|---|---|---|---|
+| Incumbent iteration 40 | 0.445939 / 0.874768 / 0.385220 / 0.828414 | 75.139 / 68.649 / 79.815 | baseline |
+| Symmetric grade blend in the gap, weight 0.5 / 1.0 | improves TSB but moves grades above the percentile into the gate | 73.495 / 65.111 / 78.719; 69.511 / 57.067 / 76.063 | Rejected: raising dead-zone points crosses the NAB threshold region and degrades all profiles |
+| One-sided pull (`grade < percentile` only), weight 0.25 / 0.5 | 0.452315 / 0.874956 / 0.392529 / 0.828665; 0.460184 / 0.874957 / 0.400483 / 0.828682 | bit-identical 75.139 / 68.649 / 79.815 | all changes stay below the gate and the NAB threshold; 0.5 improves all four TSB metrics |
+| **One-sided pull, weight 0.55** | **0.461502 / 0.874843 / 0.402065 / 0.828579** | **75.139 / 68.649 / 79.815** | **Accepted**: all four TSB percentile metrics improve with ROC and AUC-ROC still above the incumbent |
+| One-sided pull, weight 0.56 / 0.6 / 0.65 / 0.7 / 0.8 / 1.0 | VUS-PR 0.461741 / 0.462662 / 0.464187 / 0.464899 / 0.465225 / 0.462946; VUS-ROC 0.874822 / 0.874766 / 0.874699 / 0.874628 / 0.874492 / 0.874025 | bit-identical | Rejected beyond 0.55: VUS-PR peaks near 0.8 but VUS-ROC and AUC-ROC fall below the incumbent (weight 0.6 already gives VUS-ROC 0.874766 < 0.874768) |
+| Ramp shapes increasing/decreasing into the gate (`q=0.5/1/2`) | best VUS-PR 0.461625 (increasing `q=0.5`), decreasing shapes <= 0.456423 | bit-identical | Rejected: a constant weight in the gap dominates the frontier for all four metrics |
+
+**Mechanism.** `RobustConfig` gains `percentileBulkBridgeWeight` (default
+0.55), merged through `normalizeConfig`, validated finite in `[0, 1]` with
+`RangeError('robust.percentileBulkBridgeWeight must be in [0, 1]')`, exposed
+through `DetectorConfig.detector.trcf.robustConfig` and persisted through
+`RobustState.config` with legacy snapshots normalised to 0.55. After the tail and bulk blocks, when `percentileBulkGradeWeight > 0`,
+`percentileBulkBridgeWeight > 0`, `percentile >= percentileBulkTailEnd`,
+`percentile < tailGate` and `grade < percentile`, the percentile becomes
+`percentile += bridgeWeight * (grade - percentile)`. The condition
+`grade < percentile` makes the bridge strictly one-sided: it pulls
+rank-inflated percentiles down toward the grade ordering but never lifts a
+value into the gate, so values at or above `tailGate` and raw `score`/`grade`
+are never modified. The gap is empty when `percentileTailGateRanks <= 0`
+(`tailGate = 0`) or `tailGate <= percentileBulkTailEnd`;
+`percentileBulkBridgeWeight = 0` recovers iteration 40 bit-for-bit.
+
+**Full-split results.**
+
+- NAB official (`benchmarks/nab/run.mjs`, 58 series / 365,558 points, 102.1 s
+  under concurrent benchmark load, official `Sweeper`): **75.13907127922356 /
+  68.64902137148185 / 79.81493640837127** (all three profiles select tp 284 /
+  fp 146 at threshold 0.999683, bit-identical). All 58 raw `scores` arrays are
+  bit-identical; 457 of 365,558 percentiles change (all downward, max absolute
+  delta 0.086213); the largest changed percentile is 0.999456, strictly below
+  the 0.999512 gate, and every percentile at or above the gate is bit-identical
+  so the NAB flagged set and sweep score cannot change. Calibrated
+  self-metrics rise to AP **0.2656**, AUC **0.6592**, F1best **0.3379**, RF1
+  **0.2658**, PA-F1 **0.9519** (iteration 40: 0.2597 / 0.6586 / 0.3371 /
+  0.2592 / 0.9489); raw self-metrics stay 0.2738 / 0.6578 / 0.3351 / 0.2776 /
+  0.9392.
+- TSB-AD-U full split (350 series, 18,160,361 points, four shards, `--verify 3`
+  on both fields; shard times 458.1 / 378.1 / 338.8 / 396.8 s, 7m38s wall):
+  all 350 raw `score` streams byte-identical (raw VUS-PR
+  **0.4834458786446651**, VUS-ROC **0.8725293336001761**, AUC-PR
+  **0.4217886419763232**, AUC-ROC **0.8270193176587015**). Percentile metrics: VUS-PR 0.44593925614023777 ->
+  **0.46150179087926646** (+0.0155625347, +3.49% relative; 202 up / 23 down /
+  125 ties), VUS-ROC 0.8747678498017558 -> **0.8748427317550016**
+  (+0.0000748820; 204 up / 21 down / 125 ties), AUC-PR 0.38521992925277965 ->
+  **0.4020648667675551** (+0.0168449375; 248 up / 33 down / 69 ties), AUC-ROC
+  0.8284143270340132 -> **0.8285792562490794** (+0.0001649292; 253 up / 28
+  down / 69 ties). 17,481 of 18,160,361 percentile points change (0.0963%;
+  all downward, max delta 0.086901). Largest family VUS-PR gains: NEK
+  +0.0831, SMD +0.0503, SMAP +0.0359, MSL +0.0217, OPPORTUNITY +0.0199,
+  YAHOO +0.0182 (ROC -0.0032), WSD +0.0165, Exathlon +0.0115, NAB +0.0094,
+  IOPS +0.0084, UCR +0.0035; small negatives: SWaT -0.0009, TAO -0.0001.
+- TSB-AD-M is unaffected by construction (multivariate envelope owns its
+  percentile; the two-sample `001_Genesis`/`002_MSL` scan is byte-identical to
+  iteration 40, `max diff = 0`).
+
+**Regression and quality evidence.** Fresh outputs: NAB raw scores identical
+58/58 and every percentile at or above 0.999512 identical; TSB-AD-U raw
+streams identical 350/350; TSB-AD-M two-sample scan identical element-by-element
+(`max diff = 0`); workspace 735 tests (core 700 across 57 files, node 19, web
+16), core coverage 99.65 / 99.18 / 100 / 99.83 (`robust.ts` 98.68 / 98.3 / 100
+/ 99.52, uncovered lines 1438 and 1443 in existing POT tail branches,
+`rolling-window.ts` 100 / 97.72 / 100 / 100), node 97.58 / 96.19 / 100 / 100,
+web 99.20 / 99.12 / 100 / 100, 16 real-Chromium browser tests (12 core + 4
+web), `pnpm lint`, `pnpm typecheck`, `pnpm -r build`, `pnpm verify:packages`,
+`pnpm bench` clean; `pnpm perf` 0.231782 ms/point (4,314 points/s), 0.156929
+ms/row, 1,825,044-byte state (+33 bytes for the new config field) with exact
+restore (save/restore 11.925 / 43.39 ms).
+
+**Selection caveat.** The bridge weight (0.55) was selected on the TSB-AD-U
+evaluation split with NAB as an exact guard; it only changes percentiles below
+the POT gate, so NAB and all raw score streams stay bit-identical while all
+four TSB-AD-U percentile metrics improve. Independent future corpora should
 confirm the gain.

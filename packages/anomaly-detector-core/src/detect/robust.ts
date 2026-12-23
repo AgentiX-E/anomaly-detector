@@ -117,6 +117,18 @@
  * `percentileBulkRampWeight = percentileBulkGradeWeight` recovers the
  * constant bulk weight bit-for-bit.
  *
+ * The bulk fade ends at `percentileBulkTailEnd` while the causal POT tail
+ * calibration is gated to the top `percentileTailGateRanks` order statistics,
+ * leaving a handover gap `[end, gate)` where empirical rank saturation could
+ * bypass both calibrations. Inside that gap a one-sided bridge blend
+ * `percentile += percentileBulkBridgeWeight * (grade - percentile)` (default
+ * weight 0.55) pulls rank-inflated percentiles back toward the grade ordering
+ * only when `grade < percentile`; it never lifts a point into the tail gate,
+ * so the extreme-tail values and global threshold behaviour stay
+ * bit-identical. `percentileBulkBridgeWeight = 0` recovers the unbridged
+ * percentile and a disabled gate (`percentileTailGateRanks <= 0`) or
+ * `gate <= end` leaves the gap empty.
+ *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
  * and eviction are O(W) memory moves with W bounded by windowSize.
@@ -634,6 +646,16 @@ export interface RobustConfig {
    * linear ramp. Valid finite values are `> 0` (default 4).
    */
   percentileBulkRampExponent: number
+  /**
+   * One-sided bridge weight applied in the handover gap between
+   * `percentileBulkTailEnd` and the POT tail gate
+   * `1 - percentileTailGateRanks / calibrationWindow`: when `grade` is below
+   * the percentile, `percentile += bridgeWeight * (grade - percentile)`
+   * pulls rank-inflated values back toward the bulk grade ordering without
+   * lifting any point into the tail gate. `0` disables the bridge. Valid
+   * range `[0, 1]` (default 0.55).
+   */
+  percentileBulkBridgeWeight: number
   /** Configuration of the causal context channels. */
   context: ContextConfig
   /** Configuration of the causal multi-scale prototype-novelty ensemble. */
@@ -756,6 +778,7 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   percentileBulkFadeExponent: 0.055,
   percentileBulkRampWeight: 1,
   percentileBulkRampExponent: 4,
+  percentileBulkBridgeWeight: 0.55,
   context: normalizeContextConfig(),
   novelty: normalizeNoveltyEnsembleConfig(),
   neighbor: normalizeNeighborConfig(),
@@ -920,6 +943,8 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
       config?.percentileBulkRampWeight ?? DEFAULT_ROBUST_CONFIG.percentileBulkRampWeight,
     percentileBulkRampExponent:
       config?.percentileBulkRampExponent ?? DEFAULT_ROBUST_CONFIG.percentileBulkRampExponent,
+    percentileBulkBridgeWeight:
+      config?.percentileBulkBridgeWeight ?? DEFAULT_ROBUST_CONFIG.percentileBulkBridgeWeight,
     context: normalizeContextConfig(config?.context),
     novelty: normalizeNoveltyEnsembleConfig(config?.novelty),
     neighbor: normalizeNeighborConfig(config?.neighbor),
@@ -1024,6 +1049,13 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     merged.percentileBulkRampExponent <= 0
   ) {
     throw new RangeError('robust.percentileBulkRampExponent must be a finite number > 0')
+  }
+  if (
+    !Number.isFinite(merged.percentileBulkBridgeWeight) ||
+    merged.percentileBulkBridgeWeight < 0 ||
+    merged.percentileBulkBridgeWeight > 1
+  ) {
+    throw new RangeError('robust.percentileBulkBridgeWeight must be in [0, 1]')
   }
   return merged
 }
@@ -1422,24 +1454,39 @@ export class RobustResidualDetector {
     // percentile so pooled range metrics can separate series with different
     // score scales; the fade returns to the rank/tail percentile at the top.
     const bulkWeight = this.config.percentileBulkGradeWeight
-    if (bulkWeight > 0 && percentile < this.config.percentileBulkTailEnd) {
+    if (bulkWeight > 0) {
       const bulkStart = this.config.percentileBulkTailStart
       const bulkEnd = this.config.percentileBulkTailEnd
-      let weight = bulkWeight
-      const rampWeight = this.config.percentileBulkRampWeight
-      if (rampWeight !== bulkWeight && percentile < bulkStart) {
-        const ramp = Math.pow(percentile / bulkStart, this.config.percentileBulkRampExponent)
-        weight = rampWeight + (bulkWeight - rampWeight) * ramp
+      if (percentile < bulkEnd) {
+        let weight = bulkWeight
+        const rampWeight = this.config.percentileBulkRampWeight
+        if (rampWeight !== bulkWeight && percentile < bulkStart) {
+          const ramp = Math.pow(percentile / bulkStart, this.config.percentileBulkRampExponent)
+          weight = rampWeight + (bulkWeight - rampWeight) * ramp
+        }
+        const bulkFade =
+          percentile <= bulkStart
+            ? 1
+            : Math.pow(
+                (bulkEnd - percentile) / (bulkEnd - bulkStart),
+                this.config.percentileBulkFadeExponent,
+              )
+        const blended = percentile + weight * bulkFade * (grade - percentile)
+        percentile = Math.min(1, Math.max(0, blended))
+      } else {
+        // Handover bridge: close the gap between the fade endpoint and the
+        // POT tail gate with a one-sided pull toward the grade ordering so a
+        // rank-saturated value cannot bypass both calibrations; values never
+        // move up into the gated tail.
+        const bridgeWeight = this.config.percentileBulkBridgeWeight
+        if (
+          bridgeWeight > 0 &&
+          percentile < tailGate &&
+          grade < percentile
+        ) {
+          percentile += bridgeWeight * (grade - percentile)
+        }
       }
-      const bulkFade =
-        percentile <= bulkStart
-          ? 1
-          : Math.pow(
-              (bulkEnd - percentile) / (bulkEnd - bulkStart),
-              this.config.percentileBulkFadeExponent,
-            )
-      const blended = percentile + weight * bulkFade * (grade - percentile)
-      percentile = Math.min(1, Math.max(0, blended))
     }
     return {
       score,

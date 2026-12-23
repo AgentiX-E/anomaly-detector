@@ -445,8 +445,15 @@ core/src/
      percentileBulkRampExponent` (`percentileBulkRampExponent`: default `4`,
      validated finite `> 0`), keeping the broad low-percentile bulk close to
      the monotone grade ordering; `rampWeight == w_bulk` recovers the constant
-     bulk weight bit-for-bit and `start = 0` skips the ramp. `score` and
-     `grade` are never modified.
+     bulk weight bit-for-bit and `start = 0` skips the ramp. Between
+     `percentileBulkTailEnd` and the POT tail gate
+     `1 - percentileTailGateRanks / calibrationWindow` a one-sided bridge
+     (`percentileBulkBridgeWeight`: default `0.55`, validated in `[0, 1]`)
+     applies `percentile += bridgeWeight * (grade - percentile)` only when
+     `grade < percentile`, closing the handover gap without ever lifting a
+     value into the gated tail; the gap is empty when the gate is disabled or
+     `tailGate <= percentileBulkTailEnd`, and `0` disables the bridge.
+     `score` and `grade` are never modified.
 3. **Adaptive threshold** on `grade`: `max(0.5, quantile(1 - anomalyRate))`
    of recent grade history (0.8 during cold start).
 
@@ -548,7 +555,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 733 tests across 3 packages (core 698 across 57 files, node 19, web 16),
+- **Unit**: 735 tests across 3 packages (core 700 across 57 files, node 19, web 16),
   no module mocking of the code under test (DI seams only); README examples
   and synthetic attribution are executable tests; `test/unit/perf.test.ts`
   pins throughput budgets and bounded state growth
@@ -564,7 +571,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   (`canonical.ts`, `deterministic-forest.ts`, `rolling-window.ts`,
   `anchored-window-stats-knn.ts`, `pooled-window-stats-knn.ts`,
   `dispersion.ts`, `surge.ts`, `multivariate-fusion.ts` all 100 / 100 / 100 /
-  100; `envelope.ts` 99.63 / 99.08 / 100 / 100, `robust.ts` 98.66 / 98.26 /
+  100; `envelope.ts` 99.63 / 99.08 / 100 / 100, `robust.ts` 98.68 / 98.3 /
   100 / 99.52); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 /
   100 (gate: >=95% per dimension per package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (75.14 / 68.65 / 79.81),
@@ -576,14 +583,14 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   0.7329, CRPS 2.0666, pooled coverage 0.9113; same-protocol zero-shot
   TimesFM 2.5 comparison MASE median 0.5772 / CRPS 1.5055 / width 2.9165
   but pooled coverage 0.8297, so Anofox remains default and TimesFM opt-in),
-  performance/state-size contract in `benchmarks/perf/` (0.228915 ms/point
-  univariate, 0.154687 ms/row for the 3-dim fused
-  pipeline, 1,825,011-byte saturated
+  performance/state-size contract in `benchmarks/perf/` (0.231782 ms/point
+  univariate, 0.156929 ms/row for the 3-dim fused
+  pipeline, 1,825,044-byte saturated
   state with exact restore) with Vitest micro-benchmarks in
   `packages/anomaly-detector-core/bench/`,
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
-  0.8725, rank 1/33; calibrated percentile VUS-PR 0.4459 / VUS-ROC 0.8748,
-  AUC-PR 0.3852, AUC-ROC 0.8284) and TSB-AD-M
+  0.8725, rank 1/33; calibrated percentile VUS-PR 0.4615 / VUS-ROC 0.8748,
+  AUC-PR 0.4021, AUC-ROC 0.8286) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
   19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5689 / VUS-ROC
   0.8904, causal percentile VUS-PR 0.5749 / VUS-ROC 0.8919; rank 1/32;

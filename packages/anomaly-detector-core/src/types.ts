@@ -385,6 +385,8 @@ export interface DetectorConfig {
         percentileBulkRampWeight?: number
         /** Positive exponent shaping the low-percentile bulk weight ramp (default 4). */
         percentileBulkRampExponent?: number
+        /** One-sided bridge weight closing the handover gap between `percentileBulkTailEnd` and the POT tail gate, in [0, 1] (default 0.55). */
+        percentileBulkBridgeWeight?: number
         weights?: {
           point?: number
           seasonal?: number

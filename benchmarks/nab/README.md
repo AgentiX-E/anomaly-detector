@@ -58,7 +58,12 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
   `percentileBulkRampWeight` (default `1`) at percentile 0 along
   `percentileBulkRampExponent` (default `4`) to `w_bulk` at
   `percentileBulkTailStart`, restoring cross-series magnitude resolution while
-  leaving the extreme tail at or above `0.99915` untouched. This turns the unbounded
+  leaving the extreme tail at or above `0.99915` untouched. In the handover gap
+  between `percentileBulkTailEnd` and the POT gate
+  `1 - percentileTailGateRanks / calibrationWindow`, a one-sided bridge
+  (`percentileBulkBridgeWeight`, default `0.55`) applies
+  `percentile += bridgeWeight * (grade - percentile)` only when
+  `grade < percentile`, never lifting values into the gated tail. This turns the unbounded
   raw score into a cross-series comparable `[0, 1]` score using past data
   only.
 - Run with drift detection and multivariate attribution disabled, matching the
@@ -75,9 +80,12 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 | Reward Low FN | **79.81** |
 
 All three profiles select tp 284 / fp 146 at threshold 0.999683 under the
+iteration-41 one-sided handover bridge (`percentileBulkBridgeWeight=0.55`,
+`docs/BENCHMARK.md` Section 4.46; 457 of 365,558 percentiles change, all
+downward and below the 0.999512 gate, max delta 0.086213), which sits on the
 iteration-40 low-percentile bulk weight ramp
 (`percentileBulkRampWeight=1`, `percentileBulkRampExponent=4`,
-`docs/BENCHMARK.md` Section 4.45), which sits on the iteration-39 power-law
+Section 4.45), which sits on the iteration-39 power-law
 tail-preserving bulk grade fade
 (`percentileBulkGradeWeight=0.96`, `percentileBulkTailStart=0.95`,
 `percentileBulkTailEnd=0.99915`, `percentileBulkFadeExponent=0.055`,
@@ -106,8 +114,9 @@ fp 150 for 71.57 / 64.81 / 76.32.
 Raw-score self-metrics (52 anomaly-bearing series) are AP 0.2738, AUC
 0.6578, F1best 0.3351, RF1 0.2776, PA-F1 0.9392 (unchanged; raw `scores`
 arrays bit-identical to iteration 34). Calibrated-percentile self-metrics:
-**AP 0.2597, AUC 0.6586, F1best 0.3371, RF1 0.2592, PA-F1 0.9489** (iteration
-40; previous checkpoints: 0.2599 / 0.6569 / 0.3365 / 0.2589 / 0.9490 under
+**AP 0.2656, AUC 0.6592, F1best 0.3379, RF1 0.2658, PA-F1 0.9519** (iteration
+41; previous checkpoints: 0.2597 / 0.6586 / 0.3371 / 0.2592 / 0.9489 under
+iteration 40; 0.2599 / 0.6569 / 0.3365 / 0.2589 / 0.9490 under
 iteration 39; 0.2416 / 0.6515 / 0.3253 / 0.2398 / 0.9489 under iteration 38;
 0.2217 / 0.6335 / 0.3029 / 0.2334 / 0.9453 under iteration 37;
 0.2228 / 0.6335 / 0.3029 / 0.2334 / 0.9453 under iteration 35;
@@ -157,11 +166,14 @@ tail-preserving bulk grade calibration defaults to
 `percentileBulkTailEnd = 0.99915` and `percentileBulkFadeExponent = 0.055`
 (Section 4.44); the iteration-40 low-percentile bulk weight ramp adds
 `percentileBulkRampWeight = 1` and `percentileBulkRampExponent = 4`
-(Section 4.45). It leaves `score` bit-identical and moves official NAB to
-**75.14 / 68.65 / 79.81** (tp 284 / fp 146 at 0.999683) with calibrated
-self-metrics **0.2597 / 0.6586 / 0.3371 / 0.2592 / 0.9489**, and TSB-AD-U
-percentile VUS-PR 0.4441 -> **0.4459** (VUS-ROC 0.874768, AUC-PR 0.385220,
-AUC-ROC 0.828414).
+(Section 4.45); the iteration-41 one-sided handover bridge adds
+`percentileBulkBridgeWeight = 0.55` (Section 4.46). Together these
+iterations leave `score` bit-identical and move official NAB to
+**75.14 / 68.65 / 79.81** (tp 284 / fp 146 at 0.999683); the iteration-41
+bridge moves calibrated self-metrics to
+**0.2656 / 0.6592 / 0.3379 / 0.2658 / 0.9519**, and TSB-AD-U percentile
+VUS-PR 0.4459 -> **0.461502** (VUS-ROC 0.874843, AUC-PR 0.402065, AUC-ROC
+0.828579).
 Current default channel weights:
 `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.16, trend=0.05, novelty=5,
