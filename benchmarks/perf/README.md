@@ -32,14 +32,14 @@ The univariate gate matches the documented budget in `docs/ACCEPTANCE.md`
 wide safety margin over the measured fused-pipeline cost and guards against
 accidental quadratic or per-row allocation regressions.
 
-## Measured (latest `pnpm perf`, iteration 42)
+## Measured (latest `pnpm perf`, iteration 43)
 
 | Metric | Value |
 |--------|------:|
-| Univariate | 0.220016 ms/point (4,545 points/s; runs 0.219-0.257 across host load) |
-| Multivariate (3 dims) | 0.153660 ms/row (prior iterations 0.149-0.160) |
-| Saturated binary detector state | 1,825,611 bytes (~1.74 MiB; +567 bytes from the serialized magnitude-gate config fields and block-correlation accumulators, on top of the iteration-41 bridge field, iteration-40 ramp fields, iteration-39 fade-exponent and iteration-38 weight/start/end fields; timestamp-digit variation of +/-2 bytes across runs) |
-| `getState()` / `setState()` | 11.478 ms / 42.242 ms |
+| Univariate | 0.223716 ms/point (4,470 points/s; runs 0.219-0.257 across host load) |
+| Multivariate (3 dims) | 0.152547 ms/row (prior iterations 0.149-0.160) |
+| Saturated binary detector state | 1,825,610 bytes (~1.74 MiB; same serialized magnitude-gate config fields and block-correlation accumulators as iteration 42, with the `percentileMagnitudeMinBlocks` digit changing 3 -> 2; timestamp-digit variation of +/-2 bytes across runs) |
+| `getState()` / `setState()` | 10.974 ms / 41.110 ms |
 | Post-restore prediction diff | exact restore (`exact true`) |
 
 State-size saturation is covered by

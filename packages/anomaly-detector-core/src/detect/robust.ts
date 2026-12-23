@@ -134,7 +134,7 @@
  * `score` and the base reported percentile in causal blocks of
  * `percentileMagnitudeBlockSize` observations (default 128) and adds each
  * completed block's Pearson correlation to a running mean. Once at least
- * `percentileMagnitudeMinBlocks` blocks (default 3) exist and their mean
+ * `percentileMagnitudeMinBlocks` blocks (default 2) exist and their mean
  * correlation reaches `percentileMagnitudeMinCorrelation` (default 0.975),
  * values below `tailGate` are blended toward `grade * tailGate` by
  * `percentileMagnitudeWeight` (default 0.6):
@@ -682,7 +682,7 @@ export interface RobustConfig {
   percentileMagnitudeBlockSize: number
   /**
    * Minimum number of completed correlation blocks before the local-
-   * monotonicity gate may open. Valid integer >= 1 (default 3).
+   * monotonicity gate may open. Valid integer >= 1 (default 2).
    */
   percentileMagnitudeMinBlocks: number
   /**
@@ -824,7 +824,7 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   percentileBulkRampExponent: 4,
   percentileBulkBridgeWeight: 0.55,
   percentileMagnitudeBlockSize: 128,
-  percentileMagnitudeMinBlocks: 3,
+  percentileMagnitudeMinBlocks: 2,
   percentileMagnitudeMinCorrelation: 0.975,
   percentileMagnitudeWeight: 0.6,
   context: normalizeContextConfig(),

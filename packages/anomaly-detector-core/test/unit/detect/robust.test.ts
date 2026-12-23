@@ -1153,7 +1153,7 @@ describe('RobustResidualDetector local-monotonicity magnitude gate of the report
   it('exposes defaults and validates the magnitude gate parameters', () => {
     const config = new RobustResidualDetector(base).getState().config
     expect(config.percentileMagnitudeBlockSize).toBe(128)
-    expect(config.percentileMagnitudeMinBlocks).toBe(3)
+    expect(config.percentileMagnitudeMinBlocks).toBe(2)
     expect(config.percentileMagnitudeMinCorrelation).toBe(0.975)
     expect(config.percentileMagnitudeWeight).toBe(0.6)
     for (const blockSize of [8, 15, 16.5, Number.NaN, Number.POSITIVE_INFINITY]) {
@@ -1176,6 +1176,31 @@ describe('RobustResidualDetector local-monotonicity magnitude gate of the report
         'robust.percentileMagnitudeWeight must be in [0, 1]',
       )
     }
+  })
+
+  it('opens the gate after the default two completed blocks', () => {
+    const config = {
+      ...base,
+      percentileMagnitudeBlockSize: 16,
+      percentileMagnitudeMinCorrelation: 0,
+      percentileMagnitudeWeight: 1,
+    }
+    const greedy = new RobustResidualDetector({ ...config, percentileMagnitudeMinBlocks: 2 })
+    const patient = new RobustResidualDetector({ ...config, percentileMagnitudeMinBlocks: 3 })
+    const det = new RobustResidualDetector(config)
+    let firstDifference = -1
+    for (const [index, value] of values.entries()) {
+      const out = det.update(value, index)
+      expect(out.percentile).toBe(greedy.update(value, index).percentile)
+      const later = patient.update(value, index).percentile
+      if (index < 32) {
+        expect(out.percentile).toBe(later)
+      } else if (firstDifference < 0 && out.percentile !== later) {
+        firstDifference = index
+      }
+    }
+    expect(firstDifference).toBeGreaterThanOrEqual(32)
+    expect(firstDifference).toBeLessThan(48)
   })
 
   it('opens the gate after the configured blocks and blends toward the gated grade', () => {
@@ -1346,7 +1371,7 @@ describe('RobustResidualDetector local-monotonicity magnitude gate of the report
     const legacy = new RobustResidualDetector(base)
     legacy.setState(legacyState as never)
     expect(legacy.getState().config.percentileMagnitudeBlockSize).toBe(128)
-    expect(legacy.getState().config.percentileMagnitudeMinBlocks).toBe(3)
+    expect(legacy.getState().config.percentileMagnitudeMinBlocks).toBe(2)
     expect(legacy.getState().config.percentileMagnitudeMinCorrelation).toBe(0.975)
     expect(legacy.getState().config.percentileMagnitudeWeight).toBe(0.6)
     expect(legacy.getState().percentileMagnitudeBlockCount).toBe(0)

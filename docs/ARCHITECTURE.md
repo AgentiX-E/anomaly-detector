@@ -457,8 +457,9 @@ core/src/
      `score` and the base percentile in blocks of
      `percentileMagnitudeBlockSize` (default `128`, validated integer `>= 16`)
      and averages each completed block's Pearson correlation. Once at least
-     `percentileMagnitudeMinBlocks` blocks (default `3`, validated integer
-     `>= 1`) exist and their mean reaches `percentileMagnitudeMinCorrelation`
+     `percentileMagnitudeMinBlocks` blocks (default `2`: the iteration-43
+     two-block early activation, validated integer `>= 1`) exist and their
+     mean reaches `percentileMagnitudeMinCorrelation`
      (default `0.975`, validated in `[0, 1]`), values below `tailGate` are
      refined by `percentile += percentileMagnitudeWeight * (min(grade *
      tailGate, cap) - percentile)` (`percentileMagnitudeWeight`: default
@@ -568,7 +569,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 742 tests across 3 packages (core 707 across 57 files, node 19, web 16),
+- **Unit**: 743 tests across 3 packages (core 708 across 57 files, node 19, web 16),
   no module mocking of the code under test (DI seams only); README examples
   and synthetic attribution are executable tests; `test/unit/perf.test.ts`
   pins throughput budgets and bounded state growth
@@ -596,14 +597,14 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   0.7329, CRPS 2.0666, pooled coverage 0.9113; same-protocol zero-shot
   TimesFM 2.5 comparison MASE median 0.5772 / CRPS 1.5055 / width 2.9165
   but pooled coverage 0.8297, so Anofox remains default and TimesFM opt-in),
-  performance/state-size contract in `benchmarks/perf/` (0.220016 ms/point
-  univariate, 0.153660 ms/row for the 3-dim fused
-  pipeline, 1,825,611-byte saturated
+  performance/state-size contract in `benchmarks/perf/` (0.223716 ms/point
+  univariate, 0.152547 ms/row for the 3-dim fused
+  pipeline, 1,825,610-byte saturated
   state with exact restore) with Vitest micro-benchmarks in
   `packages/anomaly-detector-core/bench/`,
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
-  0.8725, rank 1/33; calibrated percentile VUS-PR 0.4668 / VUS-ROC 0.8750,
-  AUC-PR 0.4045, AUC-ROC 0.8287) and TSB-AD-M
+  0.8725, rank 1/33; calibrated percentile VUS-PR 0.4669 / VUS-ROC 0.8750,
+  AUC-PR 0.4048, AUC-ROC 0.8287) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
   19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5689 / VUS-ROC
   0.8904, causal percentile VUS-PR 0.5749 / VUS-ROC 0.8919; rank 1/32;

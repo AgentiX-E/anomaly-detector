@@ -78,7 +78,7 @@ detector avoids the multivariate RRCF cost on 18M+ points.
 
 | Metric | Baseline raw score | Previous commit raw (1e-3 floor) | Current raw score (dispersion) | Current percentile |
 |--------|-------------------:|---------------------------------:|-------------------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.4668** |
+| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.4669** |
 | VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8750** |
 | AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.4045** |
 | AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.8287** |
@@ -242,7 +242,23 @@ VUS-ROC **0.8725293336001761**, AUC-PR **0.4217886419763232**, AUC-ROC
 62 ties on VUS-PR, 171/117/62 on VUS-ROC, 162/127/61 on AUC-PR, 161/128/61 on
 AUC-ROC; 15,751,418 of 18,160,361 points changed, 7,680,416 up / 8,071,002
 down, max absolute delta 0.05450032202800503, 300/350 series changed); NAB
-stays at **75.14 / 68.65 / 79.81** (tp 284 / fp 146 at 0.999683).
+stays at **75.14 / 68.65 / 79.81** (tp 284 / fp 146 at 0.999683). The
+iteration-43 two-block early activation of the magnitude gate
+(`percentileMagnitudeMinBlocks=2`, keeping `percentileMagnitudeBlockSize=128`,
+`percentileMagnitudeMinCorrelation=0.975`, `percentileMagnitudeWeight=0.6`,
+Section 4.48 of `docs/BENCHMARK.md`) was verified on the full split
+(`--verify 3`, both fields; shard times 491.1 / 412.8 / 370.7 / 423.8 s,
+8m11s wall): all 350 raw score streams remain byte-identical (raw VUS-PR
+**0.4834458786446651**, VUS-ROC **0.8725293336001761**, AUC-PR
+**0.4217886419763232**, AUC-ROC **0.8270193176587015**) while percentile
+outputs improve to VUS-PR **0.4669104517099219**, VUS-ROC
+**0.8750100498776442**, AUC-PR **0.4048461427889107**, AUC-ROC
+**0.8287426708147003** (77 up / 21 down / 252 ties on VUS-PR, 81/18/251 on
+VUS-ROC, 113/11/226 on AUC-PR, 110/14/226 on AUC-ROC; 20,324 of 18,160,361
+points changed, 4,359 up / 15,965 down, max absolute delta 0.0466287239,
+159/350 series changed and all changes confined to observation indices
+256-383 below the 0.999512 gate); NAB stays at **75.14 / 68.65 / 79.81**
+(tp 284 / fp 146 at 0.999683).
 Earlier checkpoints: the shape 0.16 + subspace 0.011 weight recalibration
 (Section 4.13) had lifted raw VUS-PR by +0.00264 (+0.57%) from 0.4622 to
 0.4648, VUS-ROC 0.8644 -> 0.8653, AUC-PR 0.3941 -> 0.3968, AUC-ROC 0.8131

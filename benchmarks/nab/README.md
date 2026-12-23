@@ -67,7 +67,7 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
   gate a causal local-monotonicity refinement accumulates raw `score` and base
   percentile in blocks of `percentileMagnitudeBlockSize` (default `128`,
   integer `>= 16`), averages each completed block's Pearson correlation, and
-  once at least `percentileMagnitudeMinBlocks` blocks (default `3`) reach a
+  once at least `percentileMagnitudeMinBlocks` blocks (default `2`) reach a
   running mean correlation of `percentileMagnitudeMinCorrelation` (default
   `0.975`) applies
   `percentile += percentileMagnitudeWeight * (min(grade * tailGate, cap) -
@@ -89,12 +89,20 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 | Reward Low FN | **79.81** |
 
 All three profiles select tp 284 / fp 146 at threshold 0.999683 under the
+iteration-43 two-block early activation of the causal local-monotonicity
+magnitude gate (`percentileMagnitudeBlockSize=128`,
+`percentileMagnitudeMinBlocks=2`, `percentileMagnitudeMinCorrelation=0.975`,
+`percentileMagnitudeWeight=0.6`, `docs/BENCHMARK.md` Section 4.48; 1,763 of
+365,558 percentiles change below the 0.999512 gate only — 275 up / 1,488
+down, max delta 0.042199 — and zero values at or above the gate change;
+calibrated self-metrics 0.2649 / 0.6591 / 0.3378 / 0.2667 / 0.9508, raw
+0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392), which sits on the
 iteration-42 local-monotonicity magnitude gate
 (`percentileMagnitudeBlockSize=128`, `percentileMagnitudeMinBlocks=3`,
 `percentileMagnitudeMinCorrelation=0.975`, `percentileMagnitudeWeight=0.6`,
-`docs/BENCHMARK.md` Section 4.47; 144,823 of 365,558 percentiles change below
-the 0.999512 gate only — 92,834 up / 51,989 down, max delta 0.017205 — and
-zero values at or above the gate change), which sits on the
+Section 4.47; 144,823 of 365,558 percentiles change below the 0.999512 gate
+only — 92,834 up / 51,989 down, max delta 0.017205 — and zero values at or
+above the gate change), which sits on the
 iteration-41 one-sided handover bridge (`percentileBulkBridgeWeight=0.55`,
 `docs/BENCHMARK.md` Section 4.46; 457 of 365,558 percentiles change, all
 downward and below the 0.999512 gate, max delta 0.086213), which sits on the
@@ -185,14 +193,17 @@ tail-preserving bulk grade calibration defaults to
 `percentileBulkBridgeWeight = 0.55` (Section 4.46); the iteration-42
 local-monotonicity gate adds `percentileMagnitudeBlockSize = 128`,
 `percentileMagnitudeMinBlocks = 3`, `percentileMagnitudeMinCorrelation =
-0.975` and `percentileMagnitudeWeight = 0.6` (Section 4.47). Together these
-iterations leave `score` bit-identical and move official NAB to
-**75.14 / 68.65 / 79.81** (tp 284 / fp 146 at 0.999683); the iteration-42
-gate moves calibrated self-metrics to **0.2650 / 0.6593 / 0.3379 / 0.2667 /
-0.9508** (iteration-41 bridge: 0.2656 / 0.6592 / 0.3379 / 0.2658 / 0.9519;
-raw self-metrics unchanged 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392), and
-TSB-AD-U percentile VUS-PR 0.461502 -> **0.466762** (VUS-ROC 0.874986,
-AUC-PR 0.404535, AUC-ROC 0.828710).
+0.975` and `percentileMagnitudeWeight = 0.6` (Section 4.47); the iteration-43
+two-block early activation sets `percentileMagnitudeMinBlocks = 2`
+(Section 4.48). Together these iterations leave `score` bit-identical and
+move official NAB to **75.14 / 68.65 / 79.81** (tp 284 / fp 146 at
+0.999683); the iteration-43 early activation moves calibrated self-metrics
+to **0.2649 / 0.6591 / 0.3378 / 0.2667 / 0.9508** (iteration-42 magnitude
+gate: 0.2650 / 0.6593 / 0.3379 / 0.2667 / 0.9508; iteration-41 bridge:
+0.2656 / 0.6592 / 0.3379 / 0.2658 / 0.9519; raw self-metrics unchanged
+0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392), and TSB-AD-U percentile VUS-PR
+0.461502 -> **0.466910** (VUS-ROC 0.875010, AUC-PR 0.404846, AUC-ROC
+0.828743).
 Current default channel weights:
 `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.16, trend=0.05, novelty=5,
