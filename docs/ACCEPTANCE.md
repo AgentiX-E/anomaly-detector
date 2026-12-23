@@ -8,7 +8,7 @@ when its automated test/benchmark passes with the numbers below.
 
 | Gate | Command | Criterion | Current status |
 |------|---------|-----------|----------------|
-| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 697 tests (core 662 across 55 files, node 19, web 16); core 99.71 / 99.36 / 100 / 99.88 (`multivariate-fusion.ts` 100 / 100 / 100 / 100, `anchored-window-stats-knn.ts` 100 / 100 / 100 / 100, `pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `dispersion.ts` 100 / 100 / 100 / 100, `envelope.ts` 99.63 / 99.08 / 100 / 100, `robust.ts` 99.23 / 99.17 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100; `anofox-adapter.ts` error path is exercised against the built ESM artifact in Chromium); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
+| Unit + integration | `pnpm -r test:coverage` | 100% pass; statements/branches/functions/lines >= 95% per package | **PASS**: 717 tests (core 682 across 57 files, node 19, web 16); core 99.69 / 99.29 / 100 / 99.86 (`canonical.ts` and `deterministic-forest.ts` 100 / 100 / 100 / 100, `multivariate-fusion.ts` 100 / 100 / 100 / 100, `anchored-window-stats-knn.ts` 100 / 100 / 100 / 100, `pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `dispersion.ts` 100 / 100 / 100 / 100, `envelope.ts` 99.63 / 99.08 / 100 / 100, `robust.ts` 99.23 / 99.17 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100; `anofox-adapter.ts` error path is exercised against the built ESM artifact in Chromium); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 / 100 |
 | Browser (real Chromium) | `pnpm --filter @agentix-e/anomaly-detector-core test:browser` and `...-web test:browser` | 16 tests pass in headless Chromium | **PASS**: 12 core + 4 web (core runs 9 source-level tests including end-to-end `createDetector()` WASM analyze + state restore and multivariate attribution, plus 3 built-ESM `dist/` tests that import all six subpaths, run detection + state round-trip, and assert the Node-only `AnofoxForecaster` rejects with an actionable message; `test:browser` builds first so `dist/` is current; Vite `optimizeDeps.exclude` documented) |
 | Static | `pnpm -r lint && pnpm -r typecheck && pnpm -r build` | zero errors, no suppressions | **PASS** |
 | Official NAB | `benchmarks/nab` (`docs/BENCHMARK.md`) | Standard >= 60 (stretch beyond RCF 51.7), all 3 profiles reported, strictly causal, reproducible | **PASS**: 73.82 / 67.32 / 78.38 (all three profiles tp 296 / fp 148 at threshold 0.999686; iteration-35 concave univariate percentile grade blend §4.41/§1.44; 1st of 15 on Low FP at quoted one-decimal published precision, 2nd on Standard and Low FN) |
@@ -18,7 +18,7 @@ when its automated test/benchmark passes with the numbers below.
 | Forecast backtest | `benchmarks/forecast/run.mjs` + `evaluate.py` (`docs/BENCHMARK.md` §4.29) | all 58 NAB series, zero failures, pooled 90% coverage in [0.90, 0.96], MASE median <= 1.0 | **PASS**: 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; MASE median 0.7329 (mean 1.9646), CRPS 2.0666, pinball 0.9170, interval score 26.4129, coverage pooled 0.9113 (causal dispersion guard caps model intervals); same-protocol zero-shot TimesFM 2.5 (`run-timesfm.mjs`): MASE median 0.5772, CRPS 1.5055, pinball 0.6540, interval score 23.2442, width 2.9165, pooled coverage 0.8297 (sharper point forecasts, under-covering intervals, so Anofox remains the default and TimesFM stays opt-in) |
 | Regression | rerun NAB after every scoring change | Standard drop <= 0.5 and raw AP drop <= 0.005 vs previous row; reject raw VUS-PR or raw VUS-ROC regressions on TSB-AD-U | **PASS**: the iteration-21 pooled window-statistics kNN evidence channel is scoped to the multivariate path; official NAB 73.42 / 66.25 / 78.39 (tp 378 / 174 and 342 / 160) and raw/calibrated self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 and 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 reproduced bit-identically; TSB-AD-U univariate path code-identical (all eight metrics bit-identical: raw 0.483446 / 0.872529 / 0.421789 / 0.827019, percentile 0.311446 / 0.847650 / 0.263811 / 0.799835); TSB-AD-M raw VUS-PR 0.551039 -> 0.556781, VUS-ROC 0.876541 -> 0.881976, AUC-PR 0.505617 -> 0.509203, AUC-ROC 0.842337 -> 0.846795; percentile VUS-PR 0.517736 -> 0.522964, VUS-ROC 0.865966 -> 0.871220, AUC-PR 0.485872 -> 0.488989, AUC-ROC 0.835469 -> 0.839416; iteration-23 changes only the forecast interval guard, and a fresh NAB run reproduces Standard 73.42 (raw 56.20, tp 378 / fp 174, threshold 0.999641) and calibrated self-metrics 0.2127 / 0.6330 / 0.3022 / 0.2239 / 0.9410 bit-identically; iteration-24 changes only the attribution path (dispersion-expansion evidence, BENCHMARK §4.30), and a fresh NAB run reproduces 73.42 / 66.25 / 78.39 (tp 378 / fp 174 at 0.999641, Low FP tp 342 / fp 160 at 0.999719) and the same self-metrics bit-identically while TSB-AD-M sample series score streams stay byte-identical and the variance attribution scenario rises 22/30 -> 30/30; iteration-26 likewise changes only the attribution path (median masking, context displacement evidence, additive evidence blend, BENCHMARK §4.32), reproduces the same fresh NAB 73.42 / 66.25 / 78.39 and self-metrics bit-identically, keeps TSB-AD-M sample streams byte-identical, and raises the attribution stress set to 17 single-causal/ordered scenarios at 30/30 (see §1.35); iteration-27 decouples the pooled gate and raises `percentileGradeWeight` to 0.6 (BENCHMARK §4.33, see §1.36), reproduces fresh NAB 73.42 / 66.25 / 78.39 and raw/calibrated self-metrics bit-identically, reproduces all eight full-split TSB-AD-U metrics bit-identically, keeps TSB-AD-M raw metrics bit-identical (180/180 streams max raw difference 0.0), and moves percentile VUS-PR 0.522964 -> 0.527193 (+0.004229), VUS-ROC 0.871220 -> 0.872188, AUC-PR 0.488989 -> 0.492763, AUC-ROC 0.839416 -> 0.840416; iteration-28 changes only browser packaging/entry points, metrics unchanged; iteration-29 adds only the multivariate anchored window-statistics kNN channel (BENCHMARK §4.35, §1.38), moving TSB-AD-M raw VUS-PR 0.556781 -> 0.560771, VUS-ROC 0.881976 -> 0.883136, AUC-PR 0.509203 -> 0.511532, AUC-ROC 0.846795 -> 0.847892 and percentile VUS-PR 0.527193 -> 0.530666, VUS-ROC 0.872188 -> 0.872768, AUC-PR 0.492763 -> 0.496511, AUC-ROC 0.840416 -> 0.840735 while fresh NAB reproduces 73.42 / 66.25 / 78.39 with identical self-metrics and the full 350-series TSB-AD-U rerun reproduces all eight metrics bit-identically (raw 0.483446 / 0.872529 / 0.421789 / 0.827019; percentile 0.311446 / 0.847650 / 0.263811 / 0.799835); iteration-30 dimension-score fusion recalibration (BENCHMARK §4.36, §1.39) moves TSB-AD-M raw VUS-PR 0.560771 -> 0.566076, VUS-ROC 0.883136 -> 0.885133, AUC-PR 0.511532 -> 0.521345, AUC-ROC 0.847892 -> 0.851077 and percentile VUS-PR 0.530666 -> 0.553629, VUS-ROC 0.872768 -> 0.876931, AUC-PR 0.496511 -> 0.519279, AUC-ROC 0.840735 -> 0.845510 while fresh NAB reproduces 73.42 / 66.25 / 78.39 and the full 350-series TSB-AD-U rerun reproduces all 350 score files byte-identically; iteration-31 surge evidence scaling and percentile grade weight 0.65 (BENCHMARK §4.37, §1.40) move TSB-AD-M raw VUS-PR 0.566076 -> 0.567432, VUS-ROC 0.885133 -> 0.888186, AUC-PR 0.521345 -> 0.528786, AUC-ROC 0.851077 -> 0.855123 and percentile VUS-PR 0.553629 -> 0.559898, VUS-ROC 0.876931 -> 0.879956, AUC-PR 0.519279 -> 0.529664, AUC-ROC 0.845510 -> 0.849306 while fresh NAB reproduces 73.42 / 66.25 / 78.39 and the full 350-series TSB-AD-U rerun reproduces all 350 score files byte-identically ; iteration-32 percentile score readout gain (BENCHMARK §4.38, §1.41) reproduces fresh NAB 73.42 / 66.25 / 78.39 with byte-identical results JSON and reproduces all 350 TSB-AD-U score files byte-identically with all eight metrics exact (raw 0.483446 / 0.872529 / 0.421789 / 0.827019; percentile 0.311446 / 0.847650 / 0.263811 / 0.799835), while TSB-AD-M raw VUS-PR moves 0.567432 -> 0.568866, VUS-ROC 0.888186 -> 0.890369, AUC-PR 0.528786 -> 0.531263, AUC-ROC 0.855123 -> 0.858030 and all 180 percentile streams stay bit-identical; iteration-33 near-pure grade percentile weight (BENCHMARK §4.39, §1.42) reproduces fresh NAB 73.42 / 66.25 / 78.39 with byte-identical results JSON and all 350 TSB-AD-U score files byte-identically with all eight metrics exact (raw 0.483446 / 0.872529 / 0.421789 / 0.827019; percentile 0.311446 / 0.847650 / 0.263811 / 0.799835), leaves all 180 TSB-AD-M raw streams byte-identical (raw 0.5688659778416176 / 0.8903694164260897 / 0.5312628589181823 / 0.8580295316903077), and moves percentile VUS-PR 0.559898 -> 0.574936, VUS-ROC 0.879956 -> 0.891900, AUC-PR 0.529664 -> 0.540560, AUC-ROC 0.849306 -> 0.859369; iteration-34 univariate percentile grade blend (BENCHMARK §4.40, §1.43) reproduces fresh NAB 73.69 / 67.05 / 78.29 (raw self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 unchanged, calibrated 0.2218 / 0.6333 / 0.3028 / 0.2327 / 0.9451; NAB `scores` arrays bit-identical to iteration 33, thresholds 0.999663 tp 301 / fp 151), reproduces all 350 TSB-AD-U raw score streams byte-identically (raw 0.4834458786446651 / 0.8725293336001761 / 0.4217886419763232 / 0.8270193176587015) and moves percentile to 0.3127498390061103 / 0.8481914063719016 / 0.27497618764348186 / 0.8004095888245196, leaves all 180 TSB-AD-M streams unaffected (multivariate envelope owns percentile; per-dimension percentile only fallback; 16,220-row Genesis sample byte-identical); iteration-35 concave percentile grade blend (BENCHMARK §4.41, §1.44) reproduces fresh NAB 73.82 / 67.32 / 78.38 (raw `scores` arrays bit-identical to iteration 34 on 58/58 series, raw self-metrics 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392 unchanged, calibrated 0.2228 / 0.6335 / 0.3029 / 0.2334 / 0.9453; tp 296 / fp 148 at 0.999686), reproduces all 350 TSB-AD-U raw score streams byte-identically (raw 0.4834458786446651 / 0.8725293336001761 / 0.4217886419763232 / 0.8270193176587015) and moves percentile to 0.31390004946382344 / 0.8482591404838861 / 0.27585029733907623 / 0.8004786753729124, leaves all 180 TSB-AD-M streams unaffected (16,220-row Genesis sample byte-identical) |
 | Telemanom-style point report | `benchmarks/telemanom/evaluate.py` (`docs/BENCHMARK.md` §6.1) | all 62 SMAP/MSL/SMD/PSM/SWaT series, exact point best-F1 + point-adjusted F1 for raw score and calibrated percentile, strictly causal streams reused from TSB-AD-M | **PASS**: 62 series; raw best F1 0.6087 (precision 0.6721 / recall 0.6413), PA-F1 0.9513 (family MSL 0.6589, PSM 0.2834, SMAP 0.6778, SMD 0.5328, SWaT 0.3155); percentile best F1 0.6083 (precision 0.6770 / recall 0.6377), PA-F1 0.9518 (family MSL 0.6605 / 0.9901, PSM 0.2765 / 0.9033, SMAP 0.6754 / 0.9741, SMD 0.5338 / 0.9118, SWaT 0.3139 / 0.8299); per-family tables in §6.1 |
-| Performance & state | `pnpm perf` (`benchmarks/perf/`, `docs/BENCHMARK.md` §4.31) | univariate <= 1.0 ms/point; 3-dim multivariate <= 1.0 ms/row; persisted state <= 4 MiB with exact restore; `pnpm bench` exits 0 | **PASS**: 0.239 ms/point (4,178 points/s on an idle host), 0.158 ms/row, 1,824,699-byte state, save/restore 11.843/40.228 ms, exact restore; 3 perf unit tests; CI `performance` job enforces both commands |
+| Performance & state | `pnpm perf` (`benchmarks/perf/`, `docs/BENCHMARK.md` §4.31) | univariate <= 1.0 ms/point; 3-dim multivariate <= 1.0 ms/row; persisted state <= 4 MiB with exact restore; `pnpm bench` exits 0 | **PASS**: 0.223 ms/point (4,485 points/s on an idle host), 0.155 ms/row, 1,824,736-byte state, save/restore 11.321/45.490 ms, exact restore; 3 perf unit tests; CI `performance` job enforces both commands |
 Test policy: no module mocking of the code under test, no skipped tests, no
 `continue-on-error` / `|| true` in CI. DI seams (custom `IForecaster`,
 injected WASM `loadModule`, deterministic TimesFM `modelInstance`) exercise the
@@ -3507,3 +3507,99 @@ configurable weight`, `validates the univariate percentile grade weight and
 exponent and persists non-default values`) and
 `packages/anomaly-detector-core/test/unit/detect/window-stats-knn.test.ts`
 (promotion assertion accounts for the powered blended percentile).
+
+## 1.45 Reproducible outputs and runtime contracts (iteration 36)
+
+**Scientific check**
+- Cross-process divergence reported from a real host integration: identical
+  streams produced identical `score`, `grade`, `percentile`, `threshold` and
+  `isAnomaly` but different `confidence` values (e.g. `0.407416` vs
+  `0.395603`) because upstream `@beshu-tech/trcf-ts` seeds both the threshold
+  predictor and its OptimizedRCF forest from `Date.now()`, and the robust
+  confidence blend includes `raw.confidence * 0.5`. Emitted `detectedAt`,
+  `analyzedAt` and `predictedAt` were wall-clock values; warm-up (32 points at
+  threshold 0.8) and forecast horizon/interval behaviour were undocumented.
+- Mechanism:
+  - `detect/deterministic-forest.ts`: `SeededAnomalyDetector` mirrors the
+    upstream `AnomalyDetector` configuration and passes the same positive
+    integer `randomSeed` to `ThresholdedRandomCutForest` and `OptimizedRCF`.
+    `TrcfDetectorConfig` gains `deterministic` (default `false`) and
+    `randomSeed` (default `42`, validated positive integer); `DetectorConfig`
+    exposes top-level `deterministic` and `detector.trcf.randomSeed`.
+    `TrcfDetector` uses the seeded wrapper only when `deterministic` is true
+    and otherwise keeps `createTimeSeriesDetector` /
+    `createMultiVariateDetector` unchanged.
+  - In deterministic mode `confidence` excludes the RNG-derived RCF term on
+    the robust path (`max(grade, grade > threshold ? 1 : 0)`) and uses the
+    seeded RCF grade when `robust` is false; `detectedAt` equals the point
+    timestamp; `analyze(...).analyzedAt` equals the point timestamp (or the
+    sentinel `0` with `{ includeTimestamps: false }`); `forecast().predictedAt`
+    equals the last finite context timestamp.
+  - `utils/canonical.ts`: `canonicalJson(value, { precision? })` sorts object
+    keys recursively, preserves array order, rounds numbers to 15 significant
+    digits (precision integer in `[1, 21]`), normalises `-0` to `0`, maps
+    non-finite numbers to `null`, omits object `undefined`/function/symbol
+    values, maps array holes to `null`, rejects circular structures and
+    BigInt, and throws `TypeError` for non-serialisable roots;
+    `stripVolatile(result)` removes top-level `detectedAt`, `analyzedAt` and
+    `predictedAt` without mutating its input. Both are exported from the root
+    and `./utils`; `SeededAnomalyDetector` is exported from `./detect`.
+  - Contracts documented in JSDoc and the core README: 32-point fixed `0.8`
+    warm-up then `max(0.5, quantile(1 - anomalyRate))` over 512 trailing
+    grades (robust path only); forecast horizon
+    `max(1, min(32, floor(context.length / 4)))` for contexts with >= 2 finite
+    points and short-context skip (`horizon: 0`, `predicted: [point.value]`,
+    empty intervals, `forecasterUsed: 'none'`); intervals length-matched or
+    emptied, capped per side at `1.2 * sigma_context * (1 + 0.15 * (h - 1))`
+    without enforcing `q10 <= predicted <= q90`; TimesFM remains an opt-in
+    dynamic import in the Node/Web packages with no core dependency.
+- Test evidence: new `test/unit/utils/canonical.test.ts` (8 tests) and
+  `test/unit/detect/deterministic.test.ts` (12 tests) cover seeded wrapper
+  parity, dimension validation, normalize opt-out, cross-instance identity of
+  `detect`/`analyze` (including metadata), seed sensitivity, robust-disabled
+  determinism, config validation, state persistence of
+  `deterministic`/`randomSeed`, deterministic timestamps and
+  `includeTimestamps: false`, the 32-point warm-up transition measured against
+  `RollingWindow.quantile`, and horizon derivation/short-context skip.
+  Cross-process check: two independent Node processes fed the same 80-point
+  stream with `deterministic: true` produced byte-identical
+  `canonicalJson(stripVolatile(detect(...)))` output (SHA-256
+  `fc62eb4ab63d0e6e6d51b5b0446ebf8de63b9bde8d72d2ce23cef75675dd446e`).
+- Quality gates: 717 tests (core 682 across 57 files, node 19, web 16); core
+  coverage 99.69 / 99.29 / 100 / 99.86 (`canonical.ts` and
+  `deterministic-forest.ts` 100 / 100 / 100 / 100); node 97.58 / 96.19 / 100 /
+  100; web 99.20 / 99.12 / 100 / 100; 16 Chromium browser tests; `pnpm lint`,
+  `pnpm typecheck`, `pnpm -r build`, `pnpm verify:packages`, `pnpm bench`
+  clean; `pnpm perf` 0.223 ms/point (4,485 points/s), 0.155 ms/row,
+  1,824,736-byte state (+37 bytes for the serialized deterministic fields)
+  with exact restore (save/restore 11.321 / 45.490 ms).
+- Default scoring parity: `deterministic` defaults to `false` and the
+  non-deterministic forest path, score blend and thresholds are unchanged;
+  TSB-AD-U / NAB scoring code is untouched by this iteration.
+
+**Criteria**
+1. Deterministic mode: `createDetector({ deterministic: true })` yields
+   identical detection, analysis and forecast results (including `confidence`
+   and `metadata.trcfScore`/`trcfGrade`) across independent instances fed the
+   same stream; changing `detector.trcf.randomSeed` changes RCF diagnostics
+   while robust `score`/`grade` stay identical; invalid seeds (`0`, negative,
+   non-integer, `NaN`, `Infinity`) throw `RangeError`.
+2. Stable contract: `detectedAt`/`analyzedAt`/`predictedAt` follow input
+   timestamps in deterministic mode, `analyze(..., { includeTimestamps: false
+   })` emits `analyzedAt: 0`, and `stripVolatile` removes all three fields
+   without mutation; `canonicalJson` sorts keys, rounds numerics to 15
+   significant digits, honours `precision` in `[1, 21]`, is invariant to key
+   insertion order and rejects circular/BigInt/non-serialisable input.
+3. State persistence: `getState()`/`setState()` round-trips
+   `deterministic`/`randomSeed` through the detector config and restores
+   identical subsequent robust outputs and confidence.
+4. Contracts: first 32 processed points report threshold `0.8`; point 33+
+   reports `max(0.5, quantile(1 - anomalyRate))` over trailing grades;
+   `analyze` horizons `1`, `2`, `32`, `32` for context lengths `2`, `10`,
+   `128`, `200`; context length `1` skips forecasting with `horizon: 0` and
+   `predicted: [point.value]`.
+5. Documentation: core README documents the field-stability table, examples
+   for deterministic mode/`stripVolatile`/`canonicalJson`, the warm-up
+   contract and the forecast contract (including interval ordering and the
+   opt-in TimesFM path); root README, ARCHITECTURE, CHANGELOG,
+   ACCEPTANCE and perf README are synchronized.

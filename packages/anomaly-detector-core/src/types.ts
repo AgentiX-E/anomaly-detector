@@ -66,11 +66,22 @@ export interface AnalyzedPoint {
   // ── Forecast ──
   /** Point forecasts for the next `horizon` steps. */
   predicted: number[]
-  /** Lower 10th percentile forecast. */
+  /**
+   * Lower 10th percentile forecast. Length matches `predicted` when the model
+   * supplied intervals, otherwise empty; the core applies only the causal
+   * dispersion cap and does not reorder interval bounds.
+   */
   q10: number[]
-  /** Upper 90th percentile forecast. */
+  /**
+   * Upper 90th percentile forecast. Length matches `predicted` when the model
+   * supplied intervals, otherwise empty; the core applies only the causal
+   * dispersion cap and does not reorder interval bounds.
+   */
   q90: number[]
-  /** Forecast horizon length in steps. */
+  /**
+   * Forecast horizon length in steps: `max(1, min(32, floor(context.length / 4)))`
+   * when the sanitized context has at least 2 finite points, otherwise 0.
+   */
   horizon: number
 
   // ── Calibration ★ Core Output ──
@@ -88,7 +99,12 @@ export interface AnalyzedPoint {
   calibrationMode: CalibrationMode
 
   // ── Metadata ──
-  /** Timestamp when analysis was performed. */
+  /**
+   * Timestamp when analysis was performed. Volatile by default (`Date.now()`);
+   * in deterministic mode it equals the input point timestamp, and with
+   * `{ includeTimestamps: false }` it is the sentinel `0`. Safe to remove via
+   * `stripVolatile` for reproducible digests.
+   */
   analyzedAt: number
   /** Which forecaster was used. */
   forecasterUsed: string
@@ -112,6 +128,10 @@ export interface DetectionResult {
   attribution: DimensionAttribution[]
   driftDetected: boolean
   driftDetails?: DriftInfo
+  /**
+   * Timestamp when detection ran. Volatile by default (`Date.now()`); in
+   * deterministic mode it equals the input point timestamp.
+   */
   detectedAt: number
   metadata?: Record<string, unknown>
 }
@@ -119,10 +139,22 @@ export interface DetectionResult {
 /** Result from the IForecaster. */
 export interface ForecastResult {
   predicted: number[]
+  /**
+   * Lower/upper model interval bounds (10th/90th percentile) or empty arrays
+   * when the model returned no length-matched intervals. The core caps each
+   * side at `1.2 * sigma_context * (1 + 0.15 * (h - 1))` and does not enforce
+   * `q10 <= predicted <= q90`; the forecast-guided calibrator requires
+   * `q90 >= q10` before treating an interval as valid.
+   */
   q10: number[]
   q90: number[]
+  /** Number of forecast steps requested (matches `predicted.length`). */
   horizon: number
   modelName: string
+  /**
+   * Timestamp when the forecast ran. Volatile by default (`Date.now()`); in
+   * deterministic mode it equals the last finite context timestamp.
+   */
   predictedAt: number
   metadata?: Record<string, unknown>
 }
@@ -248,14 +280,21 @@ export interface ICalibrator {
 export interface IAnomalyDetector {
   /**
    * One-shot analysis: full detect → forecast → calibrate pipeline.
+   *
+   * Forecast horizon is `max(1, min(32, floor(context.length / 4)))` for
+   * sanitized contexts with at least 2 finite points; shorter contexts skip
+   * forecasting (`horizon: 0`, `predicted: [point.value]`, empty intervals,
+   * `forecasterUsed: 'none'`).
+   *
    * @param point - Current data point
    * @param context - Historical context
-   * @param opts - Options (AbortSignal for cancellation)
+   * @param opts - Options: AbortSignal for cancellation; `includeTimestamps:
+   *   false` sets `analyzedAt` to the sentinel `0` for reproducible digests
    */
   analyze(
     point: DataPoint,
     context: DataPoint[],
-    opts?: { signal?: AbortSignal }
+    opts?: { signal?: AbortSignal; includeTimestamps?: boolean }
   ): Promise<AnalyzedPoint>
   /** Detection only (no forecast or calibration). */
   detect(point: DataPoint, context: DataPoint[]): DetectionResult
@@ -293,6 +332,13 @@ export interface AnalyzerState {
 
 /** Full detector configuration — every field is optional with sensible defaults. */
 export interface DetectorConfig {
+  /**
+   * Deterministic mode (default false). Seeds the Random Cut Forest with
+   * `detector.trcf.randomSeed` and derives emitted timestamps from input
+   * timestamps instead of the wall clock, so identical inputs produce
+   * identical detection, analysis and forecast results across processes.
+   */
+  deterministic?: boolean
   detector?: {
     type: 'trcf'
     trcf?: {
@@ -300,6 +346,13 @@ export interface DetectorConfig {
       anomalyRate?: number
       numberOfTrees?: number
       normalize?: boolean
+      /**
+       * Positive integer seed for deterministic mode (default 42). Shared by
+       * the threshold predictor and the Random Cut Forest so all RCF-derived
+       * values are reproducible across processes; ignored when
+       * `deterministic` is false.
+       */
+      randomSeed?: number
       /** Enable causal robust seasonal/point residual signals (default true). */
       robust?: boolean
       /** Robust detector tuning (window size, seasonal period, signal weights). */

@@ -53,6 +53,18 @@ returns synchronously:
   across series and suitable for global thresholding.
 - `threshold`, `confidence`, `isAnomaly`, `attribution`, `driftDetected`.
 
+### Reproducible outputs
+
+Every emitted field is a pure function of the input stream, configuration and
+forecaster model except the wall-clock timestamps (`detectedAt`, `analyzedAt`,
+`predictedAt`). Pass `deterministic: true` to seed the Random Cut Forest (seed
+via `detector.trcf.randomSeed`, default `42`) and derive emitted timestamps
+from input timestamps; `analyze(..., { includeTimestamps: false })` sets
+`analyzedAt` to `0`. `stripVolatile(result)` removes the three timestamp
+fields and `canonicalJson(value)` sorts keys and rounds numerics for stable
+digests. The core README documents the field-stability table, the 32-point
+warm-up threshold contract and the forecast horizon/interval contract.
+
 ## Capabilities
 
 - **Streaming anomaly detection** — RRCF (`trcf-ts`) + causal robust residual
@@ -256,10 +268,10 @@ returns synchronously:
 | Telemanom-style point report (SMAP/MSL/SMD/PSM/SWaT, 62 series from TSB-AD-M) | raw best F1 **0.6087** (P 0.6721 / R 0.6413), point-adjusted F1 **0.9513** (family best F1 MSL 0.6589, PSM 0.2834, SMAP 0.6778, SMD 0.5328, SWaT 0.3155); calibrated percentile best F1 **0.6083** (P 0.6770 / R 0.6377), PA-F1 **0.9518**; per-family percentile best F1 / PA-F1: SMAP 0.6754 / 0.9741, MSL 0.6605 / 0.9901, SMD 0.5338 / 0.9118, PSM 0.2765 / 0.9033, SWaT 0.3139 / 0.8299 |
 | Synthetic attribution (21 scenarios, 30 trials, context 256) | **17/17 single-causal and ordered scenarios 30/30 top-1** (shares 0.751-0.919; spikes, negative/position-symmetric shifts, 5/30/60/120-point shifts, 30/60 variance, ramps, variance-on-c; two-dim magnitude order rho 1.000, variance order rho 1.000, opposite shift rho 0.950); equal-magnitude simultaneous shift/variance **top-2 set 30/30**; opposite shift top-2 set 27/30 |
 | Rolling-origin forecast backtest (58 NAB series, context 256, horizon 8) | 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; Anofox default MASE median 0.7329 (mean 1.9646), normalized CRPS 2.0666, pinball 0.9170, interval score 26.4129, width 10.2678, pooled 90% coverage 0.9113; same-protocol zero-shot TimesFM 2.5 (`run-timesfm.mjs`): MASE median 0.5772 (mean 1.6958), CRPS 1.5055, pinball 0.6540, interval score 23.2442, width 2.9165, pooled coverage 0.8297 (Anofox stays default; TimesFM opt-in) |
-| Unit tests | 697 tests across 3 packages (core 662 across 55 files, node 19, web 16), zero module mocks of SUT |
-| Coverage (core) | 99.71% stmts / 99.36% branch / 100% funcs / 99.88% lines (`multivariate-fusion.ts` 100/100/100/100, `envelope.ts` 99.63/99.08/100/100, `robust.ts` 99.23/99.17/100/100) |
+| Unit tests | 717 tests across 3 packages (core 682 across 57 files, node 19, web 16), zero module mocks of SUT |
+| Coverage (core) | 99.69% stmts / 99.29% branch / 100% funcs / 99.86% lines (`canonical.ts`, `deterministic-forest.ts`, `multivariate-fusion.ts` 100/100/100/100, `envelope.ts` 99.63/99.08/100/100, `robust.ts` 99.23/99.17/100/100) |
 | Browser tests | 16 tests in real headless Chromium (12 core + 4 web, including multivariate envelope/surge/pooled-evidence detection and state round-trip, end-to-end `createDetector()` WASM analysis + state restore, multivariate attribution, and 3 built-ESM `dist/` import/round-trip/Node-adapter-rejection tests) |
-| Performance | CI-enforced `pnpm perf`: **0.239 ms/point** univariate (4,178 points/s on an idle host), **0.158 ms/row** for the 3-dim fused pipeline, 1,824,699-byte saturated state with exact restore (save/restore 11.843/40.228 ms; gate: <= 1.0 ms/point, <= 1.0 ms/row, <= 4 MiB); `pnpm bench` micro-benchmarks pass; TSB-AD-U direct scan 4 concurrent shards, 7m27s scan wall (slowest shard 446.9 s); TSB-AD-M 245.8M cell updates in 5 shards, 76.5 min max shard wall (slowest shard 4,591.1 s; 512 KiB percentile ring + 64 KiB detrend ring + 4 KiB sustain ring + ~17.2 KiB/dimension surge rings + six 1024x5 pooled reservoir libraries plus six 1024x5 anchored reference libraries (480 KiB total)) |
+| Performance | CI-enforced `pnpm perf`: **0.223 ms/point** univariate (4,485 points/s on an idle host), **0.155 ms/row** for the 3-dim fused pipeline, 1,824,736-byte saturated state with exact restore (save/restore 11.321/45.490 ms; gate: <= 1.0 ms/point, <= 1.0 ms/row, <= 4 MiB); `pnpm bench` micro-benchmarks pass; TSB-AD-U direct scan 4 concurrent shards, 7m27s scan wall (slowest shard 446.9 s); TSB-AD-M 245.8M cell updates in 5 shards, 76.5 min max shard wall (slowest shard 4,591.1 s; 512 KiB percentile ring + 64 KiB detrend ring + 4 KiB sustain ring + ~17.2 KiB/dimension surge rings + six 1024x5 pooled reservoir libraries plus six 1024x5 anchored reference libraries (480 KiB total)) |
 
 See [`docs/BENCHMARK.md`](docs/BENCHMARK.md) for the full tables,
 [`benchmarks/nab/`](benchmarks/nab/README.md),

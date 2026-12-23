@@ -73,3 +73,14 @@ export function suppressFlapping(
   }
   return count >= options.maxInWindow
 }
+
+export {
+  canonicalJson,
+  stripVolatile,
+  DEFAULT_CANONICAL_PRECISION,
+} from './canonical.js'
+export type {
+  CanonicalJsonOptions,
+  VolatileField,
+  WithoutVolatile,
+} from './canonical.js'

@@ -44,3 +44,15 @@ export type {
 
 // Factory function (will be implemented in I1-I3)
 export { createDetector } from './engine.js'
+
+// Reproducible output helpers
+export {
+  canonicalJson,
+  stripVolatile,
+  DEFAULT_CANONICAL_PRECISION,
+} from './utils/canonical.js'
+export type {
+  CanonicalJsonOptions,
+  VolatileField,
+  WithoutVolatile,
+} from './utils/canonical.js'

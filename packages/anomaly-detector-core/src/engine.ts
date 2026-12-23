@@ -83,6 +83,7 @@ function createCalibrator(
  * @returns A fully configured IAnomalyDetector
  */
 export function createDetector(config?: DetectorConfig): IAnomalyDetector {
+  const deterministic = config?.deterministic === true
   const trcfConfig = config?.detector?.trcf
   const driftConfig = config?.detector?.drift
   const attributionConfig = config?.detector?.attribution
@@ -116,6 +117,8 @@ export function createDetector(config?: DetectorConfig): IAnomalyDetector {
     pooledStatsKnn: trcfConfig?.pooledStatsKnn,
     anchoredStatsKnn: trcfConfig?.anchoredStatsKnn,
     fusion: trcfConfig?.fusion,
+    deterministic,
+    randomSeed: trcfConfig?.randomSeed ?? 42,
   })
 
   const hooks = config?.hooks
@@ -165,7 +168,7 @@ export function createDetector(config?: DetectorConfig): IAnomalyDetector {
     async analyze(
       point: DataPoint,
       context: DataPoint[],
-      opts?: { signal?: AbortSignal }
+      opts?: { signal?: AbortSignal; includeTimestamps?: boolean }
     ): Promise<AnalyzedPoint> {
       const t0 = Date.now()
       let stage = 'validate'
@@ -222,7 +225,12 @@ export function createDetector(config?: DetectorConfig): IAnomalyDetector {
           residual: calibration.residual,
           intervalBreached: calibration.intervalBreached,
           calibrationMode: calibration.mode,
-          analyzedAt: Date.now(),
+          analyzedAt:
+            opts?.includeTimestamps === false
+              ? 0
+              : deterministic
+                ? point.timestamp
+                : Date.now(),
           forecasterUsed: forecastResult.modelName,
           metadata: { ...(point.metadata ?? {}) },
         }
@@ -266,7 +274,9 @@ export function createDetector(config?: DetectorConfig): IAnomalyDetector {
         throw new RangeError('Forecast horizon must be an integer >= 1')
       }
       const forecaster = await getForecaster()
-      return forecaster.forecast(safeContext, horizon)
+      const forecast = await forecaster.forecast(safeContext, horizon)
+      if (!deterministic) return forecast
+      return { ...forecast, predictedAt: safeContext[safeContext.length - 1]!.timestamp }
     },
 
     async warmup(): Promise<number> {

@@ -203,3 +203,8 @@ export type {
   NoveltyScaleConfig,
   NoveltyState,
 } from './novelty.js'
+
+export {
+  SeededAnomalyDetector,
+  type SeededDetectorConfig,
+} from './deterministic-forest.js'

@@ -475,6 +475,31 @@ aliases, `loadModule` DI seam, and lazy initialization. `createNodeDetector` /
 `createWebDetector` inject the TimesFM adapter through `forecaster.adapter`
 unless the caller supplies one.
 
+## Reproducibility and Deterministic Mode
+
+`createDetector({ deterministic: true })` seeds the Random Cut Forest through
+`detector.trcf.randomSeed` (default 42, validated positive integer). Both the
+`ThresholdedRandomCutForest` threshold predictor and its `OptimizedRCF` forest
+receive the same explicit seed (`detect/deterministic-forest.ts` mirrors the
+upstream detector configuration with `createTimeSeriesDetector` /
+`createMultiVariateDetector` overrides). The emitted `confidence` excludes the
+RNG-derived RCF term on the robust path (`max(grade, grade > threshold ? 1 :
+0)`) and uses the seeded RCF grade when `robust` is disabled. Emitted
+`detectedAt`, `analyzedAt` and `predictedAt` derive from input timestamps
+instead of the wall clock, and `analyze(..., { includeTimestamps: false })`
+sets `analyzedAt` to `0`. `stripVolatile` removes the three wall-clock fields
+and `canonicalJson` serializes plain results with sorted keys and 15
+significant-digit numeric rounding. Default mode keeps the upstream
+wall-clock-seeded forest and scoring outputs unchanged.
+
+The warm-up contract fixes the adaptive threshold at `0.8` for the first 32
+processed points and switches to `max(0.5, quantile(1 - anomalyRate))` over
+512 trailing grades from the 33rd point (`detect` and `analyze` alike).
+`analyze` derives its forecast horizon as
+`max(1, min(32, floor(context.length / 4)))` for contexts with at least 2
+finite points; shorter contexts skip forecasting. Intervals are capped per
+side by the causal dispersion guard without reordering bounds.
+
 ## Calibration Modes
 
 | Mode | Strategy | Best for |
@@ -489,7 +514,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 697 tests across 3 packages (core 662 across 55 files, node 19, web 16),
+- **Unit**: 717 tests across 3 packages (core 682 across 57 files, node 19, web 16),
   no module mocking of the code under test (DI seams only); README examples
   and synthetic attribution are executable tests; `test/unit/perf.test.ts`
   pins throughput budgets and bounded state growth
@@ -501,12 +526,11 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   rejection)
   covering detect + calibrate + utils + TimesFM Web adapter; Vite
   `optimizeDeps.exclude` keeps the WASM path resolvable
-- **Coverage**: core 99.71% stmts / 99.36% branch / 100% funcs / 99.88% lines
-  (`anchored-window-stats-knn.ts` 100 / 100 / 100 / 100,
-  `pooled-window-stats-knn.ts` 100 / 100 / 100 / 100, `dispersion.ts`
-  100 / 100 / 100 / 100, `surge.ts` 100 / 100 / 100 / 100,
-  `multivariate-fusion.ts` 100 / 100 / 100 / 100, `envelope.ts`
-  99.63 / 99.08 / 100 / 100); node 97.58 / 96.19 /
+- **Coverage**: core 99.69% stmts / 99.29% branch / 100% funcs / 99.86% lines
+  (`canonical.ts`, `deterministic-forest.ts`,
+  `anchored-window-stats-knn.ts`, `pooled-window-stats-knn.ts`,
+  `dispersion.ts`, `surge.ts`, `multivariate-fusion.ts` all 100 / 100 / 100 /
+  100; `envelope.ts` 99.63 / 99.08 / 100 / 100); node 97.58 / 96.19 /
   100 / 100; web 99.20 / 99.12 / 100 / 100 (gate: >=95% per dimension per
   package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (73.82 / 67.32 / 78.38),
@@ -518,9 +542,9 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   0.7329, CRPS 2.0666, pooled coverage 0.9113; same-protocol zero-shot
   TimesFM 2.5 comparison MASE median 0.5772 / CRPS 1.5055 / width 2.9165
   but pooled coverage 0.8297, so Anofox remains default and TimesFM opt-in),
-  performance/state-size contract in `benchmarks/perf/` (0.239 ms/point
-  univariate idle, 0.158 ms/row for the 3-dim fused
-  pipeline, 1,824,699-byte saturated
+  performance/state-size contract in `benchmarks/perf/` (0.223 ms/point
+  univariate idle, 0.155 ms/row for the 3-dim fused
+  pipeline, 1,824,736-byte saturated
   state with exact restore) with Vitest micro-benchmarks in
   `packages/anomaly-detector-core/bench/`,
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC

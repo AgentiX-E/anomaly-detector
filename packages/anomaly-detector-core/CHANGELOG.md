@@ -59,6 +59,27 @@ First public release.
 - Forecast-guided, anomaly-guided and joint-confidence calibrators; causal
   percentile calibration; flapping suppression and level classification.
 
+### Reproducibility and API contracts
+
+- Deterministic mode: `createDetector({ deterministic: true })` seeds the
+  Random Cut Forest (shared `detector.trcf.randomSeed`, default `42`, positive
+  integer) so RCF-derived values and `confidence` are reproducible across
+  processes. In deterministic mode `confidence` excludes the RNG-derived RCF
+  term on the robust path (`max(grade, grade > threshold ? 1 : 0)`) and uses
+  the seeded RCF grade otherwise; emitted `detectedAt`, `analyzedAt` and
+  `predictedAt` derive from input timestamps instead of the wall clock.
+- `analyze(point, context, { includeTimestamps: false })` sets `analyzedAt` to
+  the sentinel `0`; `stripVolatile(result)` returns a copy without
+  `detectedAt`/`analyzedAt`/`predictedAt`; `canonicalJson(value, { precision? })`
+  serialises plain results with sorted keys and 15-significant-digit numeric
+  rounding (precision integer in `[1, 21]`) for stable digests. Both helpers
+  are exported from the root and `./utils`.
+- Documented contracts: 32-point fixed `0.8` warm-up threshold then
+  `max(0.5, quantile(1 - anomalyRate))` over 512 trailing grades; forecast
+  horizon `max(1, min(32, floor(context.length / 4)))`, short-context skip,
+  dispersion-capped intervals without `q10 <= predicted <= q90` reordering,
+  and the opt-in TimesFM dynamic-import path (no core dependency).
+
 ### Tooling
 
 - Framework-agnostic visualization output (`ChartData`), deterministic state
@@ -80,8 +101,8 @@ First public release.
   interval dispersion guard).
   See the repository `docs/BENCHMARK.md` for full tables.
 - Performance contract: `pnpm perf` (`benchmarks/perf/run.mjs`) enforces
-  univariate <= 1.0 ms/point (measured 0.239 ms/point), 3-dimension
-  multivariate <= 1.0 ms/row (0.158 ms/row) and saturated persisted state
-  <= 4 MiB (1,824,699 bytes) with exact restore; `pnpm bench` runs the
+  univariate <= 1.0 ms/point (measured 0.223 ms/point), 3-dimension
+  multivariate <= 1.0 ms/row (0.155 ms/row) and saturated persisted state
+  <= 4 MiB (1,824,736 bytes) with exact restore; `pnpm bench` runs the
   Vitest benchmark suite in `bench/detect.bench.ts`; CI runs a dedicated
   `performance` job.

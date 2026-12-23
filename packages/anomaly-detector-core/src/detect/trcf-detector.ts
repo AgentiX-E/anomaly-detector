@@ -15,6 +15,7 @@ import {
   createMultiVariateDetector,
 } from '@beshu-tech/trcf-ts'
 import type { AnomalyDetector } from '@beshu-tech/trcf-ts'
+import { SeededAnomalyDetector } from './deterministic-forest.js'
 import type {
   DataPoint,
   DetectionResult,
@@ -87,6 +88,18 @@ export interface TrcfDetectorConfig {
   anchoredStatsKnn?: AnchoredWindowStatsKnnConfigInput
   /** Per-timestamp max/mean dimension-score fusion tuning. */
   fusion?: MultivariateFusionConfigInput
+  /**
+   * Deterministic mode (default false). Seeds the Random Cut Forest with
+   * `randomSeed` and derives emitted `detectedAt` timestamps from the input
+   * point timestamp instead of `Date.now()`, so identical streams produce
+   * identical detection results across processes.
+   */
+  deterministic: boolean
+  /**
+   * Positive integer seed shared by the threshold predictor and the Random
+   * Cut Forest when `deterministic` is true (default 42).
+   */
+  randomSeed: number
 }
 
 const DEFAULT_CONFIG: TrcfDetectorConfig = {
@@ -99,6 +112,8 @@ const DEFAULT_CONFIG: TrcfDetectorConfig = {
   driftEnabled: true,
   driftDetector: 'adwin',
   robust: true,
+  deterministic: false,
+  randomSeed: 42,
 }
 
 interface SerializedState {
@@ -137,10 +152,13 @@ function validateConfig(config: TrcfDetectorConfig): void {
   if (!Number.isInteger(config.attributionContextSize) || config.attributionContextSize < 1) {
     throw new RangeError('attributionContextSize must be a positive integer')
   }
+  if (!Number.isInteger(config.randomSeed) || config.randomSeed < 1) {
+    throw new RangeError('randomSeed must be a positive integer')
+  }
 }
 
 export class TrcfDetector implements IDetector {
-  private detector: AnomalyDetector
+  private detector: Pick<AnomalyDetector, 'detect' | 'getState'>
   private config: TrcfDetectorConfig
   private attributor: DimensionAttributor | null
   private driftDetector: DriftDetector | null
@@ -161,7 +179,7 @@ export class TrcfDetector implements IDetector {
   constructor(config?: Partial<TrcfDetectorConfig>) {
     this.config = { ...DEFAULT_CONFIG, ...config }
     validateConfig(this.config)
-    this.detector = createTimeSeriesDetector(this.trcfOptions())
+    this.detector = this.createDetector()
     this.attributor = this.config.attributionEnabled ? new DimensionAttributor() : null
     this.driftDetector = this.config.driftEnabled
       ? new DriftDetector(this.config.driftDetector, this.config.driftConfig)
@@ -319,12 +337,35 @@ export class TrcfDetector implements IDetector {
     }
   }
 
-  private recreateDetector(): void {
-    if (this.isMultivariate && this.dimensionNames.length > 0) {
-      this.detector = createMultiVariateDetector(this.trcfOptions())
-    } else {
-      this.detector = createTimeSeriesDetector(this.trcfOptions())
+  private createDetector(): Pick<AnomalyDetector, 'detect' | 'getState'> {
+    if (this.config.deterministic) {
+      if (this.isMultivariate && this.dimensionNames.length > 0) {
+        return new SeededAnomalyDetector({
+          windowSize: this.config.windowSize,
+          anomalyRate: this.config.anomalyRate,
+          numberOfTrees: 30,
+          normalize: true,
+          shingleSize: 1,
+          randomSeed: this.config.randomSeed,
+        })
+      }
+      return new SeededAnomalyDetector({
+        windowSize: this.config.windowSize,
+        anomalyRate: this.config.anomalyRate,
+        numberOfTrees: this.config.numberOfTrees,
+        normalize: true,
+        shingleSize: 4,
+        randomSeed: this.config.randomSeed,
+      })
     }
+    if (this.isMultivariate && this.dimensionNames.length > 0) {
+      return createMultiVariateDetector(this.trcfOptions())
+    }
+    return createTimeSeriesDetector(this.trcfOptions())
+  }
+
+  private recreateDetector(): void {
+    this.detector = this.createDetector()
   }
 
   /**
@@ -414,8 +455,12 @@ export class TrcfDetector implements IDetector {
       ? Math.max(this.lastProcessedTimestamp ?? -Infinity, point.timestamp)
       : this.lastProcessedTimestamp
 
-    // Adaptive threshold on the robust grade. Before enough history exists,
-    // require a high grade to avoid cold-start false positives.
+    // Adaptive threshold on the robust grade. Warm-up contract: the first 32
+    // processed points use a fixed 0.8 threshold; from the 33rd point onward
+    // the threshold is max(0.5, quantile(1 - anomalyRate)) over the trailing
+    // grades (rolling window 512). Only the robust path pushes grades, so with
+    // robust disabled the threshold stays at 0.8. Feed a baseline of at least
+    // 32 points before evaluating anomalies.
     const threshold = this.scoreHistory.size >= 32
       ? Math.max(0.5, this.scoreHistory.quantile(1 - this.config.anomalyRate))
       : 0.8
@@ -423,9 +468,15 @@ export class TrcfDetector implements IDetector {
     const isAnomaly = this.config.robust
       ? (grade > threshold && grade > 0) || (this.isMultivariate && raw.isAnomaly)
       : raw.isAnomaly
+    // Deterministic mode excludes the RNG-derived RCF confidence from the
+    // emitted blend (robust path) and uses the seeded RCF grade otherwise.
     const confidence = this.config.robust
-      ? Math.max(grade, grade > threshold ? 1 : 0, raw.confidence * 0.5)
-      : raw.confidence
+      ? this.config.deterministic
+        ? Math.max(grade, grade > threshold ? 1 : 0)
+        : Math.max(grade, grade > threshold ? 1 : 0, raw.confidence * 0.5)
+      : this.config.deterministic
+        ? raw.grade
+        : raw.confidence
 
     if (this.config.robust) this.scoreHistory.push(grade)
 
@@ -440,7 +491,9 @@ export class TrcfDetector implements IDetector {
       attribution: [],
       driftDetected: driftResult.detected,
       driftDetails: driftResult.detected ? driftResult.info : undefined,
-      detectedAt: Number.isFinite(point.timestamp) ? point.timestamp : Date.now(),
+      detectedAt: this.config.deterministic
+        ? Number.isFinite(point.timestamp) ? point.timestamp : 0
+        : Number.isFinite(point.timestamp) ? point.timestamp : Date.now(),
     }
 
     return {
@@ -453,7 +506,9 @@ export class TrcfDetector implements IDetector {
       attribution,
       driftDetected: driftResult.detected,
       driftDetails: driftResult.detected ? driftResult.info : undefined,
-      detectedAt: Date.now(),
+      detectedAt: this.config.deterministic && Number.isFinite(point.timestamp)
+        ? point.timestamp
+        : Date.now(),
       metadata: this.config.robust
         ? {
             trcfScore: raw.score,

@@ -95,6 +95,80 @@ if (result.jointConfidence > 0.95) {
 }
 ```
 
+### Reproducible outputs and runtime contracts
+
+By default the upstream Random Cut Forest derives its seed from the wall clock
+and results carry wall-clock timestamps. Pass `deterministic: true` to make
+every emitted value a pure function of the input stream, configuration and
+`detector.trcf.randomSeed` (default `42`):
+
+```ts
+import {
+  createDetector,
+  canonicalJson,
+  stripVolatile,
+} from '@agentix-e/anomaly-detector-core'
+
+const detector = createDetector({ deterministic: true })
+const result = await detector.analyze(point, history, {
+  includeTimestamps: false,
+})
+const digest = canonicalJson(stripVolatile(result))
+```
+
+**Stable result contract.**
+
+| Field group | Default mode | `deterministic: true` |
+|---|---|---|
+| `isAnomaly`, `grade`, `score`, `scorePercentile`, `threshold`, `attribution`, `driftDetected`, `driftDetails`, `predicted`, `q10`, `q90`, `horizon`, `jointConfidence`, `residual`, `intervalBreached`, `calibrationMode`, `forecasterUsed` | Pure functions of the processed stream, config and forecaster model; robust fields do not depend on RCF randomness | Same, with the RCF forest seeded from `randomSeed` |
+| `confidence` / `detectionConfidence` | Robust path blends `raw.confidence * 0.5` from the RCF; varies across processes because upstream seeds from `Date.now()` | Robust path uses `max(grade, grade > threshold ? 1 : 0)` only (RNG term removed); with `robust: false` uses the seeded RCF grade |
+| `metadata.trcfScore`, `metadata.trcfGrade` | RCF diagnostics; vary across processes | Seeded and reproducible across processes for the same stream |
+| `detectedAt`, `analyzedAt`, `predictedAt` | Volatile wall-clock `Date.now()` | Input timestamps: point timestamp for detection/analysis, last finite context timestamp for forecast |
+| `analyze(..., { includeTimestamps: false })` | Sets `analyzedAt` to the sentinel `0` | Same |
+
+`setState` restores all causal robust channels, thresholds, score history and
+the deterministic config (`deterministic`, `randomSeed`). Upstream `trcf-ts`
+exposes no forest checkpoint, so the RCF itself restarts on the next point;
+exclude `metadata` (or use `stripVolatile`/`canonicalJson`) when comparing
+digests that span a restore.
+
+`canonicalJson(value, { precision? })` serialises plain result objects to
+compact JSON with lexicographically sorted keys at every depth, arrays kept in
+order, numbers rounded to `precision` significant digits (default `15`,
+integer in `[1, 21]`), `-0` normalised to `0`, non-finite numbers mapped to
+`null`, and `undefined`/function/symbol object properties omitted (array slots
+become `null`) like `JSON.stringify`. `stripVolatile(result)` returns a shallow
+copy without `detectedAt`, `analyzedAt` and `predictedAt`. Both are exported
+from the root and from `@agentix-e/anomaly-detector-core/utils`.
+
+**Warm-up contract.** The adaptive threshold is fixed at `0.8` for the first
+32 processed points. From the 33rd processed point onward it is
+`max(0.5, quantile(1 - anomalyRate))` over the trailing grades in a rolling
+window of 512 (default `anomalyRate = 0.005`). On the robust path a point is
+flagged when `grade > threshold && grade > 0` (multivariate also flags when
+`raw.isAnomaly`). Only the robust path records grades, so with
+`detector.trcf.robust: false` the threshold stays `0.8`. Feed at least 32
+baseline points before evaluating anomalies; the rule applies to `detect()`
+and `analyze()` alike.
+
+**Forecast contract.** `analyze(point, context)` derives
+`horizon = max(1, min(32, floor(context.length / 4)))` when the sanitized
+context has at least 2 finite points; otherwise it skips forecasting
+(`horizon: 0`, `predicted: [point.value]`, empty `q10`/`q90`,
+`forecasterUsed: 'none'`). Direct `forecast(context, horizon)` requires at
+least 2 finite points and an integer `horizon >= 1` (`RangeError` otherwise).
+Model intervals are forwarded length-matched to `predicted` or emptied; the
+causal dispersion cap clamps each side at
+`1.2 * sigma_context * (1 + 0.15 * (h - 1))` independently, preserving
+asymmetry. The core does **not** reorder bounds to enforce
+`q10 <= predicted <= q90`; the forecast-guided calibrator treats an interval
+as valid only when `q90 >= q10`, and `intervalBreached` requires both bounds.
+The core package has no TimesFM dependency: it uses anofox or an injected
+`forecaster.adapter`. `createNodeDetector` / `createWebDetector` wire a TimesFM
+adapter only when `forecaster.type === 'timesfm'`, and that adapter lazily
+imports `@agentix-e/timesfm-node` / `@agentix-e/timesfm-web` on first forecast;
+default and anofox paths never load it.
+
 ### With Custom Configuration
 
 ```ts
@@ -225,6 +299,9 @@ their subpath entry points (or are re-exported by the platform packages):
 | `buildSparkline(point, context, metricName?)` | `visualize` | function | Compact sparkline for dashboard cards |
 | `classifyByLevels(confidence, levels)` | `utils` | function | Maps `jointConfidence` to a named severity or `null` |
 | `suppressFlapping(history, options)` | `utils` | function | Detects alert fatigue patterns |
+| `canonicalJson(value, options?)` | root, `utils` | function | Canonical JSON with sorted keys and rounded numerics for stable digests |
+| `stripVolatile(result)` | root, `utils` | function | Removes `detectedAt`, `analyzedAt` and `predictedAt` from a result copy |
+| `SeededAnomalyDetector` | `detect` | class | Fixed-seed Random Cut Forest wrapper used by deterministic mode |
 
 ### Subpath Exports
 
@@ -236,7 +313,8 @@ their subpath entry points (or are re-exported by the platform packages):
                                              predictWithFallback, validateForecastInput
 @agentix-e/anomaly-detector-core/calibrate → ForecastGuidedCalibrator, AnomalyGuidedCalibrator,
                                              JointConfidenceCalibrator, evaluateResidual, residualEvidence
-@agentix-e/anomaly-detector-core/utils    → classifyByLevels, suppressFlapping
+@agentix-e/anomaly-detector-core/utils    → classifyByLevels, suppressFlapping, canonicalJson,
+                                             stripVolatile, DEFAULT_CANONICAL_PRECISION
 @agentix-e/anomaly-detector-core/visualize → buildChartData, buildSparkline
 ```
 
