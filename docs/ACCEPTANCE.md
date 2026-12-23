@@ -4110,3 +4110,47 @@ and the change is confined to the early-activation window of indices
 (`describe('RobustResidualDetector local-monotonicity magnitude gate of the reported percentile')`),
 including the new `opens the gate after the default two completed blocks`
 test.
+
+## 1.53 Rejected consensus-fusion and order-consistent percentile screens (iteration 44)
+
+**Motivation.** The iteration-43 checkpoint leaves a mean raw-minus-percentile
+VUS-PR gap of `-0.016535` across the 350 TSB-AD-U series, concentrated in
+short series whose top-band ranks are inverted by the interaction of the
+fixed POT gate (`1 - 4/8192 = 0.999512`), the bulk grade fade and the POT
+tail calibration (`571_YAHOO_id_21` raw 0.9470 -> percentile 0.6278). Two
+candidate families were screened: causal channel-whitened top-k consensus
+fusion and online order-consistent (isotonic) percentile clamping.
+
+**Criteria**
+1. Evidence must be reproducible on the exact full split, not only on the
+   selected diagnostic sample: the 21-series sample showed `+0.020` VUS-PR
+   for consensus fusion but the 350-series full split showed only
+   `+0.001322` raw VUS-PR at the single positive point
+   (`W2048 top3 add 0.005`) and negative VUS-PR for every other tested
+   configuration.
+2. No NAB regression is permitted on any of the three official profiles.
+   Exact NAB `Sweeper` replay showed consensus fusion at `lambda = 0.002`
+   already drops NAB to 74.464 / 67.883 / 79.087 (`-0.675 / -0.766 / -0.728`);
+   single-channel micro-fusion, score-gated fusion and tail scale floors all
+   lower NAB as well, while full-history isotonic clamping collapses NAB to
+   1.352 / -0.601 / 2.843. All are rejected.
+3. A below-gate-only isotonic clamp was also rejected: it improves four SMD /
+   OPPORTUNITY series but lowers `571_YAHOO_id_21` 0.628 -> 0.621,
+   `552_YAHOO_id_2` 0.571 -> 0.497, `281_NEK_id_5` 0.703 -> 0.602 and
+   `013_NAB_id_13` 0.686 -> 0.329, and still cannot fix above-gate POT
+   inversions.
+4. No production code or defaults change; the iteration-43 checkpoint remains
+   current (NAB **75.139 / 68.649 / 79.815**, TSB-AD-U raw **0.483446 /
+   0.872529 / 0.421789 / 0.827019**, percentile **0.466910 / 0.875010 /
+   0.404846 / 0.828743**, TSB-AD-M two-sample byte-identical).
+5. The exact percentile replay simulator used for screening matches
+   production percentile streams to `2.2e-16` on TSB-AD-U and every NAB
+   series, and reproduces the official NAB alternative matrices
+   (`75.139 / 68.649 / 79.815`); raw score streams are identical for all 350
+   TSB-AD-U series.
+6. Repository hygiene: no open GitHub issues, pull requests, code-scanning,
+   secret-scanning or Dependabot alerts (0 open each).
+
+**Outcome.** Rejected (documented in `docs/BENCHMARK.md` Section 4.49). No
+code change; this section records the falsified hypotheses and preserves the
+iteration-43 release candidate unchanged.

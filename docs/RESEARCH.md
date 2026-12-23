@@ -1172,6 +1172,29 @@ channels are eligible for acceptance.
 ## 5. Next-step roadmap (ordered by leverage)
 
 1. **P0 — Signal quality and product readiness (gate: NAB Standard >= 75 met at 75.14, Low FP >= 68 met at 68.65, Low FN >= 78 met at 79.81, TSB raw VUS-PR >= 0.4834 while percentile VUS-PR >= 0.4669; TSB-AD-M raw VUS-PR >= 0.5689 while percentile VUS-PR >= 0.5749, keeping NAB/TSB-AD-U).**
+   - Iteration 44 (rejected consensus-fusion and order-consistent percentile
+     screens): diagnosed the mean raw-minus-percentile VUS-PR gap
+     (`-0.016535`) as top-band temporal inversions on short stationary series
+     (`571_YAHOO_id_21` raw 0.9470 -> percentile 0.6278; early record score
+     2.526 at observation 527 reports 0.999604 via the POT tail while the
+     later anomaly 3.242 at observation 658, rank 0.99848 just below the
+     fixed `0.999512` gate, is pulled to 0.969599 by the bulk fade). Exact
+     350-series channel probes (18 fields) and a percentile replay simulator
+     matching production to `2.2e-16` screened two candidate families with
+     the official NAB `Sweeper` guard. Rejected: causal channel-whitened
+     top-k consensus fusion (full-350 best `W2048 top3 add 0.005` only
+     +0.001322 raw VUS-PR / +0.002491 VUS-ROC; every other tested
+     configuration lowered raw VUS-PR; NAB already -0.675 / -0.766 / -0.728
+     at `lambda = 0.002`), single-channel micro-fusion (best NAB
+     75.093 / 68.557 / 79.784), score-gated fusion (NAB Standard
+     70.280-73.755), generalized-Pareto tail scale floors (`f = 0.05` lowers
+     NAB to 73.860 / 67.737 / 78.407), full-history order-consistent
+     (isotonic) percentile clamping (NAB collapses to 1.352 / -0.601 / 2.843
+     because post-anomaly normals inherit earlier high percentiles) and a
+     below-gate-only isotonic clamp (improves SMD/OPPORTUNITY but lowers
+     `571_YAHOO_id_21`, `552_YAHOO_id_2`, `281_NEK_id_5`, `013_NAB_id_13`).
+     No production change; the iteration-43 checkpoint remains current
+     (Section 4.49, ACCEPTANCE Section 1.53).
    - Iteration 43 (two-block early activation of the causal local-monotonicity
      magnitude gate of the below-tail univariate percentile): diagnosed that
      the iteration-42 gate waited for three completed 128-observation blocks

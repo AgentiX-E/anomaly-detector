@@ -6872,3 +6872,46 @@ metrics and raw streams stay bit-identical while all four TSB-AD-U
 percentile metrics improve. The calibrated NAB AP / AUC / F1best
 trade-offs (-0.0001 / -0.0002 / -0.0001) are recorded above; independent
 future corpora should confirm the net gain.
+
+### 4.49 Rejected consensus-fusion and order-consistent percentile screens (iteration 44)
+
+**Motivation.** The iteration-43 checkpoint still shows a mean per-series raw
+minus percentile VUS-PR gap of `-0.016535` on TSB-AD-U (raw `0.483446`,
+percentile `0.466910`). The loss concentrates in short stationary series with
+strong raw rankings (`571_YAHOO_id_21` 0.9470 -> 0.6278, `552_YAHOO_id_2`
+0.8304 -> 0.5714, `281_NEK_id_5` 0.9218 -> 0.7034, `013_NAB_id_13` 0.8921 ->
+0.6855, `189_SMD_id_12` 0.8140 -> 0.6206, three OPPORTUNITY series -0.15 to
+-0.18). Causal replay on `571_YAHOO_id_21` shows top-band temporal
+inversions: the early record score `2.526` at observation 527 reports
+percentile `0.999604` through the POT tail, while the later anomaly score
+`3.242` at observation 658 (rank `0.99848`, just below the fixed
+`tailGate = 0.999512`) is pulled by the bulk grade fade to `0.969599`.
+Candidate fixes were screened on the exact 350-series channel and percentile
+caches (18 causal diagnostic fields per point) with a replay simulator that
+reproduces production percentile streams bit-for-bit (max diff `2.2e-16` on
+`571`, `058_WSD_id_30`, `473_UCR_id_171` and every NAB series; raw score
+streams identical) and the official NAB `Sweeper` as guard.
+
+**Rejected directions.**
+
+| Candidate | TSB-AD-U evidence | NAB guard / outcome |
+|---|---|---|
+| Causal channel-whitened top-k consensus fusion `score + lambda * topk(Z)` (`W = 1024/2048/4096`, `k = max/2/3/4`, add and multiplicative forms) | On the 21-series diagnostic sample `W2048 top4 add 0.015` looked like `+0.0200` VUS-PR / `+0.0206` VUS-ROC, but the full 350-series split rejected it: the only positive full-split point was `W2048 top3 add 0.005` (`0.483446 -> 0.484768` VUS-PR, `0.872529 -> 0.875020` VUS-ROC); `W2048 top3 add 0.01`, `top4 add 0.01`, `top4 mult 0.005/0.01`, `W1024 top4 add 0.01` and `W4096 top4 add 0.01` all lowered VUS-PR (`0.4706`-`0.4793`) | Exact NAB `W2048 top3 add 0.002` = 74.464 / 67.883 / 79.087, add 0.005 = 73.211 / 66.950 / 77.696, add 0.01 = 71.280 / 65.004 / 75.853; multiplicative forms worse (mult 0.002 = 70.887 / 64.729 / 75.365). All regressed the three profiles; rejected |
+| Single-channel micro-fusion `score + lambda * log1p(max(0, channel))` over 11 channels (`polyZ`, `arZ`, `trendZ`, `knnScore`, `statsKnnScore`, `subspaceZ`, `neighborDistance`, `shapeZ`, `dispersionZ`, `regimeZ`, `seasonalDiffZ`), `lambda = 0.005/0.02` | Not promoted: channels already enter the base score through their existing views, and the closest candidate (`knn` 0.005) still lowered all three NAB profiles | Best NAB = 75.093 / 68.557 / 79.784 (`-0.046 / -0.092 / -0.031`); `poly 0.02` = 72.830, `stats 0.005` = 73.070, `trend 0.005` = 74.607; `dispersionZ`/`seasonalDiffZ` at 0.005 were bit-identical. No Pareto point; rejected |
+| Score-gated consensus (`score + lambda * top3(Z)` only when `score < B`, `B = 4/6/10`, `lambda = 0.005/0.01/0.02`) | Designed to protect high-score NAB anomalies | NAB Standard 70.280-73.755 / Low FP 64.571-67.472 / Low FN 74.742-78.336; all below 75.139 / 68.649 / 79.815. Rejected |
+| Full-history online order-consistent (isotonic) percentile clamp: clamp each percentile into the range of past percentiles at lower/higher scores via two Fenwick trees | Confirms that within-series inversions, not rank ties, drive the raw-percentile gap: clamping the reported percentile into past score-ordered bounds restores raw ordering on every series (adjacent inversions 0/10 checked) and would lift TSB percentile to raw | NAB collapsed to 1.352 / -0.601 / 2.843 because every post-anomaly normal point above the past anomaly score inherits its high percentile; thresholding is destroyed. Rejected |
+| Below-gate-only isotonic clamp (cap at `tailGate`, insert only below-gate past pairs) | Mixed: `189_SMD_id_12` 0.621 -> 0.708, `848_OPPORTUNITY_id_7` 0.704 -> 0.764, `849_OPPORTUNITY_id_8` 0.697 -> 0.762, `209_SMD_id_32` 0.489 -> 0.579, but `571_YAHOO_id_21` 0.628 -> 0.621, `552_YAHOO_id_2` 0.571 -> 0.497, `281_NEK_id_5` 0.703 -> 0.602, `013_NAB_id_13` 0.686 -> 0.329 | Above-gate POT points still invert against below-gate points and the clamp lifts some later normals; no stable positive; rejected |
+| Generalized-Pareto tail scale floor `sigma >= f * |tailThreshold|` (`f = 0.005/0.01/0.02/0.05`) to prevent tiny-sigma early tail boosts | `571_YAHOO_id_21` unchanged for `f <= 0.02` (tail probability already saturated at the `base <= 1e-12` branch) | `f = 0.05` lowered NAB to 73.860 / 67.737 / 78.407; rejected |
+
+**Retained diagnosis.** The fixed POT gate (`1 - 4/8192 = 0.999512`) and the
+bulk grade fade solve a causal multi-objective trade-off: per-series causal
+rank calibration is required for NAB cross-series thresholding, while any
+time-varying rank/grade blend allows early local maxima to outrank later
+higher scores on short series. Every mechanism that removed the inversions
+globally destroyed NAB thresholding (full isotonic clamp 1.352 Standard);
+every mechanism that protected NAB left or worsened the top-band inversions.
+No production code or default changed in this iteration; the iteration-43
+checkpoint remains current (NAB 75.139 / 68.649 / 79.815, TSB-AD-U raw
+0.483446 / 0.872529 / 0.421789 / 0.827019, percentile 0.466910 / 0.875010 /
+0.404846 / 0.828743, TSB-AD-M two-sample byte-identical). Workspace
+unchanged: all 743 tests and coverage/gates from Section 4.48 stand.
