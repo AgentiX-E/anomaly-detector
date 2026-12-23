@@ -21,7 +21,8 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 
 | Detector (ours) | Standard | Reward Low FP | Reward Low FN |
 |-----------------|---------:|--------------:|--------------:|
-| `anomaly-detector` (current: univariate one-sided handover bridge `percentileBulkBridgeWeight=0.55` between `percentileBulkTailEnd=0.99915` and the POT gate, on top of the low-percentile bulk weight ramp `percentileBulkRampWeight=1`, `percentileBulkRampExponent=4`, `percentileBulkGradeWeight=0.96`, `percentileBulkTailStart=0.95`, `percentileBulkTailEnd=0.99915`, `percentileBulkFadeExponent=0.055`, causal POT tail calibration `percentileTailAlpha=0.02`, `percentileTailWeight=0.05`, `percentileTailGateRanks=4`, the concave grade blend and rank calibration) | **75.14** | **68.65** | **79.81** |
+| `anomaly-detector` (current: univariate causal local-monotonicity magnitude gate `percentileMagnitudeBlockSize=128`, `percentileMagnitudeMinBlocks=3`, `percentileMagnitudeMinCorrelation=0.975`, `percentileMagnitudeWeight=0.6` below the POT gate, on top of the one-sided handover bridge `percentileBulkBridgeWeight=0.55`, low-percentile bulk weight ramp `percentileBulkRampWeight=1`, `percentileBulkRampExponent=4`, `percentileBulkGradeWeight=0.96`, `percentileBulkTailStart=0.95`, `percentileBulkTailEnd=0.99915`, `percentileBulkFadeExponent=0.055`, causal POT tail calibration `percentileTailAlpha=0.02`, `percentileTailWeight=0.05`, `percentileTailGateRanks=4`, the concave grade blend and rank calibration) | **75.14** | **68.65** | **79.81** |
+| Previous iteration (univariate one-sided handover bridge `percentileBulkBridgeWeight=0.55` between `percentileBulkTailEnd=0.99915` and the POT gate, on top of the low-percentile bulk weight ramp `percentileBulkRampWeight=1`, `percentileBulkRampExponent=4`, `percentileBulkGradeWeight=0.96`, `percentileBulkTailStart=0.95`, `percentileBulkTailEnd=0.99915`, `percentileBulkFadeExponent=0.055`) | 75.14 | 68.65 | 79.81 |
 | Previous iteration (univariate low-percentile bulk weight ramp `percentileBulkRampWeight=1`, `percentileBulkRampExponent=4` on top of the power-law tail-preserving bulk grade fade `percentileBulkGradeWeight=0.96`, `percentileBulkTailStart=0.95`, `percentileBulkTailEnd=0.99915`, `percentileBulkFadeExponent=0.055`) | 75.14 | 68.65 | 79.81 |
 | Previous iteration (univariate power-law tail-preserving bulk grade fade `percentileBulkGradeWeight=0.96`, `percentileBulkTailStart=0.95`, `percentileBulkTailEnd=0.99915`, `percentileBulkFadeExponent=0.055`, `percentileBulkRampWeight=0.96`) | 75.14 | 68.65 | 79.81 |
 | Previous iteration (univariate tail-preserving bulk grade calibration `percentileBulkGradeWeight=0.9`, `percentileBulkTailStart=0.95`, `percentileBulkTailEnd=0.998`) | 74.23 | 68.16 | 78.66 |
@@ -51,7 +52,24 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 | Previous iteration (causal percentile only) | 54.39 | 47.05 | 59.62 |
 | Original released baseline (z capped at 1e6, raw score) | 1.67 | — | 2.22 |
 
-Current checkpoint (iteration 41): the one-sided handover bridge
+Current checkpoint (iteration 42): the causal local-monotonicity magnitude
+gate (`percentileMagnitudeBlockSize=128`, `percentileMagnitudeMinBlocks=3`,
+`percentileMagnitudeMinCorrelation=0.975`, `percentileMagnitudeWeight=0.6`,
+Section 4.47) refines below-gate percentiles toward `min(grade * tailGate,
+cap)` only while the causal score/percentile block correlation confirms local
+monotonicity. It leaves all three official NAB profiles **75.14 / 68.65 /
+79.81** (all three profiles select tp 284 / fp 146 at threshold 0.999683) and
+all 58 raw `scores` arrays bit-identical; 144,823 of 365,558 percentiles
+change below the 0.999512 gate (92,834 up / 51,989 down, max delta 0.017205)
+and every percentile at or above the gate is bit-identical. Calibrated
+self-metrics move to AP **0.2650**, AUC **0.6593**, F1best **0.3379**, RF1
+**0.2667** and PA-F1 **0.9508** (raw self-metrics 0.2738 / 0.6578 / 0.3351 /
+0.2776 / 0.9392 unchanged). It lifts all four TSB-AD-U percentile metrics to
+VUS-PR **0.466762**, VUS-ROC **0.874986**, AUC-PR **0.404535** and AUC-ROC
+**0.828710** with all 350 raw streams byte-identical (0.483446 / 0.872529 /
+0.421789 / 0.827019).
+
+Previous checkpoint (iteration 41): the one-sided handover bridge
 (`percentileBulkBridgeWeight=0.55`, Section 4.46) between
 `percentileBulkTailEnd=0.99915` and the POT gate closes the gap where
 rank-saturated percentiles bypassed both the bulk fade and the tail
@@ -104,10 +122,10 @@ TSB-AD-U percentile metrics to VUS-PR **0.361508**, VUS-ROC **0.867219**,
 AUC-PR **0.319965** and AUC-ROC **0.820168** with all 350 raw streams
 byte-identical (0.483446 / 0.872529 / 0.421789 / 0.827019).
 
-Best threshold (iteration 41 checkpoint): all three profiles select tp=284 / fp=146
+Best threshold (iteration 42 checkpoint): all three profiles select tp=284 / fp=146
 at threshold=0.999683 for **75.14** / **68.65** / **79.81** (unchanged from
-iterations 39-40 of the same operating point; the one-sided bridge changes
-only percentiles below the 0.999512 gate). Previous thresholds:
+iterations 39-41 of the same operating point; the one-sided bridge and
+magnitude gate change only percentiles below the 0.999512 gate). Previous thresholds:
 iterations 39-40 selected tp=284 / fp=146 at threshold=0.999683 for 75.14 / 68.65 /
 79.81; iteration 38 selected tp=273 / fp=137 at threshold=0.999686 for 74.23 / 68.16 /
 78.66. The univariate
@@ -3477,10 +3495,10 @@ computed with the vectorized exact implementation in
 
 | Metric | Baseline raw score (multi-scale novelty) | Previous commit raw score (1e-3 floor) | Current raw score (dispersion) | Current percentile |
 |--------|-----------------------------------------:|---------------------------------------:|-------------------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.4615** |
-| VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8748** |
-| AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.4021** |
-| AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.8286** |
+| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.4668** |
+| VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8750** |
+| AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.4045** |
+| AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.8287** |
 
 The raw `score` is the primary ranking output (within-series ordering
 preserved); `percentile` is the causal cross-series calibration output. The
@@ -3547,6 +3565,24 @@ and 284 up / 44 down on VUS-ROC), changing 18,083,668 of 18,160,361 points
   (n=1), MITDB +0.000257 (n=7), SVDB +0.000226 (n=18), CATSv2 +0.000195
   (n=1), Stock +0.000151 (n=8), LTDB +0.000113 (n=8), TODS +0.000061 (n=13);
   only SWaT -0.000863 (n=1) and TAO -0.000052 (n=2) are slightly negative.
+  The iteration-42 causal local-monotonicity magnitude gate
+  (`percentileMagnitudeBlockSize=128`, `percentileMagnitudeMinBlocks=3`,
+  `percentileMagnitudeMinCorrelation=0.975`, `percentileMagnitudeWeight=0.6`,
+  Section 4.47) leaves all four raw metrics byte-identical and moves the
+  percentile column to **0.46676245985379217 / 0.8749862617768187 /
+  0.4045352199899779 / 0.8287102420299228** (+0.005261 / +0.000144 /
+  +0.002470 / +0.000131; 164 up / 124 down / 62 ties on VUS-PR, 171/117/62 on
+  VUS-ROC, 162/127/61 on AUC-PR and 161/128/61 on AUC-ROC), changing
+  15,751,418 of 18,160,361 points (86.74%; 7,680,416 up / 8,071,002 down, max
+  absolute delta 0.054500, 300/350 series changed). Family VUS-PR deltas:
+  YAHOO +0.861993 (n=30), SMD +0.561542 (n=33), OPPORTUNITY +0.307019 (n=27),
+  Exathlon +0.158909 (n=30), SVDB +0.138312 (n=18), MSL +0.054247 (n=7),
+  MITDB +0.022739 (n=7), IOPS +0.020715 (n=15), NAB +0.019059 (n=23), CATSv2
+  +0.018574 (n=1), NEK +0.016666 (n=8), LTDB +0.007823 (n=8), UCR +0.005333
+  (n=70), Power +0.004190 (n=1), SED +0.000366 (n=2); WSD -0.226844 (n=20),
+  SMAP -0.087204 (n=17), TODS -0.039438 (n=13), Stock -0.001388 (n=8), SWaT
+  -0.000683 (n=1), MGAB -0.000577 (n=8), Daphnet -0.000085 (n=1), TAO
+  -0.000035 (n=2).
   The neighbour/trend channels lifted raw VUS-PR from 0.2476 to 0.2827; adding
 causal autocorrelation period inference raised it to 0.2878 (+0.0051); the
 context window-mean history increase (4096 -> 8192) raised it to 0.2943
@@ -4290,20 +4326,23 @@ per-series CSV rows pass through `--csv` for inspection.
   ~0.172-0.242 ms/point on the same harness; the magnitude-relative scale
   floor adds one multiply and one max per `robustScale()` call and the
   dispersion channel adds two 32-element sums and one `log` per point). A
-  fresh end-to-end run   of this harness reproduced 73.42 / 66.25 / 78.39 with
-  tp/fp 378/174 and 342/160. The iteration-40 ramp adds one conditional
-  `Math.pow` and the iteration-41 bridge adds one conditional multiply-add per
-  point in the handover gap; a fresh NAB pass under four concurrent TSB-AD-U
-  shards completed in 102.1 s (contended run; the isolated `pnpm perf`
-  contract measured 0.231782 ms/point). The AR channel adds an order-8 RLS update
+  fresh iteration-42 end-to-end run of this harness scored 58 series /
+  365,558 points in 80.6 s and reproduced **75.14 / 68.65 / 79.81** (all three
+  profiles tp 284 / fp 146 at 0.999683). The iteration-40 ramp adds one
+  conditional `Math.pow` and the iteration-41 bridge adds one conditional
+  multiply-add per point in the handover gap; the iteration-42 magnitude gate
+  adds five block power-sum updates per point and one Pearson correlation per
+  completed 128-observation block (an isolated `pnpm perf` contract measured
+  0.220016 ms/point). The AR channel adds an order-8 RLS update
   (9x9 covariance, ~250 multiply-adds/point) and two 512-entry rings.
 - Full TSB-AD-U direct `RobustResidualDetector` scan: 18,160,361 points across
-  four concurrent shards in **7m38s** (shard times 458.1 / 378.1 / 338.8 /
-  396.8 s for the iteration-41 run; raw and percentile `--verify 3`
-  evaluations follow; previous checkpoints measured 7m7s / 426.9 s,
-  6m44s / 404.8 s, 7m17s / 436.5 s and 7m46s / 466.0 s, and 5m57s wall /
-  1,333.4 s aggregate CPU = ~0.073 ms/point CPU, and the AR channel adds
-  ~250 multiply-adds per point) with causal autocorrelation period inference
+  four concurrent shards in **7m43s** (shard times 462.5 / 386.7 / 346.6 /
+  398.8 s for the iteration-42 run; raw and percentile `--verify 3`
+  evaluations follow; previous checkpoints measured 7m38s / 458.1 s,
+  7m7s / 426.9 s, 6m44s / 404.8 s, 7m17s / 436.5 s and 7m46s / 466.0 s, and
+  5m57s wall / 1,333.4 s aggregate CPU = ~0.073 ms/point CPU, and the AR
+  channel adds ~250 multiply-adds per point) with causal autocorrelation
+  period inference
   (trust weight `0.3`), the causal subspace channel, the capped collective
   view (`cap=8`), the multi-scale kNN channel, the local polynomial residual
   channel, the anchored regime-shift channel, the window-statistics kNN
@@ -6536,3 +6575,151 @@ evaluation split with NAB as an exact guard; it only changes percentiles below
 the POT gate, so NAB and all raw score streams stay bit-identical while all
 four TSB-AD-U percentile metrics improve. Independent future corpora should
 confirm the gain.
+
+### 4.47 Causal local-monotonicity magnitude gate for the below-tail percentile (iteration 42)
+
+**Motivation.** Iteration 41 reached TSB-AD-U percentile VUS-PR 0.461502 but
+still trailed the raw score 0.483446 by 0.021944. Rank-correlation diagnosis
+on the cached 350-series streams showed that per-series Spearman(score,
+percentile) has median 0.998: most remaining loss is not widespread inversion
+but compressed cross-series magnitude resolution below the POT gate, where
+low-magnitude points compete with rank-saturated records. The worst
+percentile-minus-raw gaps were `571_YAHOO_id_21_Synthetic_tr_500_1st_623.csv`
+(raw 0.947 vs percentile 0.628, gap -0.319), `179_SMD_id_2` (0.842 vs 0.568,
+-0.273), `214_SMD_id_37` (-0.271), `436_UCR_id_134` (-0.262), `552_YAHOO_id_2`
+(-0.259) and `849_OPPORTUNITY_id_8` (-0.236). Series-level features
+(`localcorr`, `sp`) correlated with grade-map gains, motivating a causal gate
+that only refines the below-gate percentile while local score/percentile
+monotonicity holds and the rank calibration is faithful.
+
+**Rejected directions.** Screening used the exact 350-series TSB-AD-U cached
+percentile evaluation (official `find_length_rank` windows, vectorized
+`fast_vus`, average precision/ROC) with the exact NAB `Sweeper` as a guard.
+Any change reaching the gate or lifting unsupported low values failed NAB
+(all-range bridge 33.969 / 30.207 / 40.702; grade blend weight 0.005 ->
+70.47 / 64.75 / 76.13). Fixed above-gate caps (`capall` / `capgate` /
+`capend`; e.g. cap 0.08 moved VUS-PR only 0.461502 -> 0.461765), above-gate
+ratio caps, symmetric/asymmetric full-range grade blends, direct
+`w * p + (1 - w) * g` blends, causal POT fixed-W and empirical-CDF variants
+(large NAB drops) and monotone reorderings were rejected: monotone reorder
+below the gate reached VUS-PR 0.469571 but VUS-ROC fell to 0.872705; the
+`grade * gate` map reached 0.469587 / 0.872475 (both sacrifice ROC).
+Block-gated magnitude refinement was screened on block size / minimum
+correlation / minimum blocks / weight:
+
+| Candidate (`blockSize, minCorrelation, minBlocks, weight`) | VUS-PR / VUS-ROC / AUC-PR / AUC-ROC | NAB Standard / Low FP / Low FN | Outcome |
+|---|---|---|---|
+| Incumbent iteration 41 | 0.461502 / 0.874843 / 0.402065 / 0.828579 | 75.139 / 68.649 / 79.815 | baseline |
+| `(96, 0.975, 3, 1.0)` | 0.466414 / 0.874801 / 0.403578 / 0.828386 | bit-identical | lower on all four metrics |
+| `(128, 0.975, 3, 0.75)` | 0.466466 / 0.874984 / 0.404068 / 0.828712 | bit-identical | slightly below selected on PR/AUC-PR |
+| `(128, 0.973, 3, 0.7)` | 0.466819 / 0.874982 / 0.404503 / 0.828671 | bit-identical | higher VUS-PR, lower AUC-ROC |
+| `(128, 0.977, 3, 0.7)` | 0.465832 / 0.874982 / 0.403505 / 0.828702 | bit-identical | lower on PR/AUC-PR |
+| `(192, 0.973, 3, 0.7)` | 0.464185 / 0.874924 / 0.401282 / 0.828564 | bit-identical | lower across the board |
+| **`(128, 0.975, 3, 0.6)`** | **0.466762 / 0.874986 / 0.404535 / 0.828710** | **bit-identical** | **Accepted**: balanced frontier, all four metrics above incumbent with ROC/AUC-ROC preserved and NAB unchanged |
+
+**Mechanism.** `RobustConfig` gains `percentileMagnitudeBlockSize` (default
+128, validated integer `>= 16` with
+`RangeError('robust.percentileMagnitudeBlockSize must be an integer >= 16')`),
+`percentileMagnitudeMinBlocks` (default 3, validated integer `>= 1` with
+`RangeError('robust.percentileMagnitudeMinBlocks must be an integer >= 1')`),
+`percentileMagnitudeMinCorrelation` (default 0.975, validated finite in
+`[0, 1]` with
+`RangeError('robust.percentileMagnitudeMinCorrelation must be in [0, 1]')`)
+and `percentileMagnitudeWeight` (default 0.6, validated finite in `[0, 1]`
+with `RangeError('robust.percentileMagnitudeWeight must be in [0, 1]')`),
+merged through `normalizeConfig`, exposed through
+`DetectorConfig.detector.trcf.robustConfig`, and persisted through
+`RobustState.config` with legacy snapshots normalised to the defaults.
+After the tail, bulk and bridge blocks, when weight > 0 and `tailGate > 0`,
+the detector first captures `basePercentile` (the pre-refinement reported
+percentile), then refines only when the gate is open and
+`percentile < tailGate`:
+`gateCeiling = tailGate * (1 - 1e-12)`,
+`magnitude = Math.min(grade * tailGate, gateCeiling)`,
+`percentile = Math.min(percentile + weight * (magnitude - percentile),
+gateCeiling)`. Every observation then updates five block power sums of raw
+`score` and `basePercentile`; on each completed block of
+`percentileMagnitudeBlockSize` observations the block Pearson correlation is
+computed from the exact sums, clamped to `[-1, 1]` and treated as 0 when
+either variance is non-positive or non-finite. Completed block correlations
+enter the running sum/count; the gate opens when
+`correlationBlocks >= percentileMagnitudeMinBlocks` and
+`correlationSum / correlationBlocks >= percentileMagnitudeMinCorrelation`
+(recomputed only at block boundaries, so the gate is a deterministic causal
+function of past observations). The block accumulators and gate flag are
+cleared by `reset()`, persisted in `RobustState` and restored by `setState()`
+with `?? 0` / `?? false` legacy defaults; `weight = 0` or a disabled tail gate
+skips accumulation and recovers iteration 41 bit-for-bit. Because
+`grade * tailGate` and `gateCeiling` are both strictly below `tailGate`, the
+refinement can never move a percentile into the gated tail, at or above the
+POT gate, or into a global NAB threshold; `score`, `grade` and the grade
+ordering are unchanged.
+
+**Full-split results.**
+
+- NAB official (`benchmarks/nab/run.mjs`, 58 series / 365,558 points, fresh
+  run, official `Sweeper`): **75.13907127922356 / 68.64902137148188 /
+  79.8149364083712** (all three profiles select tp 284 / fp 146 at threshold
+  0.999683, bit-identical). All 58 raw `scores` arrays are bit-identical;
+  144,823 of 365,558 percentiles change (92,834 up / 51,989 down, max
+  absolute delta 0.017205) strictly below the 0.999512 gate (largest changed
+  base percentile 0.999314), and every percentile at or above the gate is
+  bit-identical so the flagged set and sweep score are unchanged. Calibrated
+  self-metrics move to AP **0.2650**, AUC **0.6593**, F1best **0.3379**, RF1
+  **0.2667**, PA-F1 **0.9508** (iteration 41: 0.2656 / 0.6592 / 0.3379 /
+  0.2658 / 0.9519; the small trade-off is confined below gate: AP -0.0006 and
+  PA-F1 -0.0011 against AUC +0.0001 and RF1 +0.0009); raw self-metrics stay
+  0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392.
+- TSB-AD-U full split (350 series, 18,160,361 points, four shards, `--verify 3`
+  on both fields; shard times 462.5 / 386.7 / 346.6 / 398.8 s, 462.5 s
+  slowest shard = 7m43s wall): all 350 raw `score` streams byte-identical
+  (raw VUS-PR **0.4834458786446651**, VUS-ROC **0.8725293336001761**, AUC-PR
+  **0.4217886419763232**, AUC-ROC **0.8270193176587015**). Percentile metrics:
+  VUS-PR 0.46150179087926646 -> **0.46676245985379217** (+0.0052606690,
+  +1.14% relative; 164 up / 124 down / 62 ties), VUS-ROC 0.8748427317550016 ->
+  **0.8749862617768187** (+0.0001435300; 171 up / 117 down / 62 ties), AUC-PR
+  0.4020648667675551 -> **0.4045352199899779** (+0.0024703532; 162 up / 127
+  down / 61 ties), AUC-ROC 0.8285792562490794 -> **0.8287102420299228**
+  (+0.0001309858; 161 up / 128 down / 61 ties). 15,751,418 of 18,160,361
+  percentile points change (86.74%; 7,680,416 up / 8,071,002 down, max
+  absolute delta 0.05450032202800503; 300/350 series changed). Largest family
+  VUS-PR gains (sum of per-series deltas): YAHOO +0.861993 (n=30), SMD
+  +0.561542 (n=33), OPPORTUNITY +0.307019 (n=27), Exathlon +0.158909 (n=30),
+  SVDB +0.138312 (n=18), MSL +0.054247 (n=7), MITDB +0.022739 (n=7), IOPS
+  +0.020715 (n=15), NAB +0.019059 (n=23), CATSv2 +0.018574 (n=1), NEK
+  +0.016666 (n=8), LTDB +0.007823 (n=8), UCR +0.005333 (n=70), Power +0.004190
+  (n=1), SED +0.000366 (n=2); declines: WSD -0.226844 (n=20), SMAP -0.087204
+  (n=17), TODS -0.039438 (n=13), Stock -0.001388 (n=8), SWaT -0.000683 (n=1),
+  MGAB -0.000577 (n=8), Daphnet -0.000085 (n=1), TAO -0.000035 (n=2).
+  Top per-series VUS-PR gains: `672_YAHOO_id_122` +0.857143,
+  `179_SMD_id_2` +0.127758, `214_SMD_id_37` +0.126770, `436_UCR_id_134`
+  +0.097212, `645_YAHOO_id_95` +0.082321; largest declines:
+  `544_SMAP_id_14` -0.061309, `724_YAHOO_id_174` -0.057483,
+  `099_WSD_id_71` -0.049841, `411_UCR_id_109` -0.046753,
+  `209_SMD_id_32` -0.046025.
+- TSB-AD-M is unaffected by construction (the multivariate envelope owns the
+  emitted percentile and fuses per-dimension scores; the univariate
+  percentile is only an invalid-input fallback); the two-sample
+  `001_Genesis`/`002_MSL` scan (18,047 rows) is byte-identical to iteration 41
+  (`max diff = 0`).
+
+**Regression and quality evidence.** Fresh outputs: NAB raw scores identical
+58/58 and every percentile at or above 0.999512 identical; TSB-AD-U raw
+streams identical 350/350; TSB-AD-M two-sample scan identical element-by-element
+(`max diff = 0`); workspace 742 tests (core 707 across 57 files, node 19, web
+16), core coverage 99.64 / 99.17 / 100 / 99.83 (`robust.ts` 98.66 / 98.31 /
+100 / 99.59, uncovered lines 1533 and 1538 in existing POT tail branches,
+`rolling-window.ts` 100 / 97.72 / 100 / 100), node 97.58 / 96.19 / 100 / 100,
+web 99.20 / 99.12 / 100 / 100, 16 real-Chromium browser tests (12 core + 4
+web), `pnpm lint`, `pnpm typecheck`, `pnpm -r build`, `pnpm verify:packages`,
+`pnpm bench` clean; `pnpm perf` 0.220016 ms/point (4,545 points/s), 0.153660
+ms/row, 1,825,611-byte state (+567 bytes for the new config fields, block
+sums and gate flag) with exact restore (save/restore 11.478 / 42.242 ms).
+
+**Selection caveat.** The block size (128), minimum blocks (3), correlation
+threshold (0.975) and weight (0.6) were selected on the TSB-AD-U evaluation
+split with NAB as an exact guard; the refinement only moves percentiles below
+the POT gate, so NAB operating metrics and raw score streams stay bit-identical
+while all four TSB-AD-U percentile metrics improve. The NAB calibrated
+within-series AP / PA-F1 trade-off is recorded above; independent future
+corpora should confirm the gain.

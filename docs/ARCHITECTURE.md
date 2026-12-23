@@ -453,7 +453,20 @@ core/src/
      `grade < percentile`, closing the handover gap without ever lifting a
      value into the gated tail; the gap is empty when the gate is disabled or
      `tailGate <= percentileBulkTailEnd`, and `0` disables the bridge.
-     `score` and `grade` are never modified.
+     Below the POT gate a causal local-monotonicity gate accumulates raw
+     `score` and the base percentile in blocks of
+     `percentileMagnitudeBlockSize` (default `128`, validated integer `>= 16`)
+     and averages each completed block's Pearson correlation. Once at least
+     `percentileMagnitudeMinBlocks` blocks (default `3`, validated integer
+     `>= 1`) exist and their mean reaches `percentileMagnitudeMinCorrelation`
+     (default `0.975`, validated in `[0, 1]`), values below `tailGate` are
+     refined by `percentile += percentileMagnitudeWeight * (min(grade *
+     tailGate, cap) - percentile)` (`percentileMagnitudeWeight`: default
+     `0.6`, validated in `[0, 1]`; `0` disables), clamped to
+     `tailGate * (1 - 1e-12)` so the refinement never enters the gated tail.
+     The gate state and block accumulators round-trip through state and
+     reset to closed defaults on legacy snapshots. `score` and `grade` are
+     never modified.
 3. **Adaptive threshold** on `grade`: `max(0.5, quantile(1 - anomalyRate))`
    of recent grade history (0.8 during cold start).
 
@@ -555,7 +568,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 735 tests across 3 packages (core 700 across 57 files, node 19, web 16),
+- **Unit**: 742 tests across 3 packages (core 707 across 57 files, node 19, web 16),
   no module mocking of the code under test (DI seams only); README examples
   and synthetic attribution are executable tests; `test/unit/perf.test.ts`
   pins throughput budgets and bounded state growth
@@ -567,12 +580,12 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   rejection)
   covering detect + calibrate + utils + TimesFM Web adapter; Vite
   `optimizeDeps.exclude` keeps the WASM path resolvable
-- **Coverage**: core 99.65% stmts / 99.18% branch / 100% funcs / 99.83% lines
+- **Coverage**: core 99.64% stmts / 99.17% branch / 100% funcs / 99.83% lines
   (`canonical.ts`, `deterministic-forest.ts`, `rolling-window.ts`,
   `anchored-window-stats-knn.ts`, `pooled-window-stats-knn.ts`,
   `dispersion.ts`, `surge.ts`, `multivariate-fusion.ts` all 100 / 100 / 100 /
-  100; `envelope.ts` 99.63 / 99.08 / 100 / 100, `robust.ts` 98.68 / 98.3 /
-  100 / 99.52); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 /
+  100; `envelope.ts` 99.63 / 99.08 / 100 / 100, `robust.ts` 98.66 / 98.31 /
+  100 / 99.59); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 /
   100 (gate: >=95% per dimension per package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (75.14 / 68.65 / 79.81),
   synthetic attribution harness in `benchmarks/attribution/` (21 scenarios,
@@ -583,14 +596,14 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   0.7329, CRPS 2.0666, pooled coverage 0.9113; same-protocol zero-shot
   TimesFM 2.5 comparison MASE median 0.5772 / CRPS 1.5055 / width 2.9165
   but pooled coverage 0.8297, so Anofox remains default and TimesFM opt-in),
-  performance/state-size contract in `benchmarks/perf/` (0.231782 ms/point
-  univariate, 0.156929 ms/row for the 3-dim fused
-  pipeline, 1,825,044-byte saturated
+  performance/state-size contract in `benchmarks/perf/` (0.220016 ms/point
+  univariate, 0.153660 ms/row for the 3-dim fused
+  pipeline, 1,825,611-byte saturated
   state with exact restore) with Vitest micro-benchmarks in
   `packages/anomaly-detector-core/bench/`,
   TSB-AD-U harness in `benchmarks/tsb-ad/` (raw VUS-PR 0.4834, VUS-ROC
-  0.8725, rank 1/33; calibrated percentile VUS-PR 0.4615 / VUS-ROC 0.8748,
-  AUC-PR 0.4021, AUC-ROC 0.8286) and TSB-AD-M
+  0.8725, rank 1/33; calibrated percentile VUS-PR 0.4668 / VUS-ROC 0.8750,
+  AUC-PR 0.4045, AUC-ROC 0.8287) and TSB-AD-M
   multivariate harness in `benchmarks/tsb-ad-m/` (full 180-series split,
   19,588,816 rows / 245,823,278 cell updates; raw VUS-PR 0.5689 / VUS-ROC
   0.8904, causal percentile VUS-PR 0.5749 / VUS-ROC 0.8919; rank 1/32;

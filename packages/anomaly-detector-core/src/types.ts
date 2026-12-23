@@ -387,6 +387,14 @@ export interface DetectorConfig {
         percentileBulkRampExponent?: number
         /** One-sided bridge weight closing the handover gap between `percentileBulkTailEnd` and the POT tail gate, in [0, 1] (default 0.55). */
         percentileBulkBridgeWeight?: number
+        /** Block size of the causal score/percentile correlation gate for the below-gate magnitude refinement (integer >= 16, default 128). */
+        percentileMagnitudeBlockSize?: number
+        /** Minimum completed correlation blocks before the magnitude gate may open (integer >= 1, default 3). */
+        percentileMagnitudeMinBlocks?: number
+        /** Minimum running-average score/percentile Pearson correlation for the magnitude gate, in [0, 1] (default 0.975). */
+        percentileMagnitudeMinCorrelation?: number
+        /** Weight of the below-tail-gate magnitude refinement in [0, 1] (default 0.6; 0 disables). */
+        percentileMagnitudeWeight?: number
         weights?: {
           point?: number
           seasonal?: number

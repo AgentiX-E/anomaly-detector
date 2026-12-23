@@ -129,6 +129,22 @@
  * percentile and a disabled gate (`percentileTailGateRanks <= 0`) or
  * `gate <= end` leaves the gap empty.
  *
+ * Below the POT tail gate a local-monotonicity gate can refine the percentile
+ * toward the saturating grade magnitude. The detector accumulates the raw
+ * `score` and the base reported percentile in causal blocks of
+ * `percentileMagnitudeBlockSize` observations (default 128) and adds each
+ * completed block's Pearson correlation to a running mean. Once at least
+ * `percentileMagnitudeMinBlocks` blocks (default 3) exist and their mean
+ * correlation reaches `percentileMagnitudeMinCorrelation` (default 0.975),
+ * values below `tailGate` are blended toward `grade * tailGate` by
+ * `percentileMagnitudeWeight` (default 0.6):
+ * `percentile += w * (min(grade * tailGate, cap) - percentile)`. The mapped
+ * magnitude stays strictly below `tailGate`, so the POT-gated tail and every
+ * global-threshold operating point stay bit-identical; when local rank and
+ * magnitude disagree the gate stays closed and the temporal rank calibration
+ * is untouched. `percentileMagnitudeWeight = 0` or a disabled gate disables
+ * the refinement.
+ *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
  * and eviction are O(W) memory moves with W bounded by windowSize.
@@ -656,6 +672,34 @@ export interface RobustConfig {
    * range `[0, 1]` (default 0.55).
    */
   percentileBulkBridgeWeight: number
+  /**
+   * Block size of the causal streaming score/percentile correlation estimate
+   * that gates the below-gate magnitude refinement. Every completed block of
+   * `percentileMagnitudeBlockSize` observations contributes the Pearson
+   * correlation between raw `score` and the base reported percentile to the
+   * running average. Valid integer >= 16 (default 128).
+   */
+  percentileMagnitudeBlockSize: number
+  /**
+   * Minimum number of completed correlation blocks before the local-
+   * monotonicity gate may open. Valid integer >= 1 (default 3).
+   */
+  percentileMagnitudeMinBlocks: number
+  /**
+   * Minimum running-average Pearson correlation between score and base
+   * percentile for the magnitude gate to open. Valid range `[0, 1]`
+   * (default 0.975).
+   */
+  percentileMagnitudeMinCorrelation: number
+  /**
+   * Weight of the below-tail-gate magnitude refinement:
+   * `percentile += w * (min(grade * tailGate, cap) - percentile)` for
+   * `percentile < tailGate` when the local-monotonicity gate is open. The
+   * mapped value stays strictly below `tailGate` so the gated tail is never
+   * modified. `0` disables the refinement. Valid range `[0, 1]`
+   * (default 0.6).
+   */
+  percentileMagnitudeWeight: number
   /** Configuration of the causal context channels. */
   context: ContextConfig
   /** Configuration of the causal multi-scale prototype-novelty ensemble. */
@@ -779,6 +823,10 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   percentileBulkRampWeight: 1,
   percentileBulkRampExponent: 4,
   percentileBulkBridgeWeight: 0.55,
+  percentileMagnitudeBlockSize: 128,
+  percentileMagnitudeMinBlocks: 3,
+  percentileMagnitudeMinCorrelation: 0.975,
+  percentileMagnitudeWeight: 0.6,
   context: normalizeContextConfig(),
   novelty: normalizeNoveltyEnsembleConfig(),
   neighbor: normalizeNeighborConfig(),
@@ -873,6 +921,15 @@ interface RobustState {
   statsWindow?: number[]
   ar?: ArResidualState
   dispersion?: DispersionShiftState
+  percentileMagnitudeBlockCount?: number
+  percentileMagnitudeSumScore?: number
+  percentileMagnitudeSumScoreSq?: number
+  percentileMagnitudeSumPercentile?: number
+  percentileMagnitudeSumPercentileSq?: number
+  percentileMagnitudeSumProduct?: number
+  percentileMagnitudeCorrelationSum?: number
+  percentileMagnitudeCorrelationBlocks?: number
+  percentileMagnitudeGateOpen?: boolean
 }
 
 function median(values: number[]): number {
@@ -945,6 +1002,15 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
       config?.percentileBulkRampExponent ?? DEFAULT_ROBUST_CONFIG.percentileBulkRampExponent,
     percentileBulkBridgeWeight:
       config?.percentileBulkBridgeWeight ?? DEFAULT_ROBUST_CONFIG.percentileBulkBridgeWeight,
+    percentileMagnitudeBlockSize:
+      config?.percentileMagnitudeBlockSize ?? DEFAULT_ROBUST_CONFIG.percentileMagnitudeBlockSize,
+    percentileMagnitudeMinBlocks:
+      config?.percentileMagnitudeMinBlocks ?? DEFAULT_ROBUST_CONFIG.percentileMagnitudeMinBlocks,
+    percentileMagnitudeMinCorrelation:
+      config?.percentileMagnitudeMinCorrelation ??
+      DEFAULT_ROBUST_CONFIG.percentileMagnitudeMinCorrelation,
+    percentileMagnitudeWeight:
+      config?.percentileMagnitudeWeight ?? DEFAULT_ROBUST_CONFIG.percentileMagnitudeWeight,
     context: normalizeContextConfig(config?.context),
     novelty: normalizeNoveltyEnsembleConfig(config?.novelty),
     neighbor: normalizeNeighborConfig(config?.neighbor),
@@ -1057,6 +1123,26 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
   ) {
     throw new RangeError('robust.percentileBulkBridgeWeight must be in [0, 1]')
   }
+  if (!Number.isInteger(merged.percentileMagnitudeBlockSize) || merged.percentileMagnitudeBlockSize < 16) {
+    throw new RangeError('robust.percentileMagnitudeBlockSize must be an integer >= 16')
+  }
+  if (!Number.isInteger(merged.percentileMagnitudeMinBlocks) || merged.percentileMagnitudeMinBlocks < 1) {
+    throw new RangeError('robust.percentileMagnitudeMinBlocks must be an integer >= 1')
+  }
+  if (
+    !Number.isFinite(merged.percentileMagnitudeMinCorrelation) ||
+    merged.percentileMagnitudeMinCorrelation < 0 ||
+    merged.percentileMagnitudeMinCorrelation > 1
+  ) {
+    throw new RangeError('robust.percentileMagnitudeMinCorrelation must be in [0, 1]')
+  }
+  if (
+    !Number.isFinite(merged.percentileMagnitudeWeight) ||
+    merged.percentileMagnitudeWeight < 0 ||
+    merged.percentileMagnitudeWeight > 1
+  ) {
+    throw new RangeError('robust.percentileMagnitudeWeight must be in [0, 1]')
+  }
   return merged
 }
 
@@ -1094,6 +1180,15 @@ export class RobustResidualDetector {
   private period = 0
   private cycleMs = 0
   private phaseClock = 0
+  private magnitudeBlockCount = 0
+  private magnitudeSumScore = 0
+  private magnitudeSumScoreSq = 0
+  private magnitudeSumPercentile = 0
+  private magnitudeSumPercentileSq = 0
+  private magnitudeSumProduct = 0
+  private magnitudeCorrelationSum = 0
+  private magnitudeCorrelationBlocks = 0
+  private magnitudeGateOpen = false
 
   constructor(config?: RobustConfigInput) {
     this.config = normalizeConfig(config)
@@ -1488,6 +1583,51 @@ export class RobustResidualDetector {
         }
       }
     }
+    const basePercentile = percentile
+    const magnitudeWeight = this.config.percentileMagnitudeWeight
+    if (magnitudeWeight > 0 && tailGate > 0) {
+      const gateCeiling = tailGate * (1 - 1e-12)
+      if (this.magnitudeGateOpen && percentile < tailGate) {
+        const magnitude = Math.min(grade * tailGate, gateCeiling)
+        const blended = percentile + magnitudeWeight * (magnitude - percentile)
+        percentile = Math.min(blended, gateCeiling)
+      }
+      // Accumulate the raw score and base percentile into the current causal
+      // correlation block; completed blocks update the running correlation
+      // average that opens or closes the local-monotonicity gate.
+      this.magnitudeBlockCount++
+      this.magnitudeSumScore += score
+      this.magnitudeSumScoreSq += score * score
+      this.magnitudeSumPercentile += basePercentile
+      this.magnitudeSumPercentileSq += basePercentile * basePercentile
+      this.magnitudeSumProduct += score * basePercentile
+      if (this.magnitudeBlockCount === this.config.percentileMagnitudeBlockSize) {
+        const n = this.magnitudeBlockCount
+        const varianceScore = this.magnitudeSumScoreSq - (this.magnitudeSumScore * this.magnitudeSumScore) / n
+        const variancePercentile =
+          this.magnitudeSumPercentileSq - (this.magnitudeSumPercentile * this.magnitudeSumPercentile) / n
+        const covariance =
+          this.magnitudeSumProduct - (this.magnitudeSumScore * this.magnitudeSumPercentile) / n
+        let correlation = 0
+        if (varianceScore > 0 && variancePercentile > 0) {
+          correlation = covariance / Math.sqrt(varianceScore * variancePercentile)
+          if (!Number.isFinite(correlation)) correlation = 0
+          else correlation = Math.min(1, Math.max(-1, correlation))
+        }
+        this.magnitudeCorrelationSum += correlation
+        this.magnitudeCorrelationBlocks++
+        this.magnitudeGateOpen =
+          this.magnitudeCorrelationBlocks >= this.config.percentileMagnitudeMinBlocks &&
+          this.magnitudeCorrelationSum / this.magnitudeCorrelationBlocks >=
+            this.config.percentileMagnitudeMinCorrelation
+        this.magnitudeBlockCount = 0
+        this.magnitudeSumScore = 0
+        this.magnitudeSumScoreSq = 0
+        this.magnitudeSumPercentile = 0
+        this.magnitudeSumPercentileSq = 0
+        this.magnitudeSumProduct = 0
+      }
+    }
     return {
       score,
       grade,
@@ -1534,6 +1674,15 @@ export class RobustResidualDetector {
     this.arChannel.reset()
     this.dispersionChannel.reset()
     this.sustainBuffer = []
+    this.magnitudeBlockCount = 0
+    this.magnitudeSumScore = 0
+    this.magnitudeSumScoreSq = 0
+    this.magnitudeSumPercentile = 0
+    this.magnitudeSumPercentileSq = 0
+    this.magnitudeSumProduct = 0
+    this.magnitudeCorrelationSum = 0
+    this.magnitudeCorrelationBlocks = 0
+    this.magnitudeGateOpen = false
     this.timestampPeriod = false
     this.phases = this.period > 0
       ? Array.from({ length: this.period }, () => [])
@@ -1582,6 +1731,15 @@ export class RobustResidualDetector {
       sustain: [...this.sustainBuffer],
       ar: this.arChannel.getState(),
       dispersion: this.dispersionChannel.getState(),
+      percentileMagnitudeBlockCount: this.magnitudeBlockCount,
+      percentileMagnitudeSumScore: this.magnitudeSumScore,
+      percentileMagnitudeSumScoreSq: this.magnitudeSumScoreSq,
+      percentileMagnitudeSumPercentile: this.magnitudeSumPercentile,
+      percentileMagnitudeSumPercentileSq: this.magnitudeSumPercentileSq,
+      percentileMagnitudeSumProduct: this.magnitudeSumProduct,
+      percentileMagnitudeCorrelationSum: this.magnitudeCorrelationSum,
+      percentileMagnitudeCorrelationBlocks: this.magnitudeCorrelationBlocks,
+      percentileMagnitudeGateOpen: this.magnitudeGateOpen,
     }
   }
 
@@ -1650,6 +1808,15 @@ export class RobustResidualDetector {
           .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
           .slice(-this.config.sustainView.window)
       : []
+    this.magnitudeBlockCount = state.percentileMagnitudeBlockCount ?? 0
+    this.magnitudeSumScore = state.percentileMagnitudeSumScore ?? 0
+    this.magnitudeSumScoreSq = state.percentileMagnitudeSumScoreSq ?? 0
+    this.magnitudeSumPercentile = state.percentileMagnitudeSumPercentile ?? 0
+    this.magnitudeSumPercentileSq = state.percentileMagnitudeSumPercentileSq ?? 0
+    this.magnitudeSumProduct = state.percentileMagnitudeSumProduct ?? 0
+    this.magnitudeCorrelationSum = state.percentileMagnitudeCorrelationSum ?? 0
+    this.magnitudeCorrelationBlocks = state.percentileMagnitudeCorrelationBlocks ?? 0
+    this.magnitudeGateOpen = state.percentileMagnitudeGateOpen ?? false
     this.timestampPeriod =
       this.config.seasonalPeriod === 0 && this.cycleMs > 0 && this.period > 0
     this.phases = state.phases ? state.phases.map((p) => [...p]) : []

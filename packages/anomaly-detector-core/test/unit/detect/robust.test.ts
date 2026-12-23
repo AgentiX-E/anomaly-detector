@@ -1130,3 +1130,228 @@ describe('RobustResidualDetector bulk grade calibration of the reported percenti
     }
   })
 })
+
+describe('RobustResidualDetector local-monotonicity magnitude gate of the reported percentile', () => {
+  const base = {
+    windowSize: 32,
+    minHistory: 4,
+    seasonalPeriod: 0,
+    calibrationWindow: 512,
+    percentileTailWeight: 0,
+    percentileBulkGradeWeight: 0,
+    percentileTailGateRanks: 51,
+  }
+  const gate = 1 - 51 / 512
+  const values = (() => {
+    let seed = 987654321
+    return Array.from({ length: 360 }, (_, i) => {
+      seed = (1664525 * seed + 1013904223) >>> 0
+      return 10 + 0.01 * i + (seed / 4294967296) * 3
+    })
+  })()
+
+  it('exposes defaults and validates the magnitude gate parameters', () => {
+    const config = new RobustResidualDetector(base).getState().config
+    expect(config.percentileMagnitudeBlockSize).toBe(128)
+    expect(config.percentileMagnitudeMinBlocks).toBe(3)
+    expect(config.percentileMagnitudeMinCorrelation).toBe(0.975)
+    expect(config.percentileMagnitudeWeight).toBe(0.6)
+    for (const blockSize of [8, 15, 16.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new RobustResidualDetector({ percentileMagnitudeBlockSize: blockSize })).toThrow(
+        'robust.percentileMagnitudeBlockSize must be an integer >= 16',
+      )
+    }
+    for (const minBlocks of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new RobustResidualDetector({ percentileMagnitudeMinBlocks: minBlocks })).toThrow(
+        'robust.percentileMagnitudeMinBlocks must be an integer >= 1',
+      )
+    }
+    for (const minCorrelation of [-0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(
+        () => new RobustResidualDetector({ percentileMagnitudeMinCorrelation: minCorrelation }),
+      ).toThrow('robust.percentileMagnitudeMinCorrelation must be in [0, 1]')
+    }
+    for (const weight of [-0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new RobustResidualDetector({ percentileMagnitudeWeight: weight })).toThrow(
+        'robust.percentileMagnitudeWeight must be in [0, 1]',
+      )
+    }
+  })
+
+  it('opens the gate after the configured blocks and blends toward the gated grade', () => {
+    const config = {
+      ...base,
+      percentileMagnitudeBlockSize: 16,
+      percentileMagnitudeMinBlocks: 2,
+      percentileMagnitudeMinCorrelation: 0,
+      percentileMagnitudeWeight: 1,
+    }
+    const reference = new RobustResidualDetector({ ...config, percentileMagnitudeWeight: 0 })
+    const gated = new RobustResidualDetector(config)
+    const ceiling = gate * (1 - 1e-12)
+    let sawBelow = false
+    let sawAbove = false
+    let sawChanged = false
+    for (const [index, value] of values.entries()) {
+      const ref = reference.update(value, index)
+      const out = gated.update(value, index)
+      expect(out.score).toBe(ref.score)
+      expect(out.grade).toBe(ref.grade)
+      if (index < 32) {
+        expect(out.percentile).toBe(ref.percentile)
+        continue
+      }
+      if (ref.percentile < gate) {
+        const magnitude = Math.min(ref.grade * gate, ceiling)
+        const expected = Math.min(ref.percentile + (magnitude - ref.percentile), ceiling)
+        expect(out.percentile).toBeCloseTo(expected, 12)
+        if (expected !== ref.percentile) sawChanged = true
+        sawBelow = true
+      } else {
+        expect(out.percentile).toBe(ref.percentile)
+        sawAbove = true
+      }
+    }
+    expect(sawBelow).toBe(true)
+    expect(sawAbove).toBe(true)
+    expect(sawChanged).toBe(true)
+  })
+
+  it('applies a fractional magnitude weight only when the gate opens', () => {
+    const config = {
+      ...base,
+      percentileMagnitudeBlockSize: 16,
+      percentileMagnitudeMinBlocks: 1,
+      percentileMagnitudeMinCorrelation: 0,
+      percentileMagnitudeWeight: 0.6,
+    }
+    const reference = new RobustResidualDetector({ ...config, percentileMagnitudeWeight: 0 })
+    const gated = new RobustResidualDetector(config)
+    const ceiling = gate * (1 - 1e-12)
+    let changed = 0
+    for (const [index, value] of values.entries()) {
+      const ref = reference.update(value, index)
+      const out = gated.update(value, index)
+      if (index < 16 || ref.percentile >= gate) {
+        expect(out.percentile).toBe(ref.percentile)
+      } else {
+        const magnitude = Math.min(ref.grade * gate, ceiling)
+        const expected = Math.min(ref.percentile + 0.6 * (magnitude - ref.percentile), ceiling)
+        expect(out.percentile).toBeCloseTo(expected, 12)
+        if (Math.abs(out.percentile - ref.percentile) > 1e-9) changed++
+      }
+    }
+    expect(changed).toBeGreaterThan(0)
+  })
+
+  it('keeps the gate closed when the correlation never reaches the threshold', () => {
+    const config = {
+      ...base,
+      percentileMagnitudeBlockSize: 16,
+      percentileMagnitudeMinBlocks: 1,
+      percentileMagnitudeMinCorrelation: 1,
+      percentileMagnitudeWeight: 1,
+    }
+    const reference = new RobustResidualDetector({ ...config, percentileMagnitudeWeight: 0 })
+    const gated = new RobustResidualDetector(config)
+    for (const [index, value] of values.entries()) {
+      const ref = reference.update(value, index)
+      const out = gated.update(value, index)
+      expect(out.percentile).toBe(ref.percentile)
+    }
+  })
+
+  it('treats zero-variance blocks as uncorrelated and keeps outputs finite', () => {
+    const config = {
+      ...base,
+      percentileMagnitudeBlockSize: 16,
+      percentileMagnitudeMinBlocks: 1,
+      percentileMagnitudeMinCorrelation: 0.5,
+      percentileMagnitudeWeight: 1,
+    }
+    const reference = new RobustResidualDetector({ ...config, percentileMagnitudeWeight: 0 })
+    const gated = new RobustResidualDetector(config)
+    for (let i = 0; i < 120; i++) {
+      const ref = reference.update(10, i)
+      const out = gated.update(10, i)
+      expect(Number.isFinite(out.percentile)).toBe(true)
+      expect(out.percentile).toBe(ref.percentile)
+    }
+  })
+
+  it('is disabled by a zero weight or a disabled tail gate and resets cleanly', () => {
+    const config = {
+      ...base,
+      percentileMagnitudeBlockSize: 16,
+      percentileMagnitudeMinBlocks: 1,
+      percentileMagnitudeMinCorrelation: 0,
+      percentileMagnitudeWeight: 1,
+    }
+    const zeroWeight = new RobustResidualDetector({ ...config, percentileMagnitudeWeight: 0 })
+    const zeroGate = new RobustResidualDetector({ ...config, percentileTailGateRanks: 0 })
+    for (const [index, value] of values.entries()) {
+      expect(zeroGate.update(value, index).percentile).toBe(
+        zeroWeight.update(value, index).percentile,
+      )
+    }
+    const reset = new RobustResidualDetector(config)
+    for (const [index, value] of values.slice(0, 100).entries()) reset.update(value, index)
+    reset.reset()
+    const fresh = new RobustResidualDetector(config)
+    for (const [index, value] of values.slice(0, 100).entries()) {
+      expect(reset.update(value, index).percentile).toBe(fresh.update(value, index).percentile)
+    }
+  })
+
+  it('persists config and accumulators and restores legacy defaults', () => {
+    const config = {
+      ...base,
+      percentileMagnitudeBlockSize: 16,
+      percentileMagnitudeMinBlocks: 1,
+      percentileMagnitudeMinCorrelation: 0,
+      percentileMagnitudeWeight: 0.6,
+    }
+    const original = new RobustResidualDetector(config)
+    for (let i = 0; i < 150; i++) original.update(values[i]!, i)
+    const state = original.getState()
+    expect(state.config.percentileMagnitudeBlockSize).toBe(16)
+    expect(state.config.percentileMagnitudeMinBlocks).toBe(1)
+    expect(state.config.percentileMagnitudeMinCorrelation).toBe(0)
+    expect(state.config.percentileMagnitudeWeight).toBe(0.6)
+    const restored = new RobustResidualDetector(base)
+    restored.setState(state)
+    expect(restored.getState().config.percentileMagnitudeWeight).toBe(0.6)
+    expect(restored.getState().percentileMagnitudeBlockCount).toBe(state.percentileMagnitudeBlockCount)
+    expect(restored.getState().percentileMagnitudeGateOpen).toBe(state.percentileMagnitudeGateOpen)
+    for (let i = 150; i < values.length; i++) {
+      const a = original.update(values[i]!, i)
+      const b = restored.update(values[i]!, i)
+      expect(b.score).toBe(a.score)
+      expect(b.percentile).toBeCloseTo(a.percentile, 12)
+    }
+    const legacyState = JSON.parse(JSON.stringify(state)) as Record<string, never>
+    delete legacyState.config.percentileMagnitudeBlockSize
+    delete legacyState.config.percentileMagnitudeMinBlocks
+    delete legacyState.config.percentileMagnitudeMinCorrelation
+    delete legacyState.config.percentileMagnitudeWeight
+    delete legacyState.percentileMagnitudeBlockCount
+    delete legacyState.percentileMagnitudeSumScore
+    delete legacyState.percentileMagnitudeSumScoreSq
+    delete legacyState.percentileMagnitudeSumPercentile
+    delete legacyState.percentileMagnitudeSumPercentileSq
+    delete legacyState.percentileMagnitudeSumProduct
+    delete legacyState.percentileMagnitudeCorrelationSum
+    delete legacyState.percentileMagnitudeCorrelationBlocks
+    delete legacyState.percentileMagnitudeGateOpen
+    const legacy = new RobustResidualDetector(base)
+    legacy.setState(legacyState as never)
+    expect(legacy.getState().config.percentileMagnitudeBlockSize).toBe(128)
+    expect(legacy.getState().config.percentileMagnitudeMinBlocks).toBe(3)
+    expect(legacy.getState().config.percentileMagnitudeMinCorrelation).toBe(0.975)
+    expect(legacy.getState().config.percentileMagnitudeWeight).toBe(0.6)
+    expect(legacy.getState().percentileMagnitudeBlockCount).toBe(0)
+    expect(legacy.getState().percentileMagnitudeGateOpen).toBe(false)
+    const out = legacy.update(12, 999)
+    expect(Number.isFinite(out.percentile)).toBe(true)
+  })
+})

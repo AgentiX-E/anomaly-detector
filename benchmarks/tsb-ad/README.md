@@ -78,10 +78,10 @@ detector avoids the multivariate RRCF cost on 18M+ points.
 
 | Metric | Baseline raw score | Previous commit raw (1e-3 floor) | Current raw score (dispersion) | Current percentile |
 |--------|-------------------:|---------------------------------:|-------------------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.4615** |
-| VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8748** |
-| AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.4021** |
-| AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.8286** |
+| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.4668** |
+| VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8750** |
+| AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.4045** |
+| AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.8287** |
 
 `fast_vus` matched official `get_metrics` to floating-point tolerance on all
 verified series (`--verify 3` on both fields). The current raw score ranks
@@ -228,7 +228,21 @@ outputs improve to VUS-PR **0.46150179087926646**, VUS-ROC
 **0.8285792562490794** (202 up / 23 down / 125 ties on VUS-PR, 204/21/125 on
 VUS-ROC, 248/33/69 on AUC-PR, 253/28/69 on AUC-ROC; 17,481 of 18,160,361
 points changed, all downward, max absolute delta 0.086901); NAB stays at
-**75.14 / 68.65 / 79.81** (tp 284 / fp 146 at 0.999683).
+**75.14 / 68.65 / 79.81** (tp 284 / fp 146 at 0.999683). The iteration-42
+local-monotonicity magnitude gate (`percentileMagnitudeBlockSize=128`,
+`percentileMagnitudeMinBlocks=3`, `percentileMagnitudeMinCorrelation=0.975`,
+`percentileMagnitudeWeight=0.6`, Section 4.47 of `docs/BENCHMARK.md`) was
+verified on the full split (`--verify 3`, both fields; shard times 462.5 /
+386.7 / 346.6 / 398.8 s, 462.5 s slowest shard = 7m43s wall): all 350 raw
+score streams remain byte-identical (raw VUS-PR **0.4834458786446651**,
+VUS-ROC **0.8725293336001761**, AUC-PR **0.4217886419763232**, AUC-ROC
+**0.8270193176587015**) while percentile outputs improve to VUS-PR
+**0.46676245985379217**, VUS-ROC **0.8749862617768187**, AUC-PR
+**0.4045352199899779**, AUC-ROC **0.8287102420299228** (164 up / 124 down /
+62 ties on VUS-PR, 171/117/62 on VUS-ROC, 162/127/61 on AUC-PR, 161/128/61 on
+AUC-ROC; 15,751,418 of 18,160,361 points changed, 7,680,416 up / 8,071,002
+down, max absolute delta 0.05450032202800503, 300/350 series changed); NAB
+stays at **75.14 / 68.65 / 79.81** (tp 284 / fp 146 at 0.999683).
 Earlier checkpoints: the shape 0.16 + subspace 0.011 weight recalibration
 (Section 4.13) had lifted raw VUS-PR by +0.00264 (+0.57%) from 0.4622 to
 0.4648, VUS-ROC 0.8644 -> 0.8653, AUC-PR 0.3941 -> 0.3968, AUC-ROC 0.8131

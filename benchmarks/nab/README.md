@@ -63,7 +63,16 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
   `1 - percentileTailGateRanks / calibrationWindow`, a one-sided bridge
   (`percentileBulkBridgeWeight`, default `0.55`) applies
   `percentile += bridgeWeight * (grade - percentile)` only when
-  `grade < percentile`, never lifting values into the gated tail. This turns the unbounded
+  `grade < percentile`, never lifting values into the gated tail. Below the
+  gate a causal local-monotonicity refinement accumulates raw `score` and base
+  percentile in blocks of `percentileMagnitudeBlockSize` (default `128`,
+  integer `>= 16`), averages each completed block's Pearson correlation, and
+  once at least `percentileMagnitudeMinBlocks` blocks (default `3`) reach a
+  running mean correlation of `percentileMagnitudeMinCorrelation` (default
+  `0.975`) applies
+  `percentile += percentileMagnitudeWeight * (min(grade * tailGate, cap) -
+  percentile)` (default `0.6`) clamped strictly below `tailGate`, so the POT
+  tail and every global threshold stay unchanged. This turns the unbounded
   raw score into a cross-series comparable `[0, 1]` score using past data
   only.
 - Run with drift detection and multivariate attribution disabled, matching the
@@ -80,6 +89,12 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 | Reward Low FN | **79.81** |
 
 All three profiles select tp 284 / fp 146 at threshold 0.999683 under the
+iteration-42 local-monotonicity magnitude gate
+(`percentileMagnitudeBlockSize=128`, `percentileMagnitudeMinBlocks=3`,
+`percentileMagnitudeMinCorrelation=0.975`, `percentileMagnitudeWeight=0.6`,
+`docs/BENCHMARK.md` Section 4.47; 144,823 of 365,558 percentiles change below
+the 0.999512 gate only — 92,834 up / 51,989 down, max delta 0.017205 — and
+zero values at or above the gate change), which sits on the
 iteration-41 one-sided handover bridge (`percentileBulkBridgeWeight=0.55`,
 `docs/BENCHMARK.md` Section 4.46; 457 of 365,558 percentiles change, all
 downward and below the 0.999512 gate, max delta 0.086213), which sits on the
@@ -167,13 +182,17 @@ tail-preserving bulk grade calibration defaults to
 (Section 4.44); the iteration-40 low-percentile bulk weight ramp adds
 `percentileBulkRampWeight = 1` and `percentileBulkRampExponent = 4`
 (Section 4.45); the iteration-41 one-sided handover bridge adds
-`percentileBulkBridgeWeight = 0.55` (Section 4.46). Together these
+`percentileBulkBridgeWeight = 0.55` (Section 4.46); the iteration-42
+local-monotonicity gate adds `percentileMagnitudeBlockSize = 128`,
+`percentileMagnitudeMinBlocks = 3`, `percentileMagnitudeMinCorrelation =
+0.975` and `percentileMagnitudeWeight = 0.6` (Section 4.47). Together these
 iterations leave `score` bit-identical and move official NAB to
-**75.14 / 68.65 / 79.81** (tp 284 / fp 146 at 0.999683); the iteration-41
-bridge moves calibrated self-metrics to
-**0.2656 / 0.6592 / 0.3379 / 0.2658 / 0.9519**, and TSB-AD-U percentile
-VUS-PR 0.4459 -> **0.461502** (VUS-ROC 0.874843, AUC-PR 0.402065, AUC-ROC
-0.828579).
+**75.14 / 68.65 / 79.81** (tp 284 / fp 146 at 0.999683); the iteration-42
+gate moves calibrated self-metrics to **0.2650 / 0.6593 / 0.3379 / 0.2667 /
+0.9508** (iteration-41 bridge: 0.2656 / 0.6592 / 0.3379 / 0.2658 / 0.9519;
+raw self-metrics unchanged 0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392), and
+TSB-AD-U percentile VUS-PR 0.461502 -> **0.466762** (VUS-ROC 0.874986,
+AUC-PR 0.404535, AUC-ROC 0.828710).
 Current default channel weights:
 `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.16, trend=0.05, novelty=5,
