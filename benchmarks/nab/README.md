@@ -46,9 +46,15 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
   the calibration window) points above the causal `1 - percentileTailAlpha`
   quantile (default `0.02`) are further blended with a peaks-over-threshold
   generalized Pareto tail percentile (`percentileTailWeight`, default `0.05`;
-  method-of-moments shape fitted on prior-window excesses). This turns the
-  unbounded raw score into a cross-series comparable `[0, 1]` score using past
-  data only.
+  method-of-moments shape fitted on prior-window excesses). Below that tail the
+  rank plateau is blended towards the saturating grade with a tail-preserving
+  fade (`percentileBulkGradeWeight`, default `0.9`; full strength up to
+  `percentileBulkTailStart`, default `0.95`; linearly fading to zero at
+  `percentileBulkTailEnd`, default `0.998`: `percentile += w_bulk * fade *
+  (grade - percentile)`), restoring cross-series magnitude resolution while
+  leaving the extreme tail above `0.998` untouched. This turns the unbounded
+  raw score into a cross-series comparable `[0, 1]` score using past data
+  only.
 - Run with drift detection and multivariate attribution disabled, matching the
   univariate NAB protocol; both are orthogonal to the anomaly score.
 - Reference NAB commit used for the numbers in `docs/BENCHMARK.md`:
@@ -63,11 +69,14 @@ Add `--fast` to skip the F1/RF1/PA-F1 threshold sweep (about 2s instead of 14s).
 | Reward Low FN | **78.66** |
 
 All three profiles select tp 273 / fp 137 at threshold 0.999686 under the
+iteration-38 tail-preserving bulk grade calibration
+(`percentileBulkGradeWeight=0.9`, `percentileBulkTailStart=0.95`,
+`percentileBulkTailEnd=0.998`, `docs/BENCHMARK.md` Section 4.43) on top of the
 iteration-37 causal POT tail calibration (`percentileTailAlpha=0.02`,
-`percentileTailWeight=0.05`, `percentileTailGateRanks=4`,
-`docs/BENCHMARK.md` Section 4.42) on top of the iteration-35 concave grade
-blend (`percentileGradeWeight=0.02`, `percentileGradeExponent=0.25`, Section
-4.41, which selected tp 296 / fp 148 at 0.999686 for 73.82 / 67.32 / 78.38).
+`percentileTailWeight=0.05`, `percentileTailGateRanks=4`, Section 4.42), which
+itself sits on the iteration-35 concave grade blend
+(`percentileGradeWeight=0.02`, `percentileGradeExponent=0.25`, Section 4.41,
+which selected tp 296 / fp 148 at 0.999686 for 73.82 / 67.32 / 78.38).
 Previous checkpoints: the iteration-34
 linear blend (`percentileGradeWeight=0.0055`) selected tp 301 / fp 151 at
 0.999663 for 73.69 / 67.05 / 78.29; the anchored
@@ -82,8 +91,9 @@ fp 150 for 71.57 / 64.81 / 76.32.
 Raw-score self-metrics (52 anomaly-bearing series) are AP 0.2738, AUC
 0.6578, F1best 0.3351, RF1 0.2776, PA-F1 0.9392 (unchanged; raw `scores`
 arrays bit-identical to iteration 34). Calibrated-percentile self-metrics:
-AP 0.2217, AUC 0.6335, F1best 0.3029, RF1 0.2334, PA-F1 0.9453 (previous
-checkpoint 0.2228 / 0.6335 / 0.3029 / 0.2334 / 0.9453 under iteration 35;
+**AP 0.2416, AUC 0.6515, F1best 0.3253, RF1 0.2398, PA-F1 0.9489** (previous
+checkpoints: 0.2217 / 0.6335 / 0.3029 / 0.2334 / 0.9453 under iteration 37;
+0.2228 / 0.6335 / 0.3029 / 0.2334 / 0.9453 under iteration 35;
 0.2218 / 0.6333 / 0.3028 / 0.2327 / 0.9451 under iteration 34; 0.2127 /
 0.6330 / 0.3022 / 0.2239 / 0.9410 before iteration 34). The anchored dispersion-collapse channel (`DispersionShiftChannel`,
 `dispersion={warmupSize:1024, windowLength:32, minDeviation:1.7}`,
@@ -121,7 +131,15 @@ causal peaks-over-threshold tail calibration defaults to
 gated to the top 4 calibration-window order statistics); it also leaves
 `score` bit-identical and moves official NAB to **74.23 / 68.16 / 78.66**
 (tp 273 / fp 137 at 0.999686) and TSB-AD-U percentile VUS-PR 0.3139 ->
-**0.3142** (VUS-ROC 0.848262, AUC-PR 0.275871, AUC-ROC 0.800480).
+**0.3142** (VUS-ROC 0.848262, AUC-PR 0.275871, AUC-ROC 0.800480). The
+tail-preserving bulk grade calibration defaults to
+`RobustConfig.percentileBulkGradeWeight = 0.9`,
+`RobustConfig.percentileBulkTailStart = 0.95` and
+`RobustConfig.percentileBulkTailEnd = 0.998` (`docs/BENCHMARK.md` Section
+4.43); it leaves `score` bit-identical, keeps official NAB at **74.23 / 68.16
+/ 78.66** while lifting calibrated self-metrics to **0.2416 / 0.6515 / 0.3253
+/ 0.2398 / 0.9489**, and moves TSB-AD-U percentile VUS-PR 0.3142 ->
+**0.3615** (VUS-ROC 0.867219, AUC-PR 0.319965, AUC-ROC 0.820168).
 Current default channel weights:
 `point=0.2, seasonal=1, diff=0.1,
 seasonalDiff=0, windowMean=0.1, shape=0.16, trend=0.05, novelty=5,

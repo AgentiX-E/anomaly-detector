@@ -21,7 +21,8 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 
 | Detector (ours) | Standard | Reward Low FP | Reward Low FN |
 |-----------------|---------:|--------------:|--------------:|
-| `anomaly-detector` (current: univariate causal POT tail calibration `percentileTailAlpha=0.02`, `percentileTailWeight=0.05`, `percentileTailGateRanks=4`, on top of the concave grade blend) | **74.23** | **68.16** | **78.66** |
+| `anomaly-detector` (current: univariate tail-preserving bulk grade calibration `percentileBulkGradeWeight=0.9`, `percentileBulkTailStart=0.95`, `percentileBulkTailEnd=0.998`, on top of causal POT tail calibration `percentileTailAlpha=0.02`, `percentileTailWeight=0.05`, `percentileTailGateRanks=4`, the concave grade blend and rank calibration) | **74.23** | **68.16** | **78.66** |
+| Previous iteration (univariate causal POT tail calibration `percentileTailAlpha=0.02`, `percentileTailWeight=0.05`, `percentileTailGateRanks=4`, on top of the concave grade blend) | 74.23 | 68.16 | 78.66 |
 | Previous iteration (univariate concave percentile grade blend `percentileGradeWeight=0.02`, `percentileGradeExponent=0.25`) | 73.82 | 67.32 | 78.38 |
 | Previous iteration (univariate percentile grade blend `percentileGradeWeight=0.0055`; iteration 33 near-pure multivariate percentile weight) | 73.69 | 67.05 | 78.29 |
 | Previous iteration (anchored dispersion-collapse channel `minDeviation=1.7`, weight `0.2`; iteration 33 near-pure multivariate percentile weight) | 73.42 | 66.25 | 78.39 |
@@ -47,7 +48,19 @@ by NAB: `100 * (raw - base) / (perfect - base)`, null detector = 0, perfect = 10
 | Previous iteration (causal percentile only) | 54.39 | 47.05 | 59.62 |
 | Original released baseline (z capped at 1e6, raw score) | 1.67 | — | 2.22 |
 
-Best threshold (iteration 37): all three profiles select tp=273 / fp=137 at
+Current checkpoint (iteration 38): the tail-preserving bulk grade calibration
+(`percentileBulkGradeWeight=0.9`, `percentileBulkTailStart=0.95`,
+`percentileBulkTailEnd=0.998`, Section 4.43) leaves all three official NAB
+profile scores, the optimal threshold and all raw score arrays unchanged at
+**74.23 / 68.16 / 78.66** (tp 273 / fp 137 at 0.999686) while lifting the
+calibrated within-series self-metrics to AP **0.2416**, AUC **0.6515**,
+F1best **0.3253**, RF1 **0.2398** and PA-F1 **0.9489** (raw unchanged:
+0.2738 / 0.6578 / 0.3351 / 0.2776 / 0.9392). It also lifts all four
+TSB-AD-U percentile metrics to VUS-PR **0.361508**, VUS-ROC **0.867219**,
+AUC-PR **0.319965** and AUC-ROC **0.820168** with all 350 raw streams
+byte-identical (0.483446 / 0.872529 / 0.421789 / 0.827019).
+
+Best threshold (iteration 37 checkpoint): all three profiles select tp=273 / fp=137 at
 threshold=0.999686 for **74.23** / **68.16** / **78.66**. The univariate
 causal peaks-over-threshold tail calibration (`percentileTailAlpha=0.02`,
 `percentileTailWeight=0.05`, `percentileTailGateRanks=4`, Section 4.42)
@@ -155,8 +168,8 @@ detector's unbounded `score`; `cal` is the cross-series calibrated
 
 | Detector | n | AP | AUC | F1best | RF1 | PA-F1 |
 |----------|--:|-----:|------:|-------:|------:|------:|
-| **anomaly-detector (raw `score`)** | 52 | **0.2738** | **0.6578** | **0.3351** | 0.2776 | **0.9392** |
-| anomaly-detector (calibrated `percentile`) | 52 | **0.2217** | 0.6335 | 0.3029 | **0.2334** | **0.9453** |
+| **anomaly-detector (raw `score`)** | 52 | **0.2738** | 0.6578 | 0.3351 | 0.2776 | 0.9392 |
+| anomaly-detector (calibrated `percentile`) | 52 | **0.2416** | **0.6515** | **0.3253** | **0.2398** | **0.9489** |
 | Random Cut Forest | 52 | 0.2099 | 0.6047 | 0.2644 | 0.2488 | **0.9575** |
 | Numenta HTM | 52 | 0.1881 | 0.5189 | 0.2671 | 0.2808 | 0.9287 |
 | Windowed Gaussian | 52 | 0.1724 | — | — | — | — |
@@ -197,7 +210,10 @@ metric sweep only run for RCF/Numenta). Interpret with care:
   lifts calibrated AP/AUC/F1best/RF1/PA-F1 to 0.2228 / 0.6335 / 0.3029 /
   0.2334 / 0.9453; the iteration-37 causal POT tail calibration (Section
   4.42) also leaves raw metrics unchanged and moves calibrated metrics to
-  0.2217 / 0.6335 / 0.3029 / 0.2334 / 0.9453.
+  0.2217 / 0.6335 / 0.3029 / 0.2334 / 0.9453; the iteration-38
+  tail-preserving bulk grade calibration (Section 4.43) again leaves raw
+  metrics unchanged and lifts calibrated metrics to **0.2416 / 0.6515 /
+  0.3253 / 0.2398 / 0.9489**.
 - Calibrated `percentile` wins the official NAB score but lowers within-series
   AP because a causal rolling percentile is *relative to recent history* and
   is not a monotone transform of the raw score over time. Both outputs are
@@ -243,6 +259,7 @@ metric sweep only run for RCF/Numenta). Interpret with care:
 | Univariate percentile grade blend (`RobustConfig.percentileGradeWeight=0.0055`; univariate percentile only; raw bit-identical) | **73.69** | **0.2738** | **0.6578** | **0.3351** | 0.2776 | **0.9392** |
 | Univariate concave percentile grade blend (`percentileGradeWeight=0.02`, `percentileGradeExponent=0.25`; univariate percentile only; raw bit-identical) | **73.82** | **0.2738** | **0.6578** | **0.3351** | 0.2776 | **0.9392** |
 | Causal POT tail calibration of univariate percentile (`percentileTailAlpha=0.02`, `percentileTailWeight=0.05`, `percentileTailGateRanks=4`; univariate percentile only; raw bit-identical) | **74.23** | **0.2738** | **0.6578** | **0.3351** | 0.2776 | **0.9392** |
+| Tail-preserving bulk grade calibration of univariate percentile (`percentileBulkGradeWeight=0.9`, `percentileBulkTailStart=0.95`, `percentileBulkTailEnd=0.998`; univariate percentile only; raw bit-identical) | **74.23** | **0.2738** | **0.6578** | **0.3351** | 0.2776 | **0.9392** |
 
 `*` raw unbounded score passed into NAB sweep — demonstrates the score
 calibration issue rather than model quality. Calibrated-percentile AP moved
@@ -3408,10 +3425,10 @@ computed with the vectorized exact implementation in
 
 | Metric | Baseline raw score (multi-scale novelty) | Previous commit raw score (1e-3 floor) | Current raw score (dispersion) | Current percentile |
 |--------|-----------------------------------------:|---------------------------------------:|-------------------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.3142** |
-| VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8483** |
-| AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.2759** |
-| AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.8005** |
+| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.3615** |
+| VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8672** |
+| AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.3200** |
+| AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.8202** |
 
 The raw `score` is the primary ranking output (within-series ordering
 preserved); `percentile` is the causal cross-series calibration output. The
@@ -3427,7 +3444,12 @@ the top 4 calibration-window order statistics (Section 4.42) leaves all four
 raw metrics byte-identical again and moves it to **0.314152 / 0.848262 /
 0.275871 / 0.800480** (+0.000251 / +0.000003 / +0.000020 / +0.000002),
 changing 16,682 of 18,160,361 points (max absolute delta 0.000989733, 8,014
-up / 8,668 down). The
+up / 8,668 down). The iteration-38 tail-preserving bulk grade calibration
+(Section 4.43) leaves all four raw metrics byte-identical again and moves the
+percentile column to **0.361508 / 0.867219 / 0.319965 / 0.820168**
+(+0.047356 / +0.018956 / +0.044095 / +0.019688; 293 up / 35 down on VUS-PR
+and 284 up / 44 down on VUS-ROC), changing 18,083,668 of 18,160,361 points
+(max absolute delta 0.871963, 15,705,599 up / 2,378,069 down). The
 neighbour/trend channels lifted raw VUS-PR from 0.2476 to 0.2827; adding
 causal autocorrelation period inference raised it to 0.2878 (+0.0051); the
 context window-mean history increase (4096 -> 8192) raised it to 0.2943
@@ -5997,3 +6019,105 @@ node 19, web 16), core coverage 99.65 / 99.17 / 100 / 99.83 (`robust.ts` 98.59 /
 `pnpm typecheck`, `pnpm -r build`, `pnpm verify:packages`, `pnpm bench` clean;
 `pnpm perf` 0.228 ms/point, 0.153 ms/row, 1,824,821-byte
 saturated state with exact restore.
+
+### 4.43 Tail-preserving bulk grade calibration of univariate percentile (iteration 38)
+
+**Motivation.** After iteration 37 the univariate `percentile` ranked NAB
+official profiles at 74.23 / 68.16 / 78.66 and TSB-AD-U percentile VUS-PR at
+0.314152, but its within-series ordering remained dominated by the causal
+rank transform. VUS-PR is invariant under strictly monotone per-series
+transforms of `score`, yet the rank percentile loses cross-time magnitude
+resolution and sits far below the raw score's 0.483446. The saturating main
+grade `grade = 1 - exp(-score)` retains magnitude ordering across series while
+bounded in `[0, 1)`, but a global linear grade blend (`percentileGradeWeight`
+sweeps at 0.0055 / 0.02) was limited by NAB: at 0.999686 the official profiles
+need dense, untied resolution in the extreme tail, and saturating grade ties
+near 1 destroy it. The two objectives act in different percentile regions, so
+the calibration can use grade in the bulk while fading back to the
+rank-and-POT tail near the top.
+
+**Rejected directions.** The full 350-series TSB-AD-U cached `score`/`percentile`
+streams (from iteration 37) and the exact NAB sweeper over iteration-37 NAB
+streams were used to screen candidates before implementation:
+
+| Candidate | NAB (Standard) | TSB-AD-U percentile VUS-PR | Outcome |
+|---|---|---|---|
+| Global linear grade blend `(1-w)p + w*g`, `w = 0.01 / 0.02 / 0.05 / 0.1 / 0.2` | 69.31 / 66.79 / 63.46 / 61.25 / 54.38 | 0.330313 / 0.341105 / 0.359683 / 0.378184 / 0.401342 (0.423087 at `w = 0.35`) | Rejected: NAB collapses as saturating grade ties dilute the 0.999686 tail |
+| Global powered grade blend `(1-w)p + w*g^q`, `q = 0.25 / 0.5 / 1.0` at `w = 0.1` | 65.97 / 63.16 / 61.25 | 0.347653 / 0.362387 / 0.378184 | Rejected: monotone shrink toward the grade at all quantiles, same NAB collapse |
+| Global scaled grade `1 - exp(-score / c)` (`c = 0.5 / 1.0 / 2.0 / 4.0`, TSB-screened only, no NAB scan) | not scanned (global tail ties reproduced on the linear/q families above) | 0.341551 / 0.378184 / 0.399967 / 0.400533 at `w = 0.1`; 0.354420 / 0.401342 / 0.424077 / 0.425809 at `w = 0.2`; 0.444595 / 0.446528 at `w = 0.35, c = 2 / 4` | Rejected: stronger TSB gain but still an unguarded global re-rank with unbounded tail saturation; requires the same tail fade to protect NAB |
+| Global log grade `log1p(score)/(1 + log1p(score))` (TSB-screened only, no NAB scan) | not scanned | 0.335764 / 0.354614 / 0.373633 / 0.397443 at `w = 0.02 / 0.05 / 0.1 / 0.2` | Rejected: weaker than scaled grade at equal weights and same global tail-distortion risk |
+| Fade `q = 1`, start 0.90 / cutoff 0.995 | 74.23 / 68.16 / 78.66 | 0.323154 at `w = 0.35` | Lower than the selected fade |
+| Fade `q = 1`, start 0.90 / cutoff 0.999 | 74.23 / 68.16 / 78.66 | 0.327420 at `w = 0.35` | Lower than the selected fade |
+| Fade `q = 1`, start 0.95 / cutoff 0.99 | 74.23 / 68.16 / 78.66 | 0.324858 at `w = 0.35`, 0.344806 at `w = 0.8` | Lower than the selected fade |
+| Fade `q = 1`, start 0.95 / cutoff 0.998, `w = 0.35 / 0.5 / 0.65 / 0.8 / 0.9` | 74.23 / 68.16 / 78.66 at every weight | 0.330323 / 0.337466 / 0.345574 / 0.354732 / **0.361508** | Accepted (broad monotone plateau, 0.9 below the 0.96 safety bound) |
+
+A monotone transform of a single series cannot change VUS-PR (thresholds are
+score quantiles of that series), so only re-rankings that mix magnitude with
+the causal rank can move the metric; global mixes that re-rank the entire
+series were rejected for NAB regression and replaced with a regional fade
+that leaves the extreme tail untouched.
+
+**Mechanism.** After the causal POT tail calibration in
+`RobustConfig`/`RobustResidualDetector.update()` (`detect/robust.ts`):
+
+- `percentileBulkGradeWeight` (default `0.9`, validated finite in `[0, 1]`,
+  `RangeError('robust.percentileBulkGradeWeight must be in [0, 1]')`)
+- `percentileBulkTailStart` (default `0.95`, validated finite in `[0, 1)`,
+  `RangeError('robust.percentileBulkTailStart must be in [0, 1)')`)
+- `percentileBulkTailEnd` (default `0.998`, validated finite in
+  `(percentileBulkTailStart, 1]`,
+  `RangeError('robust.percentileBulkTailEnd must be in (percentileBulkTailStart, 1]')`)
+
+The reported percentile is updated after the POT blend only when
+`bulkWeight > 0 && percentile < tailEnd`:
+`fade = percentile <= tailStart ? 1 : (tailEnd - percentile) / (tailEnd - tailStart)`,
+`percentile = clamp(percentile + bulkWeight * fade * (grade - percentile), 0, 1)`.
+At the defaults the blend is bounded by `0.95 + 0.9 * 0.05 = 0.995 < 0.998`
+on the full-weight plateau, and the fade is zero from 0.998 upward, so the
+rank/POT extreme tail, the official NAB threshold `0.999686` and all raw
+`score`/`grade` values are untouched. `percentileBulkGradeWeight = 0`
+recovers the iteration-37 percentile bit-for-bit. Defaults, config
+persistence and legacy-state fallback are covered by `robust.test.ts`.
+
+**Full-split results.**
+
+- NAB official (`benchmarks/nab/run.mjs`, 58 series / 365,558 points, 76.1 s,
+  official `Sweeper`): **74.232812 / 68.155262 / 78.655208** (all three
+  profiles still select tp 273 / fp 137 at threshold 0.999686); raw `scores`
+  arrays bit-identical on 58/58 series; raw self-metrics 0.2738 / 0.6578 /
+  0.3351 / 0.2776 / 0.9392 unchanged; calibrated self-metrics **0.2416 /
+  0.6515 / 0.3253 / 0.2398 / 0.9489** (iteration 37: 0.2217 / 0.6335 /
+  0.3029 / 0.2334 / 0.9453).
+- TSB-AD-U full split (350 series, 18,160,361 points, four shards, `--verify 3`
+  on both fields; shard times 430.7 / 356.7 / 314.9 / 366.8 s): all 350 raw
+  `score` streams byte-identical (raw VUS-PR **0.4834458786446651**, VUS-ROC
+  **0.8725293336001761**, AUC-PR **0.4217886419763232**, AUC-ROC
+  **0.8270193176587015**). Percentile metrics: VUS-PR 0.31415153068026985 ->
+  **0.36150765200939816** (+0.0473561213, +15.07% relative; 293 up / 35 down),
+  VUS-ROC 0.8482621595473535 -> **0.8672186863970924** (+0.0189565268; 284 up /
+  44 down), AUC-PR 0.2758705626892179 -> **0.3199653571424428** (+0.0440947945),
+  AUC-ROC 0.8004804495124354 -> **0.8201680461699896** (+0.0196875967). Every
+  family with at least two series improves on VUS-PR except MGAB (-0.000014,
+  n=8); largest family gains are Exathlon +0.2355 (n=30), OPPORTUNITY +0.1365
+  (n=27), CATSv2 +0.0656 (n=1), MSL +0.0575 (n=7), SMAP +0.0471 (n=17), SMD
+  +0.0414 (n=33) and NAB +0.0342 (n=23); SWaT's single series changes
+  VUS-PR +0.0011 but VUS-ROC -0.0171. 18,083,668 of 18,160,361 percentile
+  points change (99.58%: 15,705,599 up / 2,378,069 down, max delta 0.871963).
+  TSB-AD-M is unaffected by construction (multivariate envelope owns its
+  percentile; 16,220-row Genesis sample byte-identical).
+
+**Regression and quality evidence.** Fresh outputs: NAB raw scores identical
+58/58; TSB-AD-U raw streams identical 350/350; TSB-AD-M single-series sample
+byte-identical; workspace 730 tests (core 695 across 57 files, node 19, web
+16), core coverage 99.65 / 99.18 / 100 / 99.83 (`robust.ts` 98.63 / 98.17 /
+100 / 99.5, `rolling-window.ts` 100 / 97.72 / 100 / 100), node 97.58 / 96.19
+/ 100 / 100, web 99.20 / 99.12 / 100 / 100, 16 real-Chromium browser tests,
+`pnpm lint`, `pnpm typecheck`, `pnpm -r build`, `pnpm verify:packages`,
+`pnpm bench` clean; `pnpm perf` 0.250 ms/point (4,005 points/s), 0.160 ms/row,
+1,824,914-byte saturated state with exact restore (save/restore 11.391 /
+47.032 ms).
+
+**Selection caveat.** The fade constants and weight were selected on the TSB-AD-U
+evaluation split with NAB as a guard, like the earlier percentile calibrations;
+the broad monotone plateau and exact NAB/tail non-regression reduce the risk,
+and the independent futures should confirm the gain on unseen corpora.

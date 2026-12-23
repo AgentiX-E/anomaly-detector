@@ -12,7 +12,7 @@
 `@agentix-e/anomaly-detector-core` is the engine powering the anomaly-detector
 ecosystem. It provides:
 
-- **Streaming anomaly detection** via RRCF (`TrcfDetector`) and the causal robust residual detector with point/seasonal/diff/context/window-mean/shape/trend/neighbor/prototype-novelty/window-subspace/multi-scale-subsequence-kNN/local-polynomial-residual/anchored-regime-shift channels plus a causal window-statistics kNN channel (`WindowStatsKnnChannel`: six dyadic raw-window scales with five summary statistics, causal Welford feature normalisation and a bounded 128-summary library), a causal RLS AR residual channel (`ArResidualChannel`: order-8 first-difference predictor with robust residual z-score and a past-only predictability ratio), and an anchored dispersion-collapse channel (`DispersionShiftChannel`: trailing log-standard-deviation over 32 samples standardised one-sided against a frozen 1024-sample warmup anchor with a provisional half-warmup anchor), gated capped-collective, kNN-novelty, polynomial-residual, regime-shift, predictability-gated AR residual and calibrated-percentile promotion views (`statsKnnView` promotes only the causal percentile under extreme-tail or sustained-collective corroboration; `score` is never modified; `arView` releases AR evidence scaled by the causal predictability ratio; `DispersionShiftChannel` enters both linear and capped-collective scoring at `weights.dispersion=0.2`, `minDeviation=1.7`; the reported univariate percentile blends a configurable concave grade power `pow(grade, percentileGradeExponent)` (default exponent `0.25`) into the causal rank calibration with `percentileGradeWeight` (default `0.02`)) — sub-millisecond per point; autocorrelation-inferred seasonal periods are down-weighted by `autoPeriod.trustWeight` (default `0.3`) while explicit/timestamp cycles keep full weight
+- **Streaming anomaly detection** via RRCF (`TrcfDetector`) and the causal robust residual detector with point/seasonal/diff/context/window-mean/shape/trend/neighbor/prototype-novelty/window-subspace/multi-scale-subsequence-kNN/local-polynomial-residual/anchored-regime-shift channels plus a causal window-statistics kNN channel (`WindowStatsKnnChannel`: six dyadic raw-window scales with five summary statistics, causal Welford feature normalisation and a bounded 128-summary library), a causal RLS AR residual channel (`ArResidualChannel`: order-8 first-difference predictor with robust residual z-score and a past-only predictability ratio), and an anchored dispersion-collapse channel (`DispersionShiftChannel`: trailing log-standard-deviation over 32 samples standardised one-sided against a frozen 1024-sample warmup anchor with a provisional half-warmup anchor), gated capped-collective, kNN-novelty, polynomial-residual, regime-shift, predictability-gated AR residual and calibrated-percentile promotion views (`statsKnnView` promotes only the causal percentile under extreme-tail or sustained-collective corroboration; `score` is never modified; `arView` releases AR evidence scaled by the causal predictability ratio; `DispersionShiftChannel` enters both linear and capped-collective scoring at `weights.dispersion=0.2`, `minDeviation=1.7`; the reported univariate percentile blends a configurable concave grade power `pow(grade, percentileGradeExponent)` (default exponent `0.25`) into the causal rank calibration with `percentileGradeWeight` (default `0.02`), applies the causal POT tail calibration and a tail-preserving bulk grade fade with `percentileBulkGradeWeight` (default `0.9`) from `percentileBulkTailStart` (0.95) to `percentileBulkTailEnd` (0.998)) — sub-millisecond per point; autocorrelation-inferred seasonal periods are down-weighted by `autoPeriod.trustWeight` (default `0.3`) while explicit/timestamp cycles keep full weight
 - **Multi-model forecasting** via anofox-forecast (40+ models: ARIMA, ETS, Theta, TBATS, GARCH, VAR) with a
   deterministic fallback chain and a causal dispersion-consistency guard on
   10/90% intervals (model intervals wider than `1.2 * sigma_context * (1 + 0.15 * (h - 1))`
@@ -244,8 +244,15 @@ validated non-negative integer, `0` disables the gate) the percentile is
 further recalibrated by a causal peaks-over-threshold generalized Pareto fit
 of strictly past window excesses above the `1 - percentileTailAlpha` quantile
 (`percentileTailAlpha` default `0.02`, validated in `(0, 0.5)`) blended with
-`percentileTailWeight` (default `0.05`, validated in `[0, 1]`; `0` disables);
-this tail calibration also leaves `score` and `grade` unchanged.
+`percentileTailWeight` (default `0.05`, validated in `[0, 1]`; `0` disables).
+Below that tail the remaining rank plateau is blended towards the saturating
+grade with a tail-preserving fade: `percentileBulkGradeWeight` (default `0.9`,
+validated in `[0, 1]`; `0` disables), `percentileBulkTailStart` (default
+`0.95`, validated in `[0, 1)`) and `percentileBulkTailEnd` (default `0.998`,
+validated in `(percentileBulkTailStart, 1]`); the blend is linear from
+`percentileBulkTailStart` down to zero at `percentileBulkTailEnd`, so the
+extreme tail above `0.998` is untouched at the defaults. None of these
+calibrations change `score` or `grade`.
 
 ### Visualization Output
 

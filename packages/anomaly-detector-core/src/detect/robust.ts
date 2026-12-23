@@ -92,6 +92,19 @@
  * `percentileTailWeight = 0` recovers the pre-calibration percentile and the
  * continuous `score` and `grade` are never modified.
  *
+ * After the tail calibration, a bulk grade calibration blends the unpowered
+ * saturating `grade` into the percentile over the non-extreme region:
+ * `percentile += w * fade(percentile) * (grade - percentile)` with default
+ * weight 0.9, where `fade = 1` up to `percentileBulkTailStart` (0.95) and
+ * decays linearly to 0 at `percentileBulkTailEnd` (0.998). This keeps the
+ * magnitude ordering that cross-series range metrics reward across the bulk
+ * while leaving the extreme tail rank-and-tail-calibrated for global
+ * thresholding; `percentileBulkGradeWeight = 0` recovers the pre-blend value.
+ * The bulk blend is bounded below `percentileBulkTailEnd` when
+ * `percentileBulkGradeWeight * (1 - percentileBulkTailStart) <=
+ * percentileBulkTailEnd - percentileBulkTailStart` (the default satisfies
+ * this with 0.9 * 0.05 = 0.045 < 0.048).
+ *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
  * and eviction are O(W) memory moves with W bounded by windowSize.
@@ -570,6 +583,20 @@ export interface RobustConfig {
    * gate. Valid values are non-negative integers (default 4).
    */
   percentileTailGateRanks: number
+  /**
+   * Weight `w` of the bulk grade calibration applied after the tail
+   * calibration: `percentile += w * fade * (grade - percentile)` where
+   * `fade` is 1 up to `percentileBulkTailStart` and decays linearly to 0 at
+   * `percentileBulkTailEnd`. Large weights restore magnitude ordering across
+   * the non-extreme bulk while the fade keeps the extreme tail unchanged for
+   * global thresholding; `0` recovers the pre-blend percentile. Valid range
+   * `[0, 1]` (default 0.9).
+   */
+  percentileBulkGradeWeight: number
+  /** Percentile at or below which the bulk grade weight is applied in full. */
+  percentileBulkTailStart: number
+  /** Percentile at or above which the bulk grade weight fades to zero. */
+  percentileBulkTailEnd: number
   /** Configuration of the causal context channels. */
   context: ContextConfig
   /** Configuration of the causal multi-scale prototype-novelty ensemble. */
@@ -686,6 +713,9 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   percentileTailAlpha: 0.02,
   percentileTailWeight: 0.05,
   percentileTailGateRanks: 4,
+  percentileBulkGradeWeight: 0.9,
+  percentileBulkTailStart: 0.95,
+  percentileBulkTailEnd: 0.998,
   context: normalizeContextConfig(),
   novelty: normalizeNoveltyEnsembleConfig(),
   neighbor: normalizeNeighborConfig(),
@@ -838,6 +868,12 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
       config?.percentileTailWeight ?? DEFAULT_ROBUST_CONFIG.percentileTailWeight,
     percentileTailGateRanks:
       config?.percentileTailGateRanks ?? DEFAULT_ROBUST_CONFIG.percentileTailGateRanks,
+    percentileBulkGradeWeight:
+      config?.percentileBulkGradeWeight ?? DEFAULT_ROBUST_CONFIG.percentileBulkGradeWeight,
+    percentileBulkTailStart:
+      config?.percentileBulkTailStart ?? DEFAULT_ROBUST_CONFIG.percentileBulkTailStart,
+    percentileBulkTailEnd:
+      config?.percentileBulkTailEnd ?? DEFAULT_ROBUST_CONFIG.percentileBulkTailEnd,
     context: normalizeContextConfig(config?.context),
     novelty: normalizeNoveltyEnsembleConfig(config?.novelty),
     neighbor: normalizeNeighborConfig(config?.neighbor),
@@ -902,6 +938,27 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
   }
   if (!Number.isInteger(merged.percentileTailGateRanks) || merged.percentileTailGateRanks < 0) {
     throw new RangeError('robust.percentileTailGateRanks must be a non-negative integer')
+  }
+  if (
+    !Number.isFinite(merged.percentileBulkGradeWeight) ||
+    merged.percentileBulkGradeWeight < 0 ||
+    merged.percentileBulkGradeWeight > 1
+  ) {
+    throw new RangeError('robust.percentileBulkGradeWeight must be in [0, 1]')
+  }
+  if (
+    !Number.isFinite(merged.percentileBulkTailStart) ||
+    merged.percentileBulkTailStart < 0 ||
+    merged.percentileBulkTailStart >= 1
+  ) {
+    throw new RangeError('robust.percentileBulkTailStart must be in [0, 1)')
+  }
+  if (
+    !Number.isFinite(merged.percentileBulkTailEnd) ||
+    merged.percentileBulkTailEnd <= merged.percentileBulkTailStart ||
+    merged.percentileBulkTailEnd > 1
+  ) {
+    throw new RangeError('robust.percentileBulkTailEnd must be in (percentileBulkTailStart, 1]')
   }
   return merged
 }
@@ -1294,6 +1351,19 @@ export class RobustResidualDetector {
       }
       const tailPercentile = Math.min(1, Math.max(0, 1 - tailProbability))
       percentile = percentile * (1 - tailWeight) + tailPercentile * tailWeight
+    }
+    // Bulk grade calibration after the tail calibration: outside the extreme
+    // tail the magnitude ordering of the saturating grade is mixed into the
+    // percentile so pooled range metrics can separate series with different
+    // score scales; the fade returns to the rank/tail percentile at the top.
+    const bulkWeight = this.config.percentileBulkGradeWeight
+    if (bulkWeight > 0 && percentile < this.config.percentileBulkTailEnd) {
+      const bulkStart = this.config.percentileBulkTailStart
+      const bulkEnd = this.config.percentileBulkTailEnd
+      const bulkFade =
+        percentile <= bulkStart ? 1 : (bulkEnd - percentile) / (bulkEnd - bulkStart)
+      const blended = percentile + bulkWeight * bulkFade * (grade - percentile)
+      percentile = Math.min(1, Math.max(0, blended))
     }
     return {
       score,

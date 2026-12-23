@@ -415,7 +415,13 @@ describe('RobustResidualDetector — additional branches', () => {
   })
 
   it('calibrates scores causally into a bounded percentile', () => {
-    const det = new RobustResidualDetector({ windowSize: 64, minHistory: 8, seasonalPeriod: 0, calibrationWindow: 64 })
+    const det = new RobustResidualDetector({
+      windowSize: 64,
+      minHistory: 8,
+      seasonalPeriod: 0,
+      calibrationWindow: 64,
+      percentileBulkGradeWeight: 0,
+    })
     const percentiles: number[] = []
     for (let i = 0; i < 40; i++) percentiles.push(det.update(i % 2 === 0 ? 10 : 11, i).percentile)
     for (const p of percentiles) {
@@ -432,7 +438,13 @@ describe('RobustResidualDetector — additional branches', () => {
   })
 
   it('blends the reported percentile with a powered main grade using a configurable weight', () => {
-    const base = { windowSize: 64, minHistory: 8, seasonalPeriod: 0, calibrationWindow: 64 }
+    const base = {
+      windowSize: 64,
+      minHistory: 8,
+      seasonalPeriod: 0,
+      calibrationWindow: 64,
+      percentileBulkGradeWeight: 0,
+    }
     const pureRank = new RobustResidualDetector({ ...base, percentileGradeWeight: 0 })
     const pureGrade = new RobustResidualDetector({
       ...base,
@@ -601,6 +613,7 @@ describe('RobustResidualDetector tail calibration of the reported percentile', (
     minHistory: 4,
     seasonalPeriod: 0,
     calibrationWindow: 512,
+    percentileBulkGradeWeight: 0,
   }
   const stream = (count: number) =>
     Array.from({ length: count }, (_, i) => (i % 37 === 0 ? 80 + (i % 13) : 10 + (i % 3)))
@@ -722,5 +735,158 @@ describe('RobustResidualDetector tail calibration of the reported percentile', (
     expect(legacy.getState().config.percentileTailAlpha).toBe(0.02)
     expect(legacy.getState().config.percentileTailWeight).toBe(0.05)
     expect(legacy.getState().config.percentileTailGateRanks).toBe(4)
+  })
+})
+
+describe('RobustResidualDetector bulk grade calibration of the reported percentile', () => {
+  const base = {
+    windowSize: 32,
+    minHistory: 4,
+    seasonalPeriod: 0,
+    calibrationWindow: 512,
+    percentileTailWeight: 0,
+  }
+  const stream = (count: number) =>
+    Array.from({ length: count }, (_, i) => (i % 37 === 0 ? 80 + (i % 13) : 10 + (i % 3)))
+
+  it('exposes defaults and validates the bulk calibration parameters', () => {
+    const config = new RobustResidualDetector({ ...base, percentileBulkGradeWeight: undefined }).getState().config
+    expect(config.percentileBulkGradeWeight).toBe(0.9)
+    expect(config.percentileBulkTailStart).toBe(0.95)
+    expect(config.percentileBulkTailEnd).toBe(0.998)
+    for (const weight of [-0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new RobustResidualDetector({ percentileBulkGradeWeight: weight })).toThrow(
+        'robust.percentileBulkGradeWeight must be in [0, 1]',
+      )
+    }
+    for (const start of [-0.1, 1, 1.2, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new RobustResidualDetector({ percentileBulkTailStart: start })).toThrow(
+        'robust.percentileBulkTailStart must be in [0, 1)',
+      )
+    }
+    for (const end of [0, 0.5, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new RobustResidualDetector({ percentileBulkTailEnd: end })).toThrow(
+        'robust.percentileBulkTailEnd must be in (percentileBulkTailStart, 1]',
+      )
+    }
+    expect(
+      () =>
+        new RobustResidualDetector({
+          percentileBulkTailStart: 0.9,
+          percentileBulkTailEnd: 0.9,
+        }),
+    ).toThrow('robust.percentileBulkTailEnd must be in (percentileBulkTailStart, 1]')
+  })
+
+  it('applies the configured blend below the start, fades linearly, and leaves the tail untouched', () => {
+    const config = {
+      ...base,
+      percentileBulkGradeWeight: 0.75,
+      percentileBulkTailStart: 0.5,
+      percentileBulkTailEnd: 0.8,
+    }
+    const off = new RobustResidualDetector({ ...base, percentileBulkGradeWeight: 0 })
+    const on = new RobustResidualDetector(config)
+    const full = new RobustResidualDetector({ ...base, percentileBulkGradeWeight: 1, percentileBulkTailStart: 0.5, percentileBulkTailEnd: 0.8 })
+    let below = 0
+    let fade = 0
+    let above = 0
+    for (const [index, value] of stream(900).entries()) {
+      const a = off.update(value, index)
+      const b = on.update(value, index)
+      const c = full.update(value, index)
+      expect(b.score).toBe(a.score)
+      expect(c.score).toBe(a.score)
+      expect(b.grade).toBe(a.grade)
+      expect(c.grade).toBe(a.grade)
+      let expected = a.percentile
+      if (a.percentile < 0.8) {
+        const factor = a.percentile <= 0.5 ? 1 : (0.8 - a.percentile) / (0.8 - 0.5)
+        expected = Math.min(1, Math.max(0, a.percentile + 0.75 * factor * (a.grade - a.percentile)))
+        if (a.percentile <= 0.5) {
+          below += 1
+          expect(c.percentile).toBeCloseTo(c.grade, 12)
+        } else fade += 1
+      } else {
+        above += 1
+        expect(b.percentile).toBe(a.percentile)
+        expect(c.percentile).toBe(a.percentile)
+      }
+      expect(b.percentile).toBeCloseTo(expected, 12)
+      expect(b.percentile).toBeGreaterThanOrEqual(0)
+      expect(b.percentile).toBeLessThanOrEqual(1)
+    }
+    expect(below).toBeGreaterThan(0)
+    expect(fade).toBeGreaterThan(0)
+    expect(above).toBeGreaterThan(0)
+  })
+
+  it('default parameters leave the extreme tail unchanged and weight 0 recovers the pre-blend percentile', () => {
+    const off = new RobustResidualDetector({ ...base, percentileBulkGradeWeight: 0 })
+    const on = new RobustResidualDetector(base)
+    let changed = 0
+    let tailPoints = 0
+    for (const [index, value] of stream(900).entries()) {
+      const a = off.update(value, index)
+      const b = on.update(value, index)
+      expect(b.score).toBe(a.score)
+      expect(b.grade).toBe(a.grade)
+      if (a.percentile >= 0.998) {
+        tailPoints += 1
+        expect(b.percentile).toBe(a.percentile)
+      } else if (Math.abs(b.percentile - a.percentile) > 1e-12) changed += 1
+      expect(b.percentile).toBeGreaterThanOrEqual(0)
+      expect(b.percentile).toBeLessThanOrEqual(1)
+    }
+    expect(changed).toBeGreaterThan(0)
+    expect(tailPoints).toBeGreaterThan(0)
+  })
+
+  it('persists and restores the bulk calibration configuration and legacy defaults', () => {
+    const original = new RobustResidualDetector({
+      ...base,
+      percentileBulkGradeWeight: 0.4,
+      percentileBulkTailStart: 0.8,
+      percentileBulkTailEnd: 0.95,
+    })
+    const values = stream(600)
+    for (let i = 0; i < 400; i++) original.update(values[i]!, i)
+    const state = original.getState()
+    expect(state.config.percentileBulkGradeWeight).toBe(0.4)
+    const restored = new RobustResidualDetector(base)
+    restored.setState(state)
+    expect(restored.getState().config.percentileBulkGradeWeight).toBe(0.4)
+    expect(restored.getState().config.percentileBulkTailStart).toBe(0.8)
+    expect(restored.getState().config.percentileBulkTailEnd).toBe(0.95)
+    for (let i = 400; i < values.length; i++) {
+      const a = original.update(values[i]!, i)
+      const b = restored.update(values[i]!, i)
+      expect(b.score).toBe(a.score)
+      expect(b.percentile).toBeCloseTo(a.percentile, 12)
+    }
+    const legacyState = JSON.parse(JSON.stringify(state)) as Record<string, never>
+    delete legacyState.config.percentileBulkGradeWeight
+    delete legacyState.config.percentileBulkTailStart
+    delete legacyState.config.percentileBulkTailEnd
+    const legacy = new RobustResidualDetector(base)
+    legacy.setState(legacyState as never)
+    expect(legacy.getState().config.percentileBulkGradeWeight).toBe(0.9)
+    expect(legacy.getState().config.percentileBulkTailStart).toBe(0.95)
+    expect(legacy.getState().config.percentileBulkTailEnd).toBe(0.998)
+  })
+
+  it('handles a start of zero and an end of one at the exact boundaries', () => {
+    const det = new RobustResidualDetector({
+      ...base,
+      percentileBulkGradeWeight: 1,
+      percentileBulkTailStart: 0,
+      percentileBulkTailEnd: 1,
+    })
+    for (const [index, value] of stream(600).entries()) {
+      const out = det.update(value, index)
+      expect(Number.isFinite(out.percentile)).toBe(true)
+      expect(out.percentile).toBeGreaterThanOrEqual(0)
+      expect(out.percentile).toBeLessThanOrEqual(1)
+    }
   })
 })

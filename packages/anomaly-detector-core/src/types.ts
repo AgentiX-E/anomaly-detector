@@ -373,6 +373,12 @@ export interface DetectorConfig {
         percentileTailWeight?: number
         /** Top calibration-window order statistics eligible for tail recalibration (non-negative integer, default 4; 0 disables the gate). */
         percentileTailGateRanks?: number
+        /** Weight of the bulk grade calibration applied after the tail calibration, in [0, 1] (default 0.9; 0 disables). */
+        percentileBulkGradeWeight?: number
+        /** Percentile at or below which the bulk grade weight applies in full, in [0, 1) (default 0.95). */
+        percentileBulkTailStart?: number
+        /** Percentile at or above which the bulk grade weight fades to zero, in (percentileBulkTailStart, 1] (default 0.998). */
+        percentileBulkTailEnd?: number
         weights?: {
           point?: number
           seasonal?: number
