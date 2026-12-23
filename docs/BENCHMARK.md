@@ -6345,7 +6345,7 @@ The existing power-law fade multiplies the blend further above `start`:
 `((tailEnd - percentile) / (tailEnd - start)) ** fadeExponent` for
 `start < percentile < tailEnd`; the percentile becomes
 `clamp(percentile + w * fade * (grade - percentile), 0, 1)`.
-At the defaults, `w(0)=1`, `w(0.5)=0.9647`, `w(0.9)=0.9602`, `w(0.95)=0.96`,
+At the defaults, `w(0)=1`, `w(0.5)=0.996931`, `w(0.9)=0.967779`, `w(0.95)=0.96`,
 the fade region and values at or above `percentileBulkTailEnd=0.99915` are
 bit-for-bit unchanged, and `score` and `grade` are never modified.
 `percentileBulkRampWeight = percentileBulkGradeWeight` recovers iteration 39
