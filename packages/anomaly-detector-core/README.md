@@ -152,7 +152,7 @@ computes the score and calibrated percentile; per-dimension weighted scores are
 combined as `0.35 * max + 0.65 * mean` (`fusion.maxWeight`, default `0.35`).
 Surge evidence weights default to `cusumWeight=0.07`, `excessWeight=0.07`,
 `expansionWeight=0.175`, the percentile blend defaults to
-`percentileGradeWeight=0.65`, and the emitted score carries a causal
+`percentileGradeWeight=0.985`, and the emitted score carries a causal
 percentile readout gain `score * (1 + percentileScoreGain * readoutPercentile)`
 with `percentileScoreGain=1` (fixed `0.5` rank/grade blend weight, so the
 score remains independent of `percentileGradeWeight`; setting the gain to 0

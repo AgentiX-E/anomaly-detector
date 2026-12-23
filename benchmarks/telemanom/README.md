@@ -77,7 +77,7 @@ Optional flags: `--families SMAP,MSL,SMD,PSM,SWaT` (subset of families) and
 `--out` / `--csv` (summary JSON and per-series CSV; stdout always prints the
 summary JSON).
 
-## Results (current checkpoint: TSB-AD-M raw VUS-PR 0.5689, percentile VUS-PR 0.5599)
+## Results (current checkpoint: TSB-AD-M raw VUS-PR 0.5689, percentile VUS-PR 0.5749)
 
 Raw causal score (`--field score`, 62 series):
 
@@ -94,14 +94,20 @@ Calibrated causal percentile (`--field percentile`, 62 series):
 
 | Family | Series | best F1 | precision @bestF1 | recall @bestF1 | point-adjusted F1 |
 |--------|-------:|--------:|------------------:|---------------:|------------------:|
-| MSL | 14 | 0.6651 | 0.7446 | 0.6695 | 0.9917 |
-| PSM | 1 | 0.3115 | 0.2348 | 0.4624 | 0.9336 |
-| SMAP | 25 | 0.6951 | 0.8173 | 0.6648 | 0.9691 |
-| SMD | 20 | 0.5200 | 0.5684 | 0.5793 | 0.9110 |
-| SWaT | 2 | 0.3176 | 0.2183 | 0.5914 | 0.8311 |
-| **All** | **62** | **0.6135** | **0.6919** | **0.6326** | **0.9504** |
+| MSL | 14 | 0.6605 | 0.7376 | 0.6647 | 0.9901 |
+| PSM | 1 | 0.2765 | 0.1948 | 0.4759 | 0.9033 |
+| SMAP | 25 | 0.6754 | 0.7970 | 0.6481 | 0.9741 |
+| SMD | 20 | 0.5338 | 0.5561 | 0.5952 | 0.9118 |
+| SWaT | 2 | 0.3139 | 0.2036 | 0.8260 | 0.8299 |
+| **All** | **62** | **0.6083** | **0.6770** | **0.6377** | **0.9518** |
 
-Iteration 32 (causal percentile score readout gain `percentileScoreGain=1`,
+Iteration 33 (near-pure grade weight `percentileGradeWeight=0.985`,
+`docs/BENCHMARK.md` §4.39) leaves the raw report bit-identical and moves the
+percentile report to best F1 0.6135 -> 0.6083, precision 0.6919 -> 0.6770,
+recall 0.6326 -> 0.6377, PA-F1 0.9504 -> 0.9518 (SMD best F1 0.5200 -> 0.5338,
+MSL 0.6651 -> 0.6605, PSM 0.3115 -> 0.2765, SMAP 0.6951 -> 0.6754, SWaT 0.3176
+-> 0.3139) while TSB-AD-M percentile VUS-PR rises +0.015038. Iteration 32
+(causal percentile score readout gain `percentileScoreGain=1`,
 `docs/BENCHMARK.md` §4.38) raises raw best F1 0.6062 -> 0.6087 (+0.0025; MSL
 0.6608 -> 0.6589, PSM 0.2341 -> 0.2834, SMAP 0.6735 -> 0.6778, SMD 0.5326 ->
 0.5328, SWaT 0.3033 -> 0.3155; precision 0.6696 -> 0.6721, recall 0.6445 ->
@@ -114,11 +120,12 @@ MSL 0.6520 -> 0.6608, PSM 0.2317 -> 0.2341, SMAP 0.6654 -> 0.6735, SMD
 recall 0.6525 -> 0.6445 and PA-F1 0.9432 -> 0.9505, and percentile best F1
 0.6074 -> 0.6135 (+0.0061; MSL 0.6490 -> 0.6651, PSM 0.3016 -> 0.3115, SMAP
 0.6937 -> 0.6951, SMD 0.5157 -> 0.5200, SWaT 0.3066 -> 0.3176), precision
-0.6850 -> 0.6919, recall 0.6371 -> 0.6326 and PA-F1 0.9430 -> 0.9504. Every
-family improves in best F1 on both outputs; calibrated percentile leads raw
-on best F1 (+0.0073) and precision (+0.0223) while raw leads recall (+0.0119);
-PA-F1 is 0.9504 vs 0.9505. PSM and SWaT remain the weakest families on point
-best F1, matching their low TSB-AD-M VUS-PR (PSM 0.1384, SWaT 0.2047). Earlier
+0.6850 -> 0.6919, recall 0.6371 -> 0.6326 and PA-F1 0.9430 -> 0.9504. Iteration 31 improved every family in best F1 on both outputs; at iteration 33
+calibrated percentile best F1 is 0.6083 (precision 0.6770, recall 0.6377,
+PA-F1 0.9518) versus raw 0.6087 (0.6721, 0.6413, 0.9513), so recall and PA-F1
+lead on percentile while raw leads best F1 and precision. PSM and SWaT remain the weakest families on point
+best F1, matching their low TSB-AD-M raw VUS-PR (PSM 0.1935, SWaT 0.2156;
+percentile 0.1872 / 0.2127). Earlier
 steps: iteration 30 (dimension-score fusion, §4.36) moved raw best F1 0.5966
 -> 0.5987 and percentile 0.5921 -> 0.6074; iteration 29 (anchored evidence,
 §4.35) moved raw best F1 0.5848 -> 0.5966 and percentile 0.5824 -> 0.5921;

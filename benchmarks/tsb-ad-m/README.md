@@ -60,7 +60,7 @@ The dataset and the reference repository are **not** vendored here.
   `percentileDetrendWindow=8192` window, the centred value is pushed to and
   ranked within a trailing `percentileWindow=65536` window, and the output is
   `rank * (1 - w) + grade * w` with `w = percentileGradeWeight` (default
-  `0.65` since iteration 31; `0.6` in iterations 27-30) and `grade = 1 - exp(-max(0, score))` from the
+  `0.985` since iteration 33, `0.65` in iterations 31-32, `0.6` in iterations 27-30) and `grade = 1 - exp(-max(0, score))` from the
   uncentred score; the pooled-evidence importance gate uses a fixed `0.5`
   blend weight, so the continuous score is independent of `w`;
   `max(percentile_i)` remains only as the fallback for invalid observations.
@@ -109,10 +109,10 @@ All 180 series, official `TSB-AD-M-Eva.csv`, `--verify 3`:
 
 | Metric | Raw `score` | Causal `percentile` |
 |--------|------------:|--------------------:|
-| VUS-PR | **0.568866** | **0.559898** |
-| VUS-ROC | **0.890369** | **0.879956** |
-| AUC-PR | **0.531263** | **0.529664** |
-| AUC-ROC | **0.858030** | **0.849306** |
+| VUS-PR | **0.568866** | **0.574936** |
+| VUS-ROC | **0.890369** | **0.891900** |
+| AUC-PR | **0.531263** | **0.540560** |
+| AUC-ROC | **0.858030** | **0.859369** |
 
 The raw score places **1st among 32 published entries** (23 pinned baseline
 columns plus 9 newer leaderboard submissions): ahead of CHARM_kNN 0.5394
@@ -178,13 +178,19 @@ AUC-PR 0.531263, AUC-ROC 0.858030; 116 up / 64 down; PSM +0.0551, OPPORTUNITY
 MSL +0.0044; declines Daphnet -0.0411, GECCO -0.0223, CreditCard -0.0166,
 MITDB -0.0121, LTDB -0.0097, GHL -0.0053, SVDB -0.0026); the raw lead over
 CHARM_kNN is **+0.0294** (100/180 pair wins) and the raw/percentile gap is
-0.0090. Details, ablations, per-family gaps and validity caveats are in
-`docs/BENCHMARK.md` §4.23/§4.25/§4.26/§4.27/§4.33/§4.35/§4.36/§4.37/§4.38/§6/§8.
+0.0090. Iteration 33 raises the near-pure grade percentile weight to
+`percentileGradeWeight=0.985`, leaving raw bit-identical while lifting
+percentile VUS-PR 0.559898 -> **0.574936** (+0.015038, +2.69%; VUS-ROC
+0.879956 -> 0.891900, AUC-PR 0.529664 -> 0.540560, AUC-ROC 0.849306 ->
+0.859369; 95 up / 85 down, median +0.002094); the calibrated percentile now
+exceeds raw by +0.0061 and CHARM_kNN by +0.0355 (101/180 pair wins). Details,
+ablations, per-family gaps and validity caveats are in
+`docs/BENCHMARK.md` §4.23/§4.25/§4.26/§4.27/§4.33/§4.35/§4.36/§4.37/§4.38/§4.39/§6/§8.
 ## Companion reports
 
 - Telemanom-style point-level precision/recall/F1 and point-adjusted F1 for
   the SMAP, MSL, SMD, PSM and SWaT families (62 series) are produced by
   [`benchmarks/telemanom/evaluate.py`](../telemanom/README.md) from the same
   score streams; see `docs/BENCHMARK.md` §6.1 for the current tables. The
-  calibrated percentile scores best F1 0.6135 / PA-F1 0.9504 against raw
-  0.6062 / 0.9505 (iteration 31 checkpoint; `docs/BENCHMARK.md` §6.1).
+  calibrated percentile scores best F1 0.6083 / PA-F1 0.9518 against raw
+  0.6087 / 0.9513 (iteration 33 checkpoint; `docs/BENCHMARK.md` §6.1).

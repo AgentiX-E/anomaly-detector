@@ -23,7 +23,7 @@ First public release.
   `detector.trcf.fusion`), warmup
   envelope channel with activity-gated fusion, percentile blending (trailing
   local rank of the de-trended fused score with the saturating grade via
-  `percentileGradeWeight=0.65`, with the pooled-evidence importance gate fixed
+  `percentileGradeWeight=0.985`, with the pooled-evidence importance gate fixed
   at `0.5` so the weight only affects the reported percentile, and a causal
   percentile score readout gain
   `score * (1 + percentileScoreGain * readoutPercentile)` with
@@ -65,17 +65,17 @@ First public release.
   real-Chromium tests cover 12 core tests including 3 built-ESM `dist/` tests.
 - Benchmarks: NAB Standard 73.42, TSB-AD-U raw VUS-PR 0.4834 (1st of 33
   published entries), TSB-AD-M raw VUS-PR 0.5689 (1st of 32 published
-  entries; causal percentile 0.5599; raw lead over CHARM_kNN +0.0294 with
+  entries; causal percentile 0.5749 (above raw by +0.0061); raw lead over CHARM_kNN +0.0294 with
   100/180 pair wins, telemanom raw best F1 0.6087 / PA-F1 0.9513 and
-  percentile best F1 0.6135), synthetic attribution benchmark
+  percentile best F1 0.6083), synthetic attribution benchmark
   (`benchmarks/attribution/`) and rolling-origin forecast backtest
   (`benchmarks/forecast/`: MASE median 0.7329, normalized CRPS 2.0666,
   interval score 26.4129, pooled 90% coverage 0.9113 under the causal
   interval dispersion guard).
   See the repository `docs/BENCHMARK.md` for full tables.
 - Performance contract: `pnpm perf` (`benchmarks/perf/run.mjs`) enforces
-  univariate <= 1.0 ms/point (measured 0.229 ms/point), 3-dimension
-  multivariate <= 1.0 ms/row (0.153 ms/row) and saturated persisted state
+  univariate <= 1.0 ms/point (measured 0.222 ms/point), 3-dimension
+  multivariate <= 1.0 ms/row (0.154 ms/row) and saturated persisted state
   <= 4 MiB (1,824,639 bytes) with exact restore; `pnpm bench` runs the
   Vitest benchmark suite in `bench/detect.bench.ts`; CI runs a dedicated
   `performance` job.

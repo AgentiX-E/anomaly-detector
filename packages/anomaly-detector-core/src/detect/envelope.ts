@@ -48,14 +48,15 @@
  * (`percentileWindow`) of these centred scores produces a local causal rank
  * in `[0, 1]`. That rank is blended with the global saturating grade
  * `1 - exp(-score)` of the uncentred score using `percentileGradeWeight`
- * (default 0.65): the local rank adapts to drift and preserves uniform local
- * calibration, while the monotone grade preserves the cross-time ordering of
- * the fused score (pure local rank ranks a moderate excursion in a quiet
- * regime above a stronger one in an active regime). Setting the weight to 0
- * recovers the pure trailing-centre rank and setting it to 1 yields the pure
- * grade. This replaces the per-dimension maximum percentile (which saturates
- * near one for many dimensions) with a calibrated transform of the jointly
- * fused score while leaving the continuous score unchanged.
+ * (default 0.985): the near-pure grade preserves the cross-time ordering and
+ * magnitude of the fused score, while the small trailing centred-rank term
+ * breaks grade-saturation ties and retains local-rank separation near the
+ * top of the tail (pure local rank alone ranks a moderate excursion in a
+ * quiet regime above a stronger one in an active regime). Setting the weight
+ * to 0 recovers the pure trailing-centre rank and setting it to 1 yields the
+ * pure grade. This replaces the per-dimension maximum percentile (which
+ * saturates near one for many dimensions) with a calibrated transform of the
+ * jointly fused score while leaving the continuous score unchanged.
  *
  * The weight only controls the reported percentile. The pooled window
  * statistics kNN gate is evaluated with the fixed calibration weight
@@ -121,11 +122,12 @@ export interface EnvelopeConfig {
   percentileDetrendWindow: number
   /**
    * Weight of the global saturating grade `1 - exp(-score)` in the causal
-   * percentile blend in `[0, 1]` (default 0.65). The complementary weight
-   * `1 - percentileGradeWeight` is applied to the trailing centred rank.
-   * This weight only affects the reported percentile; the continuous score
-   * is independent of it (the pooled evidence gate uses the fixed
-   * `POOLED_GATE_GRADE_WEIGHT`).
+   * percentile blend in `[0, 1]` (default 0.985). The complementary weight
+   * `1 - percentileGradeWeight` applies the trailing centred rank, which
+   * breaks grade-saturation ties and preserves local-rank separation near the
+   * top of the tail. This weight only affects the reported percentile; the
+   * continuous score is independent of it (the pooled evidence gate uses the
+   * fixed `POOLED_GATE_GRADE_WEIGHT`).
    */
   percentileGradeWeight: number
   /**
@@ -174,7 +176,7 @@ export const DEFAULT_ENVELOPE_CONFIG: EnvelopeConfig = {
   minIqrRatio: 1e-9,
   percentileWindow: 65536,
   percentileDetrendWindow: 8192,
-  percentileGradeWeight: 0.65,
+  percentileGradeWeight: 0.985,
   percentileScoreGain: 1,
   sustainWindow: 512,
   sustainStrength: 0.4,

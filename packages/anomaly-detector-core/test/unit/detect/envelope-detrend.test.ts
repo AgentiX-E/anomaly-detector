@@ -79,8 +79,20 @@ describe('detrended multivariate envelope percentiles', () => {
     expect(drop.percentile).toBeCloseTo(0.2 * (1 - w), 12)
   })
 
+  it('defaults to a near-pure grade percentile with a bounded local-rank tie-break', () => {
+    expect(DEFAULT_ENVELOPE_CONFIG.percentileGradeWeight).toBe(0.985)
+    const channel = new MultivariateEnvelopeChannel(SMALL)
+    const w = channel.getConfig().percentileGradeWeight
+    const grade = 1 - Math.exp(-2)
+    const first = channel.updateWithPercentile([1], 2, 0)
+    expect(first.percentile).toBeCloseTo((1 - w) + grade * w, 12)
+    // Tied raw magnitude can still be separated by the causal trailing rank,
+    // which prevents full grade saturation at the top of the tail.
+    expect(first.percentile).toBeGreaterThan(grade)
+  })
+
   it('supports pure-rank and pure-grade percentile endpoints and validates the weight', () => {
-    expect(DEFAULT_ENVELOPE_CONFIG.percentileGradeWeight).toBe(0.65)
+    expect(DEFAULT_ENVELOPE_CONFIG.percentileGradeWeight).toBe(0.985)
     expect(normalizeEnvelopeConfig({ percentileGradeWeight: 0 }).percentileGradeWeight).toBe(0)
     expect(normalizeEnvelopeConfig({ percentileGradeWeight: 1 }).percentileGradeWeight).toBe(1)
     expect(() => normalizeEnvelopeConfig({ percentileGradeWeight: -0.01 })).toThrow(RangeError)
