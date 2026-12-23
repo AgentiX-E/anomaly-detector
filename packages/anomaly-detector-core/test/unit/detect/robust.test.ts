@@ -755,6 +755,8 @@ describe('RobustResidualDetector bulk grade calibration of the reported percenti
     expect(config.percentileBulkTailStart).toBe(0.95)
     expect(config.percentileBulkTailEnd).toBe(0.99915)
     expect(config.percentileBulkFadeExponent).toBeCloseTo(0.055, 12)
+    expect(config.percentileBulkRampWeight).toBe(1)
+    expect(config.percentileBulkRampExponent).toBe(4)
     for (const weight of [-0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY]) {
       expect(() => new RobustResidualDetector({ percentileBulkGradeWeight: weight })).toThrow(
         'robust.percentileBulkGradeWeight must be in [0, 1]',
@@ -782,12 +784,23 @@ describe('RobustResidualDetector bulk grade calibration of the reported percenti
         () => new RobustResidualDetector({ percentileBulkFadeExponent: exponent }),
       ).toThrow('robust.percentileBulkFadeExponent must be a finite number > 0')
     }
+    for (const weight of [-0.01, 1.01, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new RobustResidualDetector({ percentileBulkRampWeight: weight })).toThrow(
+        'robust.percentileBulkRampWeight must be in [0, 1]',
+      )
+    }
+    for (const exponent of [0, -0.1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(
+        () => new RobustResidualDetector({ percentileBulkRampExponent: exponent }),
+      ).toThrow('robust.percentileBulkRampExponent must be a finite number > 0')
+    }
   })
 
   it('applies the configured blend below the start, fades linearly, and leaves the tail untouched', () => {
     const config = {
       ...base,
       percentileBulkGradeWeight: 0.75,
+      percentileBulkRampWeight: 0.75,
       percentileBulkTailStart: 0.5,
       percentileBulkTailEnd: 0.8,
       percentileBulkFadeExponent: 1,
@@ -839,6 +852,7 @@ describe('RobustResidualDetector bulk grade calibration of the reported percenti
       ...base,
       calibrationWindow: 8192,
       percentileBulkGradeWeight: 0.75,
+      percentileBulkRampWeight: 0.75,
       percentileBulkTailStart: 0.5,
       percentileBulkTailEnd: 0.8,
       percentileBulkFadeExponent: 0.5,
@@ -875,6 +889,68 @@ describe('RobustResidualDetector bulk grade calibration of the reported percenti
     expect(tail).toBeGreaterThan(0)
   })
 
+  it('ramps the bulk weight from the configured low-percentile weight to the bulk weight', () => {
+    const config = {
+      ...base,
+      percentileBulkGradeWeight: 0.5,
+      percentileBulkTailStart: 0.5,
+      percentileBulkTailEnd: 0.8,
+      percentileBulkFadeExponent: 1,
+      percentileBulkRampWeight: 1,
+      percentileBulkRampExponent: 2,
+    }
+    const off = new RobustResidualDetector({ ...base, percentileBulkGradeWeight: 0 })
+    const on = new RobustResidualDetector(config)
+    let ramped = 0
+    let faded = 0
+    for (const [index, value] of stream(900).entries()) {
+      const a = off.update(value, index)
+      const b = on.update(value, index)
+      expect(b.score).toBe(a.score)
+      expect(b.grade).toBe(a.grade)
+      let expected = a.percentile
+      if (a.percentile < 0.8) {
+        let weight = 0.5
+        if (a.percentile < 0.5) {
+          const ramp = Math.pow(a.percentile / 0.5, 2)
+          weight = 1 + (0.5 - 1) * ramp
+          ramped += 1
+        } else {
+          faded += 1
+        }
+        const factor = a.percentile <= 0.5 ? 1 : (0.8 - a.percentile) / (0.8 - 0.5)
+        expected = Math.min(
+          1,
+          Math.max(0, a.percentile + weight * factor * (a.grade - a.percentile)),
+        )
+      } else {
+        expect(b.percentile).toBe(a.percentile)
+      }
+      expect(b.percentile).toBeCloseTo(expected, 12)
+    }
+    expect(ramped).toBeGreaterThan(0)
+    expect(faded).toBeGreaterThan(0)
+  })
+
+  it('recovers the constant bulk weight when the ramp weight equals the bulk weight', () => {
+    const config = {
+      ...base,
+      percentileBulkGradeWeight: 0.6,
+      percentileBulkTailStart: 0.5,
+      percentileBulkTailEnd: 0.8,
+      percentileBulkFadeExponent: 1,
+      percentileBulkRampWeight: 0.6,
+    }
+    const shallow = new RobustResidualDetector({ ...config, percentileBulkRampExponent: 0.5 })
+    const steep = new RobustResidualDetector({ ...config, percentileBulkRampExponent: 8 })
+    for (const [index, value] of stream(900).entries()) {
+      const a = shallow.update(value, index)
+      const b = steep.update(value, index)
+      expect(a.score).toBe(b.score)
+      expect(b.percentile).toBeCloseTo(a.percentile, 12)
+    }
+  })
+
   it('default parameters leave the extreme tail unchanged and weight 0 recovers the pre-blend percentile', () => {
     const highWindow = { ...base, calibrationWindow: 8192 }
     const off = new RobustResidualDetector({ ...highWindow, percentileBulkGradeWeight: 0 })
@@ -904,6 +980,8 @@ describe('RobustResidualDetector bulk grade calibration of the reported percenti
       percentileBulkTailStart: 0.8,
       percentileBulkTailEnd: 0.95,
       percentileBulkFadeExponent: 0.3,
+      percentileBulkRampWeight: 0.9,
+      percentileBulkRampExponent: 2.5,
     })
     const values = stream(600)
     for (let i = 0; i < 400; i++) original.update(values[i]!, i)
@@ -915,6 +993,8 @@ describe('RobustResidualDetector bulk grade calibration of the reported percenti
     expect(restored.getState().config.percentileBulkTailStart).toBe(0.8)
     expect(restored.getState().config.percentileBulkTailEnd).toBe(0.95)
     expect(restored.getState().config.percentileBulkFadeExponent).toBeCloseTo(0.3, 12)
+    expect(restored.getState().config.percentileBulkRampWeight).toBe(0.9)
+    expect(restored.getState().config.percentileBulkRampExponent).toBe(2.5)
     for (let i = 400; i < values.length; i++) {
       const a = original.update(values[i]!, i)
       const b = restored.update(values[i]!, i)
@@ -926,18 +1006,22 @@ describe('RobustResidualDetector bulk grade calibration of the reported percenti
     delete legacyState.config.percentileBulkTailStart
     delete legacyState.config.percentileBulkTailEnd
     delete legacyState.config.percentileBulkFadeExponent
+    delete legacyState.config.percentileBulkRampWeight
+    delete legacyState.config.percentileBulkRampExponent
     const legacy = new RobustResidualDetector(base)
     legacy.setState(legacyState as never)
     expect(legacy.getState().config.percentileBulkGradeWeight).toBe(0.96)
     expect(legacy.getState().config.percentileBulkTailStart).toBe(0.95)
     expect(legacy.getState().config.percentileBulkTailEnd).toBe(0.99915)
     expect(legacy.getState().config.percentileBulkFadeExponent).toBeCloseTo(0.055, 12)
+    expect(legacy.getState().config.percentileBulkRampWeight).toBe(1)
+    expect(legacy.getState().config.percentileBulkRampExponent).toBe(4)
   })
 
   it('handles a start of zero and an end of one at the exact boundaries', () => {
     const det = new RobustResidualDetector({
       ...base,
-      percentileBulkGradeWeight: 1,
+      percentileBulkGradeWeight: 0.75,
       percentileBulkTailStart: 0,
       percentileBulkTailEnd: 1,
       percentileBulkFadeExponent: 0.5,

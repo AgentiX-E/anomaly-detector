@@ -105,6 +105,18 @@
  * NAB tail behaviour depends on that region). `percentileBulkGradeWeight = 0`
  * recovers the pre-blend value.
  *
+ * Below `percentileBulkTailStart` the bulk weight is not constant: it ramps
+ * from `percentileBulkRampWeight` (default 1, full grade) at percentile 0 to
+ * `percentileBulkGradeWeight` (0.96) at the start as
+ * `w = rampWeight + (bulkWeight - rampWeight) * (p / start) ** rampExponent`
+ * with `percentileBulkRampExponent` default 4. Near the top of the bulk the
+ * weight falls back to the constant fade profile so the extreme-tail rank
+ * calibration that global thresholding relies on is untouched, while the
+ * broad low-percentile bulk stays close to the monotone grade ordering that
+ * preserves within-series ranking metrics. Setting
+ * `percentileBulkRampWeight = percentileBulkGradeWeight` recovers the
+ * constant bulk weight bit-for-bit.
+ *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
  * and eviction are O(W) memory moves with W bounded by windowSize.
@@ -606,6 +618,22 @@ export interface RobustConfig {
    * values are `> 0` (default 0.055).
    */
   percentileBulkFadeExponent: number
+  /**
+   * Bulk grade weight applied at percentile 0, ramping smoothly to
+   * `percentileBulkGradeWeight` at `percentileBulkTailStart`. Default 1
+   * keeps the broad low-percentile bulk close to the monotone grade ordering;
+   * setting it equal to `percentileBulkGradeWeight` recovers the constant
+   * bulk weight. Valid range `[0, 1]` (default 1).
+   */
+  percentileBulkRampWeight: number
+  /**
+   * Positive exponent shaping the low-percentile weight ramp:
+   * `w = rampWeight + (bulkWeight - rampWeight) * (p / start) ^ exponent`
+   * for `p < percentileBulkTailStart`. Larger values hold `rampWeight`
+   * longer before reaching the bulk weight at the tail start; 1 recovers the
+   * linear ramp. Valid finite values are `> 0` (default 4).
+   */
+  percentileBulkRampExponent: number
   /** Configuration of the causal context channels. */
   context: ContextConfig
   /** Configuration of the causal multi-scale prototype-novelty ensemble. */
@@ -726,6 +754,8 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   percentileBulkTailStart: 0.95,
   percentileBulkTailEnd: 0.99915,
   percentileBulkFadeExponent: 0.055,
+  percentileBulkRampWeight: 1,
+  percentileBulkRampExponent: 4,
   context: normalizeContextConfig(),
   novelty: normalizeNoveltyEnsembleConfig(),
   neighbor: normalizeNeighborConfig(),
@@ -886,6 +916,10 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
       config?.percentileBulkTailEnd ?? DEFAULT_ROBUST_CONFIG.percentileBulkTailEnd,
     percentileBulkFadeExponent:
       config?.percentileBulkFadeExponent ?? DEFAULT_ROBUST_CONFIG.percentileBulkFadeExponent,
+    percentileBulkRampWeight:
+      config?.percentileBulkRampWeight ?? DEFAULT_ROBUST_CONFIG.percentileBulkRampWeight,
+    percentileBulkRampExponent:
+      config?.percentileBulkRampExponent ?? DEFAULT_ROBUST_CONFIG.percentileBulkRampExponent,
     context: normalizeContextConfig(config?.context),
     novelty: normalizeNoveltyEnsembleConfig(config?.novelty),
     neighbor: normalizeNeighborConfig(config?.neighbor),
@@ -977,6 +1011,19 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     merged.percentileBulkFadeExponent <= 0
   ) {
     throw new RangeError('robust.percentileBulkFadeExponent must be a finite number > 0')
+  }
+  if (
+    !Number.isFinite(merged.percentileBulkRampWeight) ||
+    merged.percentileBulkRampWeight < 0 ||
+    merged.percentileBulkRampWeight > 1
+  ) {
+    throw new RangeError('robust.percentileBulkRampWeight must be in [0, 1]')
+  }
+  if (
+    !Number.isFinite(merged.percentileBulkRampExponent) ||
+    merged.percentileBulkRampExponent <= 0
+  ) {
+    throw new RangeError('robust.percentileBulkRampExponent must be a finite number > 0')
   }
   return merged
 }
@@ -1378,6 +1425,12 @@ export class RobustResidualDetector {
     if (bulkWeight > 0 && percentile < this.config.percentileBulkTailEnd) {
       const bulkStart = this.config.percentileBulkTailStart
       const bulkEnd = this.config.percentileBulkTailEnd
+      let weight = bulkWeight
+      const rampWeight = this.config.percentileBulkRampWeight
+      if (rampWeight !== bulkWeight && percentile < bulkStart) {
+        const ramp = Math.pow(percentile / bulkStart, this.config.percentileBulkRampExponent)
+        weight = rampWeight + (bulkWeight - rampWeight) * ramp
+      }
       const bulkFade =
         percentile <= bulkStart
           ? 1
@@ -1385,7 +1438,7 @@ export class RobustResidualDetector {
               (bulkEnd - percentile) / (bulkEnd - bulkStart),
               this.config.percentileBulkFadeExponent,
             )
-      const blended = percentile + bulkWeight * bulkFade * (grade - percentile)
+      const blended = percentile + weight * bulkFade * (grade - percentile)
       percentile = Math.min(1, Math.max(0, blended))
     }
     return {

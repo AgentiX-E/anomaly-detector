@@ -381,6 +381,10 @@ export interface DetectorConfig {
         percentileBulkTailEnd?: number
         /** Positive exponent of the power-law bulk fade `((end - p) / (end - start)) ^ exponent` (default 0.055). */
         percentileBulkFadeExponent?: number
+        /** Bulk grade weight at percentile 0, ramping to `percentileBulkGradeWeight` at `percentileBulkTailStart`, in [0, 1] (default 1). */
+        percentileBulkRampWeight?: number
+        /** Positive exponent shaping the low-percentile bulk weight ramp (default 4). */
+        percentileBulkRampExponent?: number
         weights?: {
           point?: number
           seasonal?: number

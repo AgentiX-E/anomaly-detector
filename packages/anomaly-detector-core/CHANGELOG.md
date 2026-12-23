@@ -33,7 +33,10 @@ First public release.
   `[0, 1]`; `0` disables), `percentileBulkTailStart` (default `0.95`, validated
   in `[0, 1)`), `percentileBulkTailEnd` (default `0.99915`, validated in
   `(start, 1]`) and `percentileBulkFadeExponent` (default `0.055`, validated
-  finite and `> 0`), full strength up to `start` and
+  finite and `> 0`), full strength up to `start`, ramping from
+  `percentileBulkRampWeight` (default `1`, validated in `[0, 1]`) at
+  percentile 0 along `percentileBulkRampExponent` (default `4`, validated
+  finite and `> 0`) to the bulk weight at the start, and
   `((end - p) / (end - start)) ^ exponent` fading to zero at `end` so the
   extreme tail is unchanged. None of these calibrations change `score` or
   `grade`.
@@ -106,9 +109,9 @@ First public release.
   `pnpm verify:packages` runtime-imports every ESM and CJS entry point, and
   real-Chromium tests cover 12 core tests including 3 built-ESM `dist/` tests.
 - Benchmarks: NAB Standard 75.14 (Low FP 68.65, Low FN 79.81; calibrated
-  self-metrics AP 0.2599, AUC 0.6569, F1best 0.3365, RF1 0.2589, PA-F1
-  0.9490), TSB-AD-U raw VUS-PR 0.4834 (1st of 33 published entries; calibrated
-  percentile VUS-PR 0.4441, VUS-ROC 0.8722, AUC-PR 0.3836, AUC-ROC 0.8258),
+  self-metrics AP 0.2597, AUC 0.6586, F1best 0.3371, RF1 0.2592, PA-F1
+  0.9489), TSB-AD-U raw VUS-PR 0.4834 (1st of 33 published entries; calibrated
+  percentile VUS-PR 0.4459, VUS-ROC 0.8748, AUC-PR 0.3852, AUC-ROC 0.8284),
   TSB-AD-M raw VUS-PR 0.5689 (1st of 32 published
   entries; causal percentile 0.5749 (above raw by +0.0061); raw lead over CHARM_kNN +0.0294 with
   100/180 pair wins, telemanom raw best F1 0.6087 / PA-F1 0.9513 and
@@ -119,8 +122,8 @@ First public release.
   interval dispersion guard).
   See the repository `docs/BENCHMARK.md` for full tables.
 - Performance contract: `pnpm perf` (`benchmarks/perf/run.mjs`) enforces
-  univariate <= 1.0 ms/point (measured 0.228 ms/point), 3-dimension
-  multivariate <= 1.0 ms/row (0.156 ms/row) and saturated persisted state
-  <= 4 MiB (1,824,951 bytes) with exact restore; `pnpm bench` runs the
+  univariate <= 1.0 ms/point (measured 0.228915 ms/point), 3-dimension
+  multivariate <= 1.0 ms/row (0.154687 ms/row) and saturated persisted state
+  <= 4 MiB (1,825,011 bytes) with exact restore; `pnpm bench` runs the
   Vitest benchmark suite in `bench/detect.bench.ts`; CI runs a dedicated
   `performance` job.
