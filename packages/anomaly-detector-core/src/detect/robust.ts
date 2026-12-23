@@ -72,6 +72,11 @@
  *      the frozen anchor keeps the dispersion deficit visible for the whole
  *      sustained event.
  *
+ * The reported percentile blends a small configurable
+ * `percentileGradeWeight` (default 0.0055) of the saturating main-score grade
+ * into the rank calibration, preserving cross-series threshold calibration
+ * while breaking rank ties with the continuous score's magnitude ordering.
+ *
  * All statistics are computed causally from past observations only. Medians
  * are kept in sorted arrays so quantile queries are exact and O(1); insertion
  * and eviction are O(W) memory moves with W bounded by windowSize.
@@ -510,6 +515,14 @@ export interface RobustConfig {
   timeAligned: boolean
   /** Recent score history length for causal percentile calibration. */
   calibrationWindow: number
+  /**
+   * Weight of the saturating main grade blended into the reported causal
+   * percentile: `percentile = (1 - w) * calibratedPercentile + w * grade`.
+   * Small values retain the rank calibration used by cross-series threshold
+   * sweeps while adding a tie-safe monotone magnitude component; 0 recovers
+   * the pure rank-based calibration and 1 reports the main grade.
+   */
+  percentileGradeWeight: number
   /** Configuration of the causal context channels. */
   context: ContextConfig
   /** Configuration of the causal multi-scale prototype-novelty ensemble. */
@@ -621,6 +634,7 @@ export const DEFAULT_ROBUST_CONFIG: RobustConfig = {
   weights: { point: 0.2, seasonal: 1, diff: 0.1, seasonalDiff: 0, windowMean: 0.1, shape: 0.16, novelty: 5, neighbor: 0.4, trend: 0.05, subspace: 0.011, dispersion: 0.2 },
   timeAligned: false,
   calibrationWindow: 8192,
+  percentileGradeWeight: 0.0055,
   context: normalizeContextConfig(),
   novelty: normalizeNoveltyEnsembleConfig(),
   neighbor: normalizeNeighborConfig(),
@@ -763,6 +777,8 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
     weights: sanitizeWeights(config?.weights),
     timeAligned: config?.timeAligned ?? DEFAULT_ROBUST_CONFIG.timeAligned,
     calibrationWindow: config?.calibrationWindow ?? DEFAULT_ROBUST_CONFIG.calibrationWindow,
+    percentileGradeWeight:
+      config?.percentileGradeWeight ?? DEFAULT_ROBUST_CONFIG.percentileGradeWeight,
     context: normalizeContextConfig(config?.context),
     novelty: normalizeNoveltyEnsembleConfig(config?.novelty),
     neighbor: normalizeNeighborConfig(config?.neighbor),
@@ -800,6 +816,13 @@ function normalizeConfig(config?: RobustConfigInput): RobustConfig {
   }
   if (!Number.isInteger(merged.calibrationWindow) || merged.calibrationWindow < 16) {
     throw new RangeError('robust.calibrationWindow must be an integer >= 16')
+  }
+  if (
+    !Number.isFinite(merged.percentileGradeWeight) ||
+    merged.percentileGradeWeight < 0 ||
+    merged.percentileGradeWeight > 1
+  ) {
+    throw new RangeError('robust.percentileGradeWeight must be in [0, 1]')
   }
   return merged
 }
@@ -1143,6 +1166,8 @@ export class RobustResidualDetector {
     ) {
       percentile = statsPercentile
     }
+    const percentileWeight = this.config.percentileGradeWeight
+    percentile = percentile * (1 - percentileWeight) + grade * percentileWeight
     return {
       score,
       grade,

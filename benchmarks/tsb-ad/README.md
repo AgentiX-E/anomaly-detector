@@ -78,10 +78,10 @@ detector avoids the multivariate RRCF cost on 18M+ points.
 
 | Metric | Baseline raw score | Previous commit raw (1e-3 floor) | Current raw score (dispersion) | Current percentile |
 |--------|-------------------:|---------------------------------:|-------------------------------:|-------------------:|
-| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.3114** |
-| VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8477** |
-| AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.2638** |
-| AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.7998** |
+| VUS-PR | 0.2476 | 0.4815 | **0.4834** | **0.3127** |
+| VUS-ROC | 0.7673 | 0.8706 | **0.8725** | **0.8482** |
+| AUC-PR | 0.2167 | 0.4204 | **0.4218** | **0.2750** |
+| AUC-ROC | 0.7082 | 0.8242 | **0.8270** | **0.8004** |
 
 `fast_vus` matched official `get_metrics` to floating-point tolerance on all
 verified series (`--verify 3` on both fields). The current raw score ranks
@@ -148,7 +148,15 @@ percentile VUS-PR **0.3114460517913451** (+0.54%), VUS-ROC
 **0.8476502312095908**, AUC-PR **0.2638109813521819** (+0.57%), AUC-ROC
 **0.7998347071312948** (+0.25%); rank **1st of 33**, lead over Sub-PCA +0.0601
 (217/350 pair wins), with NAB at 73.42 / 66.25 / 78.39 (tp 378 / fp 174 and
-tp 342 / fp 160).
+tp 342 / fp 160). The univariate percentile grade blend
+(`RobustConfig.percentileGradeWeight=0.0055`, Section 4.40 of
+`docs/BENCHMARK.md`) was then verified on the full split (`--verify 3`, both
+fields): all 350 raw score streams are byte-identical (raw VUS-PR
+0.4834458786446651, VUS-ROC 0.8725293336001761, AUC-PR 0.4217886419763232,
+AUC-ROC 0.8270193176587015), while percentile outputs improve to VUS-PR
+**0.3127498390061103**, VUS-ROC **0.8481914063719016**, AUC-PR
+**0.27497618764348186**, AUC-ROC **0.8004095888245196**; NAB moves to
+73.69 / 67.05 / 78.29 (tp 301 / fp 151 at 0.999663).
 Earlier checkpoints: the shape 0.16 + subspace 0.011 weight recalibration
 (Section 4.13) had lifted raw VUS-PR by +0.00264 (+0.57%) from 0.4622 to
 0.4648, VUS-ROC 0.8644 -> 0.8653, AUC-PR 0.3941 -> 0.3968, AUC-ROC 0.8131
