@@ -164,9 +164,11 @@ asymmetry. The core does **not** reorder bounds to enforce
 `q10 <= predicted <= q90`; the forecast-guided calibrator treats an interval
 as valid only when `q90 >= q10`, and `intervalBreached` requires both bounds.
 The core package has no TimesFM dependency: it uses anofox or an injected
-`forecaster.adapter`. `createNodeDetector` / `createWebDetector` wire a TimesFM
-adapter only when `forecaster.type === 'timesfm'`, and that adapter lazily
-imports `@agentix-e/timesfm-node` / `@agentix-e/timesfm-web` on first forecast;
+`forecaster.adapter`. `createNodeDetector` / `createWebDetector` wire a
+multi-model TimesFM-ts 3.x adapter when `forecaster.type === 'timesfm'`
+(`forecaster.timesfm.modelFamily`: `'timesfm'` TimesFM 2.5 default,
+`'chronos2'`, or `'chronos3'`), and that adapter lazily imports
+`@agentix-e/timesfm-node` / `@agentix-e/timesfm-web` on first forecast;
 default and anofox paths never load it.
 
 ### With Custom Configuration

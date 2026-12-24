@@ -1,12 +1,13 @@
 {
   "name": "@agentix-e/anomaly-detector-node",
   "version": "1.0.0",
-  "description": "Node.js entry for anomaly-detector — adds TimesFM foundation-model forecasting via ONNX Runtime. TimesFM is opt-in — install @agentix-e/timesfm-node separately.",
+  "description": "Node.js entry for anomaly-detector — adds multi-model foundation-model forecasting (TimesFM 2.5, Chronos-2, Chronos-3) via ONNX Runtime. Opt-in — install @agentix-e/timesfm-node 3.x separately.",
   "keywords": [
     "time-series",
     "anomaly-detection",
     "forecasting",
     "timesfm",
+    "chronos",
     "onnx",
     "aiops",
     "typescript",
@@ -51,7 +52,7 @@
     "@agentix-e/anomaly-detector-core": "workspace:*"
   },
   "devDependencies": {
-    "@agentix-e/timesfm-web": "^2.0.1",
+    "@agentix-e/timesfm-web": "^3.0.0",
     "@types/node": "^22.0.0",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^9.0.0",
@@ -67,6 +68,6 @@
     "provenance": true
   },
   "optionalDependencies": {
-    "@agentix-e/timesfm-node": "^2.0.1"
+    "@agentix-e/timesfm-node": "^3.0.0"
   }
 }

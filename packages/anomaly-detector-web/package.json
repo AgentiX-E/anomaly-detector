@@ -1,12 +1,13 @@
 {
   "name": "@agentix-e/anomaly-detector-web",
   "version": "1.0.0",
-  "description": "Browser entry for anomaly-detector — adds TimesFM foundation-model forecasting via ONNX Runtime Web. TimesFM is opt-in — install @agentix-e/timesfm-web separately.",
+  "description": "Browser entry for anomaly-detector — adds multi-model foundation-model forecasting (TimesFM 2.5, Chronos-2, Chronos-3) via ONNX Runtime Web. Opt-in — install @agentix-e/timesfm-web 3.x separately.",
   "keywords": [
     "time-series",
     "anomaly-detection",
     "forecasting",
     "timesfm",
+    "chronos",
     "onnx",
     "wasm",
     "webgpu",
@@ -69,7 +70,7 @@
     "provenance": true
   },
   "optionalDependencies": {
-    "@agentix-e/timesfm-web": "^2.0.1"
+    "@agentix-e/timesfm-web": "^3.0.0"
   },
   "engines": {
     "node": ">=22.0.0"

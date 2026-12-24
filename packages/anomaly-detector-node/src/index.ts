@@ -5,6 +5,8 @@ export type {
   TimesfmModelLike,
   TimesfmForecastOutputLike,
   TimesfmNodeExecutionProvider,
+  TimesfmModelFamily,
+  ChronosModelLike,
 } from './adapter.js'
 export type * from '@agentix-e/anomaly-detector-core'
 

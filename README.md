@@ -15,8 +15,8 @@ forecast-enhanced calibration.
 | Package | npm | Runtime | Description |
 |---------|-----|---------|-------------|
 | `@agentix-e/anomaly-detector-core` | [![npm](https://img.shields.io/npm/v/@agentix-e/anomaly-detector-core)](https://www.npmjs.com/package/@agentix-e/anomaly-detector-core) | Node + Browser | Detection, forecasting, calibration, utilities |
-| `@agentix-e/anomaly-detector-node` | [![npm](https://img.shields.io/npm/v/@agentix-e/anomaly-detector-node)](https://www.npmjs.com/package/@agentix-e/anomaly-detector-node) | Node.js | TimesFM foundation-model forecasting |
-| `@agentix-e/anomaly-detector-web` | [![npm](https://img.shields.io/npm/v/@agentix-e/anomaly-detector-web)](https://www.npmjs.com/package/@agentix-e/anomaly-detector-web) | Browser | TimesFM Web (onnxruntime-web) forecasting |
+| `@agentix-e/anomaly-detector-node` | [![npm](https://img.shields.io/npm/v/@agentix-e/anomaly-detector-node)](https://www.npmjs.com/package/@agentix-e/anomaly-detector-node) | Node.js | Multi-model foundation forecasting (TimesFM 2.5 / Chronos-2 / Chronos-3 via timesfm-node 3.x) |
+| `@agentix-e/anomaly-detector-web` | [![npm](https://img.shields.io/npm/v/@agentix-e/anomaly-detector-web)](https://www.npmjs.com/package/@agentix-e/anomaly-detector-web) | Browser | Multi-model foundation forecasting (TimesFM 2.5 / Chronos-2 / Chronos-3 via timesfm-web 3.x, onnxruntime-web) |
 
 ## Quick Start
 
@@ -351,8 +351,12 @@ warm-up threshold contract and the forecast horizon/interval contract.
   Confidence
 - **Framework-agnostic charts** — `ChartData` output compatible with any
   visualization library
-- **TimesFM 2.x (optional)** — Google Research's foundation model for
-  zero-shot forecasting (Node + Browser adapters, lazy loading, DI seams)
+- **TimesFM-ts 3.x multi-model runtime (optional)** — Zero-shot foundation
+  forecasting through `@agentix-e/timesfm-node` / `@agentix-e/timesfm-web`
+  3.x: TimesFM 2.5 (`modelFamily: 'timesfm'`, default), Chronos-2
+  (`'chronos2'`) and Chronos-3 (`'chronos3'`), with shared
+  `contextWindow`/`horizon`, ONNX Runtime execution-provider selection, lazy
+  loading and DI seams (Node + Browser adapters)
 - **State persistence** — versioned serialization for hot-reload
 
 ## Benchmark & verification
@@ -366,8 +370,8 @@ warm-up threshold contract and the forecast horizon/interval contract.
 | TSB-AD-M (180 series, 19.59M rows, 245.8M cell updates) raw VUS-PR / VUS-ROC | **0.5689 / 0.8904** (AUC-PR 0.5313 / AUC-ROC 0.8580; **1st of 32 published entries**; ahead of CHARM_kNN 0.5394 (+0.0294; 100/180), AxonAD 0.4954 (+0.0735; 108/180), all 23 pinned baselines (best CNN 0.3130, +0.2559; 146/180 min pinned pair wins) and StreamVAE 0.4353 / xLSTMAD 0.3923 / TSPulse FT 0.3866; causal percentile VUS-PR / VUS-ROC **0.5749 / 0.8919**, AUC-PR/AUC-ROC 0.5406 / 0.8594; above raw by +0.0061 and exceeds every published raw entry including CHARM_kNN (+0.0355; 101/180)) |
 | Telemanom-style point report (SMAP/MSL/SMD/PSM/SWaT, 62 series from TSB-AD-M) | raw best F1 **0.6087** (P 0.6721 / R 0.6413), point-adjusted F1 **0.9513** (family best F1 MSL 0.6589, PSM 0.2834, SMAP 0.6778, SMD 0.5328, SWaT 0.3155); calibrated percentile best F1 **0.6083** (P 0.6770 / R 0.6377), PA-F1 **0.9518**; per-family percentile best F1 / PA-F1: SMAP 0.6754 / 0.9741, MSL 0.6605 / 0.9901, SMD 0.5338 / 0.9118, PSM 0.2765 / 0.9033, SWaT 0.3139 / 0.8299 |
 | Synthetic attribution (21 scenarios, 30 trials, context 256) | **17/17 single-causal and ordered scenarios 30/30 top-1** (shares 0.751-0.919; spikes, negative/position-symmetric shifts, 5/30/60/120-point shifts, 30/60 variance, ramps, variance-on-c; two-dim magnitude order rho 1.000, variance order rho 1.000, opposite shift rho 0.950); equal-magnitude simultaneous shift/variance **top-2 set 30/30**; opposite shift top-2 set 27/30 |
-| Rolling-origin forecast backtest (58 NAB series, context 256, horizon 8) | 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; Anofox default MASE median 0.7329 (mean 1.9646), normalized CRPS 2.0666, pinball 0.9170, interval score 26.4129, width 10.2678, pooled 90% coverage 0.9113; same-protocol zero-shot TimesFM 2.5 (`run-timesfm.mjs`): MASE median 0.5772 (mean 1.6958), CRPS 1.5055, pinball 0.6540, interval score 23.2442, width 2.9165, pooled coverage 0.8297 (Anofox stays default; TimesFM opt-in) |
-| Unit tests | 743 tests across 3 packages (core 708 across 57 files, node 19, web 16), zero module mocks of SUT |
+| Rolling-origin forecast backtest (58 NAB series, context 256, horizon 8) | 464 windows / 455 valid / 9 zero-scale skipped / 0 failures; Anofox default MASE median 0.7329 (mean 1.9646), normalized CRPS 2.0666, pinball 0.9170, interval score 26.4129, width 10.2678, pooled 90% coverage 0.9113; same-protocol zero-shot foundation models (`run-timesfm.mjs`, family selected via `FORECAST_FAMILY`): TimesFM 2.5 MASE median 0.5772 (mean 1.6958), CRPS 1.5055, pinball 0.6540, interval score 23.2442, width 2.9165, coverage 0.8297; Chronos-2 0.5877 (1.6504), CRPS 1.4709, pinball 0.6271, score 22.2504, width 2.8335, coverage 0.7750; Chronos-3 small **0.5547 (1.5515), CRPS 1.4366, pinball 0.6187, score 21.3578**, width 3.3916, coverage 0.8462 (all zero-shot runs under-cover the 0.90 gate, so Anofox stays default and foundation models stay opt-in) |
+| Unit tests | 756 tests across 3 packages (core 708 across 57 files, node 28, web 20), zero module mocks of SUT |
 | Coverage (core) | 99.64% stmts / 99.17% branch / 100% funcs / 99.83% lines (`canonical.ts`, `deterministic-forest.ts`, `multivariate-fusion.ts` 100/100/100/100, `rolling-window.ts` 100/97.72/100/100, `envelope.ts` 99.63/99.08/100/100, `robust.ts` 98.66/98.31/100/99.59) |
 | Browser tests | 16 tests in real headless Chromium (12 core + 4 web, including multivariate envelope/surge/pooled-evidence detection and state round-trip, end-to-end `createDetector()` WASM analysis + state restore, multivariate attribution, and 3 built-ESM `dist/` import/round-trip/Node-adapter-rejection tests) |
 | Performance | CI-enforced `pnpm perf`: **0.223716 ms/point** univariate (4,470 points/s), **0.152547 ms/row** for the 3-dim fused pipeline, 1,825,610-byte saturated state with exact restore (save/restore 10.974/41.110 ms; gate: <= 1.0 ms/point, <= 1.0 ms/row, <= 4 MiB); `pnpm bench` micro-benchmarks pass; TSB-AD-U direct scan 4 concurrent shards, 8m11s scan wall (slowest shard 491.1 s); TSB-AD-M 245.8M cell updates in 5 shards, 76.5 min max shard wall (slowest shard 4,591.1 s; 512 KiB percentile ring + 64 KiB detrend ring + 4 KiB sustain ring + ~17.2 KiB/dimension surge rings + six 1024x5 pooled reservoir libraries plus six 1024x5 anchored reference libraries (480 KiB total)) |

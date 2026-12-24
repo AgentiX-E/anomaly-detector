@@ -12,8 +12,8 @@ DataPoint + Context
   │        └─ Drift (ADWIN / KSWIN)
   │
   ├──→ IForecaster ──→ ForecastResult { predicted, q10, q90, modelName }
-  │        ├─ Node: anofox WASM + optional TimesFM 2.x
-  │        └─ Browser: browser anofox WASM + optional TimesFM Web
+  │        ├─ Node: anofox WASM + optional timesfm-node 3.x (TimesFM 2.5 / Chronos-2 / Chronos-3)
+  │        └─ Browser: browser anofox WASM + optional timesfm-web 3.x
   │
   └──→ ICalibrator ──→ AnalyzedPoint
            ├─ ForecastGuided | AnomalyGuided | JointConfidence
@@ -523,12 +523,24 @@ default stack on all 58 NAB series (context 256, horizon 8): MASE median
 normalized width 10.2678 and pooled 90% coverage 0.9113 over 455 valid
 windows (0 failures).
 
-TimesFM 2.x adapters (`@agentix-e/timesfm-node` / `@agentix-e/timesfm-web`)
-support `executionProvider` selection (`webgpu` -> `['webgpu','wasm']`,
-`wasm` -> `['wasm']`, `webgl` -> `['webgl','wasm']`), `modelPath`/`modelUrl`
-aliases, `loadModule` DI seam, and lazy initialization. `createNodeDetector` /
-`createWebDetector` inject the TimesFM adapter through `forecaster.adapter`
-unless the caller supplies one.
+TimesFM-ts 3.x adapters (`@agentix-e/timesfm-node` / `@agentix-e/timesfm-web`
+>= 3.0.0) support three model families through
+`forecaster.timesfm.modelFamily`: `'timesfm'` (default, TimesFM 2.5 via
+`TimesFMModel` + `TimesFMNodeEngine` / `TimesFMWebInferenceEngine`),
+`'chronos2'` and `'chronos3'` (native Chronos forecasters created by
+`createChronos2Forecaster` / `createChronos3Forecaster` with
+`maxContext = contextWindow`, `maxHorizon = max(horizon, 256)` and, in the
+browser, the mapped execution providers). They support `executionProvider`
+selection (`cpu`/`cuda`/`dml` in Node with optional `intraOpNumThreads`;
+`webgpu` -> `['webgpu','wasm']`, `wasm` -> `['wasm']`, `webgl` ->
+`['webgl','wasm']` in the browser), `modelPath`/`modelUrl` aliases,
+`loadModule` and `modelInstance` DI seams, lazy initialization, and an
+explicit `>= 3.0.0` error when a Chronos backend is missing. Quantile
+extraction accepts both `[series][10][horizon]` (canonical v3 quantile-major)
+and legacy `[series][horizon][10]`, preferring quantile-major when a horizon
+of 10 makes both layouts 10x10. `createNodeDetector` / `createWebDetector`
+inject the adapter through `forecaster.adapter` unless the caller supplies
+one.
 
 ## Reproducibility and Deterministic Mode
 
@@ -569,7 +581,7 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
 
 ## Testing
 
-- **Unit**: 743 tests across 3 packages (core 708 across 57 files, node 19, web 16),
+- **Unit**: 756 tests across 3 packages (core 708 across 57 files, node 28, web 20),
   no module mocking of the code under test (DI seams only); README examples
   and synthetic attribution are executable tests; `test/unit/perf.test.ts`
   pins throughput budgets and bounded state growth
@@ -586,8 +598,8 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   `anchored-window-stats-knn.ts`, `pooled-window-stats-knn.ts`,
   `dispersion.ts`, `surge.ts`, `multivariate-fusion.ts` all 100 / 100 / 100 /
   100; `envelope.ts` 99.63 / 99.08 / 100 / 100, `robust.ts` 98.66 / 98.31 /
-  100 / 99.59); node 97.58 / 96.19 / 100 / 100; web 99.20 / 99.12 / 100 /
-  100 (gate: >=95% per dimension per package)
+  100 / 99.59); node 100 / 100 / 100 / 100; web 100 / 100 / 100 / 100
+  (gate: >=95% per dimension per package)
 - **Benchmark**: NAB harness in `benchmarks/nab/` (75.14 / 68.65 / 79.81),
   synthetic attribution harness in `benchmarks/attribution/` (21 scenarios,
   30 trials: 17 single-causal/ordered scenarios 30/30 with shares
@@ -595,8 +607,10 @@ and `AnalyzedPoint.scorePercentile` expose the calibrated streaming score.
   two-dim opposite shift ordered 30/30 with top-2 set 27/30),
   rolling-origin forecast backtest in `benchmarks/forecast/` (MASE median
   0.7329, CRPS 2.0666, pooled coverage 0.9113; same-protocol zero-shot
-  TimesFM 2.5 comparison MASE median 0.5772 / CRPS 1.5055 / width 2.9165
-  but pooled coverage 0.8297, so Anofox remains default and TimesFM opt-in),
+  foundation models: TimesFM 2.5 median 0.5772 / CRPS 1.5055 / width 2.9165 /
+  coverage 0.8297, Chronos-2 0.5877 / 1.4709 / 2.8335 / 0.7750, Chronos-3
+  small 0.5547 / 1.4366 / 3.3916 / 0.8462; all under-cover the 0.90 gate, so
+  Anofox remains default and the TimesFM-ts 3.x families stay opt-in),
   performance/state-size contract in `benchmarks/perf/` (0.223716 ms/point
   univariate, 0.152547 ms/row for the 3-dim fused
   pipeline, 1,825,610-byte saturated

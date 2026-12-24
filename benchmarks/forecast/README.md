@@ -96,38 +96,43 @@ score by 5.4% and width by 17.1%, while pooled coverage stays above 0.91
 reproduction baseline, not a claim of forecast SOTA; the production detection
 ranking does not depend on them.
 
-## TimesFM same-protocol comparison
+## Foundation-model same-protocol comparison (TimesFM-ts 3.x)
 
-`run-timesfm.mjs` runs the production `TimesfmNodeAdapter` with the TimesFM
-2.5 200M ONNX model (`@agentix-e/timesfm-node`) on the identical NAB origins,
-256-sample context and 8-step horizon and writes the same JSON schema:
+`run-timesfm.mjs` runs the production `TimesfmNodeAdapter` (backed by the
+`@agentix-e/timesfm-node` 3.x multi-model runtime) on the identical NAB
+origins, 256-sample context and 8-step horizon and writes the same JSON
+schema. Select the model family with `FORECAST_FAMILY` (`timesfm` default,
+`chronos2` or `chronos3`):
 
 ```bash
 TIMESFM_MODEL_PATH=/path/to/timesfm-2.5.onnx \
   node benchmarks/forecast/run-timesfm.mjs /path/to/NAB /tmp/forecast-timesfm.json
-python3 benchmarks/forecast/evaluate.py /tmp/forecast-timesfm.json
+FORECAST_FAMILY=chronos3 TIMESFM_MODEL_PATH=/path/to/chronos-3-small.onnx \
+  node benchmarks/forecast/run-timesfm.mjs /path/to/NAB /tmp/forecast-chronos3.json
+python3 benchmarks/forecast/evaluate.py /tmp/forecast-chronos3.json
 ```
 
-The model file is not vendored; download the official `timesfm-onnx-2.5.zip`
-release asset and pass the extracted `timesfm-2.5.onnx`. On the same 464
-windows (58 series, 455 valid, 9 skipped zero-scale, 0 failures) the zero-shot
-TimesFM 2.5 run produced:
+Model files are not vendored; download the verified `timesfm-onnx-2.5.zip`,
+`chronos-2-onnx.zip` or `chronos-3-small-onnx.zip` release assets (or run
+`npx timesfm setup` / `chronos2 setup` / `chronos3 setup --size small`) and
+pass the extracted `.onnx` path. On the same 464 windows (58 series, 455
+valid, 9 skipped zero-scale, 0 failures) the zero-shot runs produced:
 
-| Metric | Anofox default | TimesFM 2.5 (zero-shot) |
-|--------|---------------:|------------------------:|
-| MASE mean / median | 1.9646 / 0.7329 | **1.6958 / 0.5772** |
-| CRPS (normalized) | 2.0666 | **1.5055** |
-| Pinball (normalized) | 0.9170 | **0.6540** |
-| Interval score (normalized) | 26.4129 | **23.2442** |
-| Interval width (normalized) | 10.2678 | **2.9165** |
-| Coverage pooled | **0.9113** | 0.8297 |
-| Coverage window p10 / p50 / p90 | 0.75 / 1.00 / 1.00 | 0.50 / 0.875 / 1.00 |
+| Metric | Anofox default | TimesFM 2.5 | Chronos-2 | Chronos-3 small |
+|--------|---------------:|------------:|----------:|----------------:|
+| MASE mean / median | 1.9646 / 0.7329 | 1.6958 / 0.5772 | 1.6504 / 0.5877 | **1.5515 / 0.5547** |
+| CRPS (normalized) | 2.0666 | 1.5055 | 1.4709 | **1.4366** |
+| Pinball (normalized) | 0.9170 | 0.6540 | 0.6271 | **0.6187** |
+| Interval score (normalized) | 26.4129 | 23.2442 | 22.2504 | **21.3578** |
+| Interval width (normalized) | 10.2678 | 2.9165 | **2.8335** | 3.3916 |
+| Coverage pooled | **0.9113** | 0.8297 | 0.7750 | 0.8462 |
+| Coverage window p10 / p50 / p90 | 0.75 / 1.00 / 1.00 | 0.50 / 0.875 / 1.00 | 0.50 / 0.875 / 1.00 | 0.625 / 0.875 / 1.00 |
 
-TimesFM improves point accuracy and sharpness on the identical windows but
-its zero-shot 10/90% quantile intervals under-cover (pooled 0.83 versus the
-nominal 0.90 and the production stack's 0.91); per-folder TimesFM coverage
-ranges from 0.768 (`realTraffic`) to 0.880 (`artificialWithAnomaly`). The
-production stack therefore keeps Anofox auto-selection as the default
-forecaster and exposes TimesFM as an opt-in adapter rather than replacing it.
-These numbers are a zero-shot single-seed comparison on NAB, not a
-fine-tuned foundation-model claim.
+Chronos-3 small is the strongest zero-shot family on point accuracy, CRPS,
+pinball and interval score, and Chronos-2 produces the narrowest intervals,
+but all three families under-cover the nominal 90% target (pooled 0.7750-0.8462
+versus the production stack's 0.9113). The production stack therefore keeps
+Anofox auto-selection as the default forecaster and exposes all three
+TimesFM-ts families as opt-in adapters rather than replacing it. These
+numbers are zero-shot single-seed comparisons on NAB, not fine-tuned
+foundation-model claims.

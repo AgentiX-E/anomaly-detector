@@ -6915,3 +6915,76 @@ checkpoint remains current (NAB 75.139 / 68.649 / 79.815, TSB-AD-U raw
 0.483446 / 0.872529 / 0.421789 / 0.827019, percentile 0.466910 / 0.875010 /
 0.404846 / 0.828743, TSB-AD-M two-sample byte-identical). Workspace
 unchanged: all 743 tests and coverage/gates from Section 4.48 stand.
+
+### 4.50 TimesFM-ts 3.x multi-model runtime integration (iteration 45)
+
+**Motivation.** `AgentiX-E/timesfm-ts` shipped v3.0.0 (2026-12-24), replacing
+the single-model TimesFM 2.x API with a four-package multi-model runtime:
+`@agentix-e/timesfm-core`, `@agentix-e/timesfm-node`, `@agentix-e/timesfm-web`
+and `@agentix-e/timesfm-cli` (TimesFM 2.5, Chronos-2 120M, Chronos-3
+25M-1.5B, verified model downloaders, orchestration). The anomaly-detector
+Node/Web adapters pinned `@agentix-e/timesfm-*` at `^2.0.1`, so they could
+not use the new native Chronos backends and risked API drift.
+
+**Change.**
+- Dependencies: `packages/anomaly-detector-node` optional dependency
+  `@agentix-e/timesfm-node` and dev dependency `@agentix-e/timesfm-web` plus
+  `packages/anomaly-detector-web` optional dependency
+  `@agentix-e/timesfm-web` upgraded to `^3.0.0`; `pnpm-lock.yaml` re-resolved
+  to 3.0.0. `@agentix-e/anomaly-detector-core` remains dependency-free.
+- `TimesfmNodeAdapter` / `TimesfmWebAdapter`: `modelFamily` selector
+  (`'timesfm'` default, `'chronos2'`, `'chronos3'`), family-specific default
+  `model` and `modelName` prefixes (`TimesFM-`, `Chronos2-`, `Chronos3-`),
+  native Chronos loading through `createChronos2Forecaster` /
+  `createChronos3Forecaster` (`maxContext = contextWindow`,
+  `maxHorizon = max(horizon, 256)`; Web maps `webgpu` -> `['webgpu','wasm']`,
+  `wasm` -> `['wasm']`, `webgl` -> `['webgl','wasm']`), Node
+  `intraOpNumThreads` forwarding to `TimesFMNodeEngine`, `ChronosModelLike`
+  injection, explicit `>= 3.0.0` errors when a family backend is absent, and
+  canonical v3 quantile-major `[series][10][horizon]` extraction that wins
+  the 10x10 ambiguity at `horizon = 10` (legacy `[series][horizon][10]`
+  still supported otherwise). `DetectorConfig.forecaster.timesfm` exposes
+  the type-only fields `modelFamily` and `intraOpNumThreads`.
+- `benchmarks/forecast/run-timesfm.mjs` accepts `FORECAST_FAMILY`
+  (`timesfm | chronos2 | chronos3`, `FORECAST_MODEL_PATH` alias) and records
+  the observed `modelName` in `config.model`.
+
+**Verification.**
+1. Real-model smoke on the official release assets: TimesFM 2.5
+   (`timesfm-2.5.onnx`, 928,288,775 bytes), Chronos-2 (`chronos-2.onnx`,
+   478,545,310 bytes, 1.26 s first forecast) and Chronos-3 small
+   (`chronos-3-small.onnx`, 545,455,039 bytes, 1.92 s first forecast) all
+   return finite point + 10/90% forecasts through the adapters; `dist/`
+   builds, `typecheck` and `lint` pass on 3.0.0.
+2. Same-protocol NAB rolling-origin forecast backtest (58 series, 464
+   windows, 455 valid, 9 zero-scale skipped, 0 failures) with the production
+   adapters:
+
+| Metric | Anofox (default) | TimesFM 2.5 | Chronos-2 | Chronos-3 small |
+|---|---:|---:|---:|---:|
+| MASE mean / median | 1.9646 / 0.7329 | 1.6958 / 0.5772 | 1.6504 / 0.5877 | **1.5515 / 0.5547** |
+| CRPS normalized | 2.0666 | 1.5055 | 1.4709 | **1.4366** |
+| Pinball normalized | 0.9170 | 0.6540 | 0.6271 | **0.6187** |
+| Interval score normalized | 26.4129 | 23.2442 | 22.2504 | **21.3578** |
+| Interval width normalized | 10.2678 | 2.9165 | **2.8335** | 3.3916 |
+| Pooled 90% coverage | **0.9113** | 0.8297 | 0.7750 | 0.8462 |
+| Coverage p10 / p50 / p90 | 0.75 / 1.00 / 1.00 | 0.50 / 0.875 / 1.00 | 0.50 / 0.875 / 1.00 | 0.625 / 0.875 / 1.00 |
+
+   Chronos-3 small improves MASE median by `-0.0226`, CRPS by `-0.0689`,
+   pinball by `-0.0353` and interval score by `-1.8865` versus TimesFM 2.5,
+   and raises pooled coverage `0.8297 -> 0.8462`; Chronos-2 narrows width
+   `2.9165 -> 2.8335` and lowers CRPS/pinball/score, but coverage falls to
+   `0.7750`. No family reaches the `[0.90, 0.96]` coverage gate, so Anofox
+   stays the production default and all three TimesFM-ts families stay
+   opt-in. These are zero-shot single-seed comparisons, not fine-tuned
+   claims.
+3. Detection metrics are unchanged: core runtime source is untouched (only
+   type-only config fields), so the iteration-43/44 checkpoint stands (NAB
+   **75.139 / 68.649 / 79.815**, TSB-AD-U raw **0.483446 / 0.872529 /
+   0.421789 / 0.827019**, percentile **0.466910 / 0.875010 / 0.404846 /
+   0.828743**, TSB-AD-M two-sample byte-identical).
+4. Tests: 756 tests (core 708 across 57 files, node 28, web 20) with 100%
+   statements/branches/functions/lines in both adapter packages; 13 new
+   adapter tests cover family defaults/validation, Chronos loading and
+   caching, provider mapping, DI, legacy-module errors, malformed outputs and
+   the horizon-10 layout precedence.

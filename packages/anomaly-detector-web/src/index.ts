@@ -4,6 +4,8 @@ export type {
   TimesfmModelLike,
   TimesfmForecastOutputLike,
   TimesfmWebExecutionProvider,
+  TimesfmModelFamily,
+  ChronosModelLike,
 } from './adapter.js'
 export type { DataPoint, ForecastResult, ForecasterType, IForecaster } from './adapter.js'
 

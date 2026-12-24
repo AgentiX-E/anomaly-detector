@@ -2,17 +2,22 @@
 /**
  * TimesFM rolling-origin forecast backtest runner.
  *
- * Calls the production `TimesfmNodeAdapter` (TimesFM 2.5 ONNX through
- * `@agentix-e/timesfm-node`) on the exact same NAB origins, context length
- * and horizon as `run.mjs`, and writes the same JSON schema so
- * `evaluate.py` scores both forecasters with one protocol.
+ * Calls the production `TimesfmNodeAdapter` (multi-model
+ * `@agentix-e/timesfm-node` 3.x runtime: TimesFM 2.5, Chronos-2 or Chronos-3)
+ * on the exact same NAB origins, context length and horizon as `run.mjs`, and
+ * writes the same JSON schema so `evaluate.py` scores every forecaster with
+ * one protocol.
  *
  * Usage:
  *   TIMESFM_MODEL_PATH=/path/to/timesfm-2.5.onnx \
  *     node benchmarks/forecast/run-timesfm.mjs <nabDataDir> <out.json>
+ *   FORECAST_FAMILY=chronos3 TIMESFM_MODEL_PATH=/path/to/chronos-3-small.onnx \
+ *     node benchmarks/forecast/run-timesfm.mjs <nabDataDir> <out.json>
  *
  * Environment:
- *   TIMESFM_MODEL_PATH     required path to the TimesFM 2.5 ONNX model
+ *   TIMESFM_MODEL_PATH     required path to the ONNX model
+ *                          (or FORECAST_MODEL_PATH)
+ *   FORECAST_FAMILY=timesfm  timesfm | chronos2 | chronos3
  *   FORECAST_CONTEXT=256   context length in samples
  *   FORECAST_HORIZON=8     forecast horizon in samples
  *   FORECAST_WINDOWS=8     rolling origins per series
@@ -26,9 +31,18 @@ const outPath = resolve(process.argv[3] ?? 'forecast-timesfm-results.json')
 const contextLength = Number(process.env.FORECAST_CONTEXT ?? 256)
 const horizon = Number(process.env.FORECAST_HORIZON ?? 8)
 const windowsPerSeries = Number(process.env.FORECAST_WINDOWS ?? 8)
-const modelPath = process.env.TIMESFM_MODEL_PATH
+const modelPath = process.env.FORECAST_MODEL_PATH ?? process.env.TIMESFM_MODEL_PATH
+const family = process.env.FORECAST_FAMILY ?? 'timesfm'
+const FAMILY_MODEL = {
+  timesfm: 'TimesFM-timesfm-2.5-200m',
+  chronos2: 'Chronos2-chronos-2',
+  chronos3: 'Chronos3-chronos-3',
+}
 
-if (!modelPath) throw new Error('TIMESFM_MODEL_PATH must point to the TimesFM 2.5 ONNX model')
+if (!modelPath) throw new Error('TIMESFM_MODEL_PATH (or FORECAST_MODEL_PATH) must point to the ONNX model')
+if (!(family in FAMILY_MODEL)) {
+  throw new Error(`FORECAST_FAMILY must be one of timesfm | chronos2 | chronos3, got ${family}`)
+}
 if (!Number.isInteger(contextLength) || contextLength < 8) {
   throw new Error('FORECAST_CONTEXT must be an integer >= 8')
 }
@@ -77,11 +91,12 @@ if (files.length === 0) throw new Error(`No NAB CSV files under ${join(nabRoot, 
 const detector = createNodeDetector({
   forecaster: {
     type: 'timesfm',
-    timesfm: { modelPath, contextWindow: contextLength, horizon },
+    timesfm: { modelFamily: family, modelPath, contextWindow: contextLength, horizon },
   },
 })
 const windows = []
 const failures = []
+let observedModel = null
 const startedAt = Date.now()
 for (const file of files) {
   const name = relative(join(nabRoot, 'data'), file)
@@ -100,6 +115,7 @@ for (const file of files) {
     const future = values.slice(start + contextLength, start + contextLength + horizon)
     try {
       const result = await detector.forecast(context, horizon)
+      observedModel ??= result.modelName
       windows.push({
         file: name,
         start,
@@ -123,7 +139,7 @@ for (const file of files) {
 
 const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1)
 const payload = {
-  config: { contextLength, horizon, windowsPerSeries, model: 'TimesFM-timesfm-2.5-200m' },
+  config: { contextLength, horizon, windowsPerSeries, model: observedModel ?? FAMILY_MODEL[family] },
   series: files.map((file) => relative(join(nabRoot, 'data'), file)),
   windows,
   failures,

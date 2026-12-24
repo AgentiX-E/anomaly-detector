@@ -75,8 +75,8 @@ importers:
         version: link:../anomaly-detector-core
     devDependencies:
       '@agentix-e/timesfm-web':
-        specifier: ^2.0.1
-        version: 2.0.1(onnxruntime-web@1.31.1)
+        specifier: ^3.0.0
+        version: 3.0.0(onnxruntime-web@1.31.1)
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.8
@@ -97,8 +97,8 @@ importers:
         version: 5.1.2(@types/node@22.20.8)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@7.3.8(@types/node@22.20.8))
     optionalDependencies:
       '@agentix-e/timesfm-node':
-        specifier: ^2.0.1
-        version: 2.0.1
+        specifier: ^3.0.0
+        version: 3.0.0
 
   packages/anomaly-detector-web:
     dependencies:
@@ -135,21 +135,21 @@ importers:
         version: 5.1.2(@types/node@22.20.8)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(vite@7.3.8(@types/node@22.20.8))
     optionalDependencies:
       '@agentix-e/timesfm-web':
-        specifier: ^2.0.1
-        version: 2.0.1(onnxruntime-web@1.31.1)
+        specifier: ^3.0.0
+        version: 3.0.0(onnxruntime-web@1.31.1)
 
 packages:
 
-  '@agentix-e/timesfm-core@2.0.1':
-    resolution: {integrity: sha512-Mz4iAdS7d9cS8hiEZrmbfQiHFgo02FB2uqrqsKLwUaQ2c7OTGDJCKxt5Em9e8tlUkyz6mYX59CLcnIhSpr/zRA==}
+  '@agentix-e/timesfm-core@3.0.0':
+    resolution: {integrity: sha512-gPyUa9zyFr0PLXS+TyTjZ5Nx4aw8jSAEVKLZRXVdqKguXB0kX5rR/bXFan5F8zpa8OIpZiu67cJnYrP9g7K+Mg==}
     engines: {node: '>=22'}
 
-  '@agentix-e/timesfm-node@2.0.1':
-    resolution: {integrity: sha512-o88+6Trlxsiwil6Nt8yW/VZj7CtcGD/32NaGK7wDWVP419e1OcjOtsJN0Si4Q3KsfuMiUUurW6Zauu3IPKbpJA==}
+  '@agentix-e/timesfm-node@3.0.0':
+    resolution: {integrity: sha512-g+HkcG5jVsKZ67CHBnbzJj85j/Dcf1p5a0jM/qedNz+Vgp2h0zNmd9ZcLn6/hr2R/B5rMOMg7zEhAz6FVEASsw==}
     engines: {node: '>=22'}
 
-  '@agentix-e/timesfm-web@2.0.1':
-    resolution: {integrity: sha512-l2QQHGW2Ow7hJzf+oqHd5IoT8cbHd35XaFY6sdZP27MTKevIrYL1p6Y5rNe3EfWqCyedMmumTIc7O6zKU9oAlA==}
+  '@agentix-e/timesfm-web@3.0.0':
+    resolution: {integrity: sha512-FF+5sHobt69zKsZLqWeaSVeIDspX+DSIQqOAubgBX9D5QjGxVPDpoi3CBTdx4ro5RyMq+blRBV/VtbGcFSyqTw==}
     engines: {node: '>=22'}
     peerDependencies:
       onnxruntime-web: ^1.22.0
@@ -1822,20 +1822,20 @@ packages:
 
 snapshots:
 
-  '@agentix-e/timesfm-core@2.0.1':
+  '@agentix-e/timesfm-core@3.0.0':
     dependencies:
       ml-matrix: 6.15.1
       undici: 7.30.5
 
-  '@agentix-e/timesfm-node@2.0.1':
+  '@agentix-e/timesfm-node@3.0.0':
     dependencies:
-      '@agentix-e/timesfm-core': 2.0.1
+      '@agentix-e/timesfm-core': 3.0.0
       onnxruntime-node: 1.31.1
     optional: true
 
-  '@agentix-e/timesfm-web@2.0.1(onnxruntime-web@1.31.1)':
+  '@agentix-e/timesfm-web@3.0.0(onnxruntime-web@1.31.1)':
     dependencies:
-      '@agentix-e/timesfm-core': 2.0.1
+      '@agentix-e/timesfm-core': 3.0.0
       onnxruntime-web: 1.31.1
 
   '@babel/helper-string-parser@7.29.20': {}

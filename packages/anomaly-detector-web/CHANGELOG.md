@@ -16,3 +16,12 @@ First public release.
   `optimizeDeps.exclude: ['@sipemu/anofox-forecast']` so the wasm-bindgen
   relative URL resolves to the real binary; failures include actionable
   guidance (also documented in the README).
+- Multi-model TimesFM-ts 3.x integration (`@agentix-e/timesfm-web` >= 3.0.0):
+  `TimesfmWebConfig.modelFamily` selects `'timesfm'` (TimesFM 2.5, default),
+  `'chronos2'` or `'chronos3'`; Chronos families load through
+  `createChronos2Forecaster` / `createChronos3Forecaster` with the mapped
+  ONNX Runtime Web execution providers (`webgpu` -> `['webgpu','wasm']`,
+  `wasm` -> `['wasm']`, `webgl` -> `['webgl','wasm']`), `modelPath`/`modelUrl`
+  sources and `maxContext`/`maxHorizon` derived from the adapter config.
+  Quantile extraction prefers the canonical v3 quantile-major layout when a
+  horizon of 10 makes both layouts 10x10.

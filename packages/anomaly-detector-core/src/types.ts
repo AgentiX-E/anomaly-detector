@@ -556,6 +556,8 @@ export interface DetectorConfig {
       seasonalPeriod?: number
     }
     timesfm?: {
+      /** Model family from @agentix-e/timesfm-* 3.x (default 'timesfm'). */
+      modelFamily?: 'timesfm' | 'chronos2' | 'chronos3'
       /** ONNX model file path (Node) or URL (Browser). */
       modelPath?: string
       /** Alias for modelPath (Browser). */
@@ -564,6 +566,8 @@ export interface DetectorConfig {
       contextWindow?: number
       horizon?: number
       executionProvider?: string
+      /** ONNX Runtime intra-op thread count for the TimesFM engine (Node). */
+      intraOpNumThreads?: number
       /** Pre-built model instance (DI seam for tests / custom hosts). */
       modelInstance?: { forecast(horizon: number, inputs: Float32Array[]): Promise<unknown> }
       useContinuousQuantileHead?: boolean

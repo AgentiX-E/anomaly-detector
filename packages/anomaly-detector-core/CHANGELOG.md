@@ -144,3 +144,11 @@ First public release.
   <= 4 MiB (1,825,610 bytes) with exact restore; `pnpm bench` runs the
   Vitest benchmark suite in `bench/detect.bench.ts`; CI runs a dedicated
   `performance` job.
+
+### Platform adapter contracts
+
+- `DetectorConfig.forecaster.timesfm` accepts the TimesFM-ts 3.x model-family
+  selector (`modelFamily?: 'timesfm' | 'chronos2' | 'chronos3'`, default
+  `'timesfm'`) and `intraOpNumThreads?: number` for the Node ONNX Runtime
+  engine; the core still has no TimesFM dependency and the fields are consumed
+  only by the optional Node/Web adapters.

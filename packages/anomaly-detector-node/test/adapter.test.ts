@@ -105,6 +105,11 @@ describe('TimesfmNodeAdapter — forecast', () => {
       modelInstance: new DeterministicModel(() => ({ pointForecast: [[1, 2, 3]] })),
     })
     expect((await nested.forecast(makeContext(5), 2)).predicted).toEqual([1, 2])
+
+    const nonFinite = new TimesfmNodeAdapter({
+      modelInstance: new DeterministicModel(() => ({ pointForecast: [[1, Number.NaN]] })),
+    })
+    await expect(nonFinite.forecast(makeContext(5), 2)).rejects.toThrow(/no finite point forecast/)
   })
 
   it('requires a model path when no instance is provided', async () => {
@@ -239,5 +244,194 @@ describe('TimesfmNodeAdapter — TimesFM 2.x module loading', () => {
   it('uses the default dynamic import loader with a missing model file', async () => {
     const adapter = new TimesfmNodeAdapter({ modelPath: '/tmp/definitely-missing-timesfm-model.onnx' })
     await expect(adapter.forecast(makeContext(10), 2)).rejects.toThrow()
+  })
+})
+
+describe('TimesfmNodeAdapter — multi-model families (timesfm-node 3.x)', () => {
+  function makeChronosModule(
+    family: 'chronos2' | 'chronos3',
+    overrides: Record<string, unknown> = {}
+  ) {
+    const calls: Array<{ hook: string; value: unknown }> = []
+    const creatorName = family === 'chronos2' ? 'createChronos2Forecaster' : 'createChronos3Forecaster'
+    const makeForecaster = async (modelPath: string, options: unknown, ...rest: unknown[]) => {
+      calls.push({ hook: 'create', value: { modelPath, options, rest } })
+      return {
+        async forecast(params: { horizon: number; targets: Float32Array[] }) {
+          calls.push({ hook: 'forecast', value: params })
+          return {
+            pointForecast: [Float32Array.from({ length: params.horizon }, (_, i) => 30 + i)],
+            quantileForecast: [[
+              Float32Array.from({ length: params.horizon }, () => 30),
+              ...Array.from({ length: 8 }, () => Float32Array.from({ length: params.horizon }, () => 25)),
+              Float32Array.from({ length: params.horizon }, () => 35),
+            ]],
+          }
+        },
+      }
+    }
+    const mod: Record<string, unknown> = {
+      [creatorName]: makeForecaster,
+      __calls: calls,
+      ...overrides,
+    }
+    return mod
+  }
+
+  it('defaults modelName per family and validates family/thread options', () => {
+    expect(new TimesfmNodeAdapter().modelName).toBe('TimesFM-timesfm-2.5-200m')
+    expect(new TimesfmNodeAdapter({ modelFamily: 'chronos2' }).modelName).toBe('Chronos2-chronos-2')
+    expect(new TimesfmNodeAdapter({ modelFamily: 'chronos3' }).modelName).toBe('Chronos3-chronos-3')
+    expect(new TimesfmNodeAdapter({ modelFamily: 'chronos3', model: 'small' }).modelName).toBe('Chronos3-small')
+    expect(() => new TimesfmNodeAdapter({ modelFamily: 'unknown' as never })).toThrow(RangeError)
+    expect(() => new TimesfmNodeAdapter({ intraOpNumThreads: -1 })).toThrow(RangeError)
+    expect(() => new TimesfmNodeAdapter({ intraOpNumThreads: 1.5 })).toThrow(RangeError)
+  })
+
+  it('forwards intraOpNumThreads to the TimesFM engine only when provided', async () => {
+    const calls: Array<{ hook: string; value: unknown }> = []
+    class Engine {
+      constructor(config: unknown, options: unknown) {
+        calls.push({ hook: 'engine', value: { config, options } })
+      }
+    }
+    const mod = {
+      TimesFMNodeEngine: Engine,
+      TimesFMModel: {
+        async fromPretrained() {
+          return { async forecast(h: number) { return { pointForecast: [Array.from({ length: h }, () => 7)] } } }
+        },
+      },
+      createForecastConfig: (cfg: unknown) => cfg,
+    }
+    const adapter = new TimesfmNodeAdapter({
+      modelPath: '/models/timesfm.onnx',
+      intraOpNumThreads: 1,
+      loadModule: async () => mod,
+    })
+    await adapter.forecast(makeContext(5), 2)
+    expect(calls.find((c) => c.hook === 'engine')!.value).toMatchObject({
+      options: { executionProvider: 'cpu', intraOpNumThreads: 1 },
+    })
+  })
+
+  it('loads and caches the Chronos-2 and Chronos-3 native forecasters', async () => {
+    for (const family of ['chronos2', 'chronos3'] as const) {
+      const mod = makeChronosModule(family)
+      const adapter = new TimesfmNodeAdapter({
+        modelFamily: family,
+        modelPath: `/models/${family}.onnx`,
+        contextWindow: 16,
+        horizon: 8,
+        loadModule: async () => mod,
+      })
+      const out = await adapter.forecast(makeContext(30), 3)
+      expect(out.predicted).toEqual([30, 31, 32])
+      expect(out.q10).toEqual([25, 25, 25])
+      expect(out.q90).toEqual([35, 35, 35])
+      expect(out.modelName).toBe(family === 'chronos2' ? 'Chronos2-chronos-2' : 'Chronos3-chronos-3')
+      const calls = mod.__calls as Array<{ hook: string; value: unknown }>
+      const create = calls.find((c) => c.hook === 'create')!.value as {
+        modelPath: string
+        options: { maxContext: number; maxHorizon: number }
+      }
+      expect(create.modelPath).toBe(`/models/${family}.onnx`)
+      expect(create.options).toEqual({ maxContext: 16, maxHorizon: 256 })
+      const call = calls.find((c) => c.hook === 'forecast')!.value as {
+        horizon: number
+        targets: Float32Array[]
+      }
+      expect(call.horizon).toBe(3)
+      expect(call.targets).toHaveLength(1)
+      expect(call.targets[0]!.length).toBe(16)
+      expect(Array.from(call.targets[0]!)).toEqual(Array.from({ length: 16 }, (_, i) => 24 + i))
+
+      await adapter.forecast(makeContext(5), 1)
+      expect((mod.__calls as Array<{ hook: string }>).filter((c) => c.hook === 'create')).toHaveLength(1)
+    }
+  })
+
+  it('accepts a Chronos modelInstance injected directly', async () => {
+    const calls: unknown[] = []
+    const adapter = new TimesfmNodeAdapter({
+      modelFamily: 'chronos2',
+      modelInstance: {
+        async forecast(params) {
+          calls.push(params)
+          return {
+            pointForecast: [[1, 2]],
+            quantileForecast: [[[0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [2, 3]]],
+          }
+        },
+      },
+    })
+    const out = await adapter.forecast(makeContext(4), 2)
+    expect(out.predicted).toEqual([1, 2])
+    expect(out.q10).toEqual([0, 1])
+    expect(out.q90).toEqual([2, 3])
+    expect((calls[0] as { horizon: number }).horizon).toBe(2)
+  })
+
+  it('rejects Chronos requests without modelPath and malformed module or output', async () => {
+    await expect(
+      new TimesfmNodeAdapter({ modelFamily: 'chronos2' }).forecast(makeContext(5), 2)
+    ).rejects.toThrow(/modelPath is required/)
+
+    const legacyModule = new TimesfmNodeAdapter({
+      modelFamily: 'chronos3',
+      modelPath: '/models/chronos3.onnx',
+      loadModule: async () => ({}),
+    })
+    await expect(legacyModule.forecast(makeContext(5), 2)).rejects.toThrow(
+      /does not expose the Chronos3 backend/
+    )
+
+    const emptyOutput = new TimesfmNodeAdapter({
+      modelFamily: 'chronos2',
+      modelInstance: { async forecast() { return { pointForecast: [] } } },
+    })
+    await expect(emptyOutput.forecast(makeContext(5), 2)).rejects.toThrow(/no finite point forecast/)
+  })
+})
+
+describe('extractQuantileForecast — horizon 10 disambiguation', () => {
+  it('prefers canonical quantile-major rows when both layouts are 10x10', () => {
+    const matrix = Array.from({ length: 10 }, (_, q) => Array.from({ length: 10 }, (_, i) => q * 100 + i))
+    const { q10, q90 } = extractQuantileForecast([matrix], 10)
+    expect(q10).toEqual(Array.from({ length: 10 }, (_, i) => 100 + i))
+    expect(q90).toEqual(Array.from({ length: 10 }, (_, i) => 900 + i))
+  })
+
+  it('still reads horizon-major when horizon is not 10', () => {
+    const horizonMajor = Array.from({ length: 3 }, (_, h) =>
+      Array.from({ length: 10 }, (_, q) => h * 100 + q * 10)
+    )
+    expect(extractQuantileForecast([horizonMajor], 3)).toEqual({
+      q10: [10, 110, 210],
+      q90: [90, 190, 290],
+    })
+  })
+})
+
+describe('extractQuantileForecast — malformed rows', () => {
+  it('rejects missing horizon rows in horizon-major layout', () => {
+    const horizonMajor = [
+      Array.from({ length: 10 }, (_, q) => q),
+      null,
+    ]
+    expect(extractQuantileForecast([horizonMajor], 2)).toEqual({ q10: [], q90: [] })
+  })
+
+  it('rethrows non-Error loader failures in the node runtime', async () => {
+    const adapter = new TimesfmNodeAdapter({
+      modelPath: '/models/timesfm.onnx',
+      loadModule: async () => { throw 'raw import failure' },
+    })
+    try {
+      await adapter.forecast(makeContext(5), 2)
+      throw new Error('should not resolve')
+    } catch (err) {
+      expect(err).toBe('raw import failure')
+    }
   })
 })
