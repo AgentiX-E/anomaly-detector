@@ -2,6 +2,29 @@
 
 All notable changes to `@agentix-e/anomaly-detector-web` are documented here.
 
+## 2.0.0 — 2026-12-24
+
+Major release upgrading the optional forecasting runtime to TimesFM-ts 3.x.
+
+### Breaking changes
+
+- `optionalDependencies.@agentix-e/timesfm-web` is now `^3.0.0`; browser builds
+  must pair with the TimesFM-ts 3.x runtime (TimesFM 2.5, Chronos-2,
+  Chronos-3).
+- Quantile extraction prefers the canonical v3 quantile-major layout when a
+  horizon of 10 makes both layouts 10x10.
+
+### Features
+
+- Multi-model TimesFM-ts 3.x integration (`@agentix-e/timesfm-web` >= 3.0.0):
+  `TimesfmWebConfig.modelFamily` selects `'timesfm'` (TimesFM 2.5, default),
+  `'chronos2'` or `'chronos3'`; Chronos families load through
+  `createChronos2Forecaster` / `createChronos3Forecaster` with the mapped
+  ONNX Runtime Web execution providers (`webgpu` -> `['webgpu','wasm']`,
+  `wasm` -> `['wasm']`, `webgl` -> `['webgl','wasm']`), `modelPath`/`modelUrl`
+  sources and `maxContext`/`maxHorizon` derived from the adapter config.
+- Exported `TimesfmModelFamily` and `ChronosModelLike` types.
+
 ## 1.0.0 — 2026-12-21
 
 First public release.
@@ -16,12 +39,3 @@ First public release.
   `optimizeDeps.exclude: ['@sipemu/anofox-forecast']` so the wasm-bindgen
   relative URL resolves to the real binary; failures include actionable
   guidance (also documented in the README).
-- Multi-model TimesFM-ts 3.x integration (`@agentix-e/timesfm-web` >= 3.0.0):
-  `TimesfmWebConfig.modelFamily` selects `'timesfm'` (TimesFM 2.5, default),
-  `'chronos2'` or `'chronos3'`; Chronos families load through
-  `createChronos2Forecaster` / `createChronos3Forecaster` with the mapped
-  ONNX Runtime Web execution providers (`webgpu` -> `['webgpu','wasm']`,
-  `wasm` -> `['wasm']`, `webgl` -> `['webgl','wasm']`), `modelPath`/`modelUrl`
-  sources and `maxContext`/`maxHorizon` derived from the adapter config.
-  Quantile extraction prefers the canonical v3 quantile-major layout when a
-  horizon of 10 makes both layouts 10x10.

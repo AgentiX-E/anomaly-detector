@@ -1,6 +1,6 @@
 {
   "name": "@agentix-e/anomaly-detector-core",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Core anomaly detection engine for time-series — RRCF detection, multi-model forecasting, attribution, and drift detection. Works in Node.js and Browser.",
   "keywords": [
     "time-series",

@@ -1,6 +1,6 @@
 {
   "name": "@agentix-e/anomaly-detector-node",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Node.js entry for anomaly-detector — adds multi-model foundation-model forecasting (TimesFM 2.5, Chronos-2, Chronos-3) via ONNX Runtime. Opt-in — install @agentix-e/timesfm-node 3.x separately.",
   "keywords": [
     "time-series",

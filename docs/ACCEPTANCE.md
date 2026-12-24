@@ -3086,8 +3086,8 @@ For any scoring or algorithm change:
    micro-benchmarks and `pnpm perf` enforces the performance/state contract in
    CI (`performance` job in `_quality.yml`).
 
-Each package carries its own `CHANGELOG.md`; the 1.0.0 entry mirrors the
-measured capability tables in this repository.
+Each package carries its own `CHANGELOG.md`; the 2.0.0 and 1.0.0 entries
+mirror the measured capability tables in this repository.
 
 ## 1.41 Causal percentile score readout gain (iteration 32)
 
